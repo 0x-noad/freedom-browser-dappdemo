@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // End-to-end live IPFS run for the dapp fixture, from the command line:
 //
-//   node test-dapps/_tools/live-ipfs.js [--skip-update] [--key-name ipfs-check]
+//   node test-dapps/_tools/live-ipfs.js [--pinned] [--skip-update] [--key-name ipfs-check]
+//
+// --pinned skips Pinata and uses the CIDs already pinned for the suite (the
+// base build and the 1.0.1 build listed in test-dapps/README.md), so only a
+// local Kubo daemon is needed.
 //
 // 1. pins test-dapps/ipfs on Pinata (pin-pinata.js) and a copy with its
 //    manifest version bumped to 1.0.1;
@@ -25,6 +29,10 @@ const { pinFolder } = require('./pin-pinata');
 const REPO = path.resolve(__dirname, '..', '..');
 const FIXTURE = path.join(REPO, 'test-dapps', 'ipfs');
 const BUMPED_VERSION = '1.0.1';
+const PINNED = {
+  base: 'bafybeihw76npioufgxqelcbdub6dmucs6jqj6dp2izy4ufsfpmnademqia',
+  bumped: 'bafybeieatltgbsarmi6kdgbclkv6xlhpkfhyfvchi7ngd6qpqwkne7samu',
+};
 const REACH_TIMEOUT_MS = 10 * 60_000;
 
 function ipfs(args, opts = {}) {
@@ -101,20 +109,30 @@ async function waitReachable(cid, expect, label) {
 async function main() {
   const args = process.argv.slice(2);
   const skipUpdate = args.includes('--skip-update');
+  const usePinned = args.includes('--pinned');
   const keyIdx = args.indexOf('--key-name');
   const keyName = keyIdx >= 0 ? args[keyIdx + 1] : 'ipfs-check';
 
   if (!daemonUp()) throw new Error('no local Kubo daemon answers; start `ipfs daemon` first');
 
-  const base = await pinFolder(FIXTURE, { name: 'ipfs-check-1.0.0' });
-  console.log(
-    `[live-ipfs] base build pinned: ${base.cid}${base.local && base.local !== base.cid ? ` (local hash ${base.local})` : ''}`
-  );
+  let base;
   let bumped = null;
-  if (!skipUpdate) {
-    const dir = bumpedCopy();
-    bumped = await pinFolder(dir, { name: `ipfs-check-${BUMPED_VERSION}` });
-    console.log(`[live-ipfs] bumped build pinned: ${bumped.cid}`);
+  if (usePinned) {
+    base = { cid: PINNED.base };
+    if (!skipUpdate) bumped = { cid: PINNED.bumped };
+    console.log(
+      `[live-ipfs] using the pinned builds ${base.cid}${bumped ? ` and ${bumped.cid}` : ''}`
+    );
+  } else {
+    base = await pinFolder(FIXTURE, { name: 'ipfs-check-1.0.0' });
+    console.log(
+      `[live-ipfs] base build pinned: ${base.cid}${base.local && base.local !== base.cid ? ` (local hash ${base.local})` : ''}`
+    );
+    if (!skipUpdate) {
+      const dir = bumpedCopy();
+      bumped = await pinFolder(dir, { name: `ipfs-check-${BUMPED_VERSION}` });
+      console.log(`[live-ipfs] bumped build pinned: ${bumped.cid}`);
+    }
   }
 
   const ipnsKey = keyFor(keyName);

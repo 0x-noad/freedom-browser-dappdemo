@@ -68,14 +68,34 @@ prints `k51…`, the IPNS key. In Freedom (production, not the harness):
 4. A name whose contenthash points at the CID (`ipfs://<name>.eth/`) keys as
    the bare name with the reference `ipfs:<cid>`.
 
+**Pinned for the suite** (upload the folder itself as the root; the CID
+depends only on the contents):
+
+| Build                                 | CID                                                           |
+| ------------------------------------- | ------------------------------------------------------------- |
+| `ipfs/` as checked in (version 1.0.0) | `bafybeihw76npioufgxqelcbdub6dmucs6jqj6dp2izy4ufsfpmnademqia` |
+| the same with `version` at 1.0.1      | `bafybeieatltgbsarmi6kdgbclkv6xlhpkfhyfvchi7ngd6qpqwkne7samu` |
+
+Any edit to `ipfs/` changes the first CID and the suite's default; pin the
+new folder and update the defaults in `test-e2e/live/dapps-ipfs.spec.js` and
+`_tools/live-ipfs.js`. The IPNS name
+`k51qzi5uqu5dlgsh7j1d3xsjtht8mbn5drrl3man1k6eypsmcxvhuzz6qyk79c` is the
+`ipfs-check` key of a local Kubo; its record lasts 48 h and is republished
+while that daemon runs, so `ipfs name publish --key=ipfs-check /ipfs/<base cid>`
+refreshes it.
+
 `test-e2e/live/dapps-ipfs.spec.js` drives steps 1 to 3 on the real node
 (`FREEDOM_LIVE_DAPP_CID`, `FREEDOM_LIVE_DAPP_IPNS`, and for step 3
 `FREEDOM_LIVE_DAPP_UPDATE_CID` plus `FREEDOM_LIVE_DAPP_IPNS_KEYNAME`, the local
 Kubo key name that republishes the name mid-test):
 
 ```bash
-FREEDOM_LIVE_DAPP_IPNS=<k51…> npx playwright test --project=live test-e2e/live/dapps-ipfs.spec.js
+FREEDOM_LIVE_DAPP_IPNS_KEYNAME=ipfs-check npx playwright test --project=live test-e2e/live/dapps-ipfs.spec.js
 ```
+
+or, with the daemon up, `node test-dapps/_tools/live-ipfs.js --pinned`, which
+republishes the name first and waits until Freedom's node can fetch both
+builds.
 
 The whole run is scripted once a Pinata API key is on disk at
 `~/.config/freedom-dapps/pinata.jwt` (or in `PINATA_JWT`): `_tools/pin-pinata.js

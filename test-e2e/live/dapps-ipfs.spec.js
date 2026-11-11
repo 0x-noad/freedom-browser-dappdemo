@@ -6,15 +6,16 @@
 //
 //   FREEDOM_LIVE_DAPP_CID   the folder's CID (default: the checked-in
 //                           fixture's current CID)
-//   FREEDOM_LIVE_DAPP_IPNS  an IPNS key (k51…) published at that CID;
-//                           the ipns case is skipped when unset
+//   FREEDOM_LIVE_DAPP_IPNS  an IPNS key (k51…) published at that CID
+//                           (default: the key published for the suite)
 //   FREEDOM_LIVE_DAPP_UPDATE_CID
 //                           the CID of the same fixture with its manifest
-//                           version bumped, pinned where the node can fetch
-//                           it; with FREEDOM_LIVE_DAPP_IPNS_KEYNAME (the local
-//                           Kubo key name owning the IPNS key) the update case
-//                           republishes the name at it mid-test and restores it
-//                           after. Skipped when unset.
+//                           version bumped (default: the pinned 1.0.1 build)
+//   FREEDOM_LIVE_DAPP_IPNS_KEYNAME
+//                           the local Kubo key name owning the IPNS key; the
+//                           update case republishes the name at the bumped
+//                           build mid-test and restores it after, and is
+//                           skipped when this is unset
 //
 // Steps per origin: wait for the native node, load the page, request
 // files:private, add on the sheet, run the fixture's battery, read
@@ -28,8 +29,20 @@ const { test, expect, HAS_IPFS_NATIVE_ADDON, IPFS_NATIVE_ADDON_PATH } = require(
 const FIXTURE_CID =
   process.env.FREEDOM_LIVE_DAPP_CID ||
   'bafybeihw76npioufgxqelcbdub6dmucs6jqj6dp2izy4ufsfpmnademqia';
-const IPNS_KEY = process.env.FREEDOM_LIVE_DAPP_IPNS || '';
-const UPDATE_CID = process.env.FREEDOM_LIVE_DAPP_UPDATE_CID || '';
+// The pinned fixtures (test-dapps/README.md, "Live run"): the base build and
+// the same folder with its manifest version at 1.0.1. Both stay pinned so the
+// suite needs no upload step; the IPNS name is published from a local Kubo key
+// (its record lasts 48 h and is republished while that daemon runs), so the
+// ipns cases need that daemon or a fresh publish, and FREEDOM_LIVE_DAPP_IPNS
+// names a different key when the name was published elsewhere.
+const UPDATE_CID =
+  process.env.FREEDOM_LIVE_DAPP_UPDATE_CID ||
+  'bafybeieatltgbsarmi6kdgbclkv6xlhpkfhyfvchi7ngd6qpqwkne7samu';
+const IPNS_KEY =
+  process.env.FREEDOM_LIVE_DAPP_IPNS ||
+  'k51qzi5uqu5dlgsh7j1d3xsjtht8mbn5drrl3man1k6eypsmcxvhuzz6qyk79c';
+// Set only on the machine whose Kubo owns the key: the update case republishes
+// the name mid-test and restores it; without it the case is skipped.
 const IPNS_KEY_NAME = process.env.FREEDOM_LIVE_DAPP_IPNS_KEYNAME || '';
 const { execFileSync } = require('child_process');
 // An IPNS publish through the DHT takes about a minute; a resolver may hold
@@ -171,7 +184,6 @@ test.describe('live window.dapp on ipfs:// and ipns://', () => {
   test('ipns key: the node resolves the name; the reference is the root it served', async ({
     window,
   }, testInfo) => {
-    test.skip(!IPNS_KEY, 'Set FREEDOM_LIVE_DAPP_IPNS to a key published at the fixture CID.');
     await waitForNode(window);
     const url = `ipns://${IPNS_KEY}/`;
     await openDapp(window, url);
@@ -188,8 +200,8 @@ test.describe('live window.dapp on ipfs:// and ipns://', () => {
     window,
   }, testInfo) => {
     test.skip(
-      !IPNS_KEY || !UPDATE_CID || !IPNS_KEY_NAME,
-      'Set FREEDOM_LIVE_DAPP_IPNS, FREEDOM_LIVE_DAPP_UPDATE_CID and FREEDOM_LIVE_DAPP_IPNS_KEYNAME.'
+      !IPNS_KEY_NAME,
+      'Set FREEDOM_LIVE_DAPP_IPNS_KEYNAME to the local Kubo key that owns the IPNS name.'
     );
     test.setTimeout(15 * 60_000);
     await waitForNode(window);
