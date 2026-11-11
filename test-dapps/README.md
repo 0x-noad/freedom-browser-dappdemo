@@ -77,6 +77,18 @@ Kubo key name that republishes the name mid-test):
 FREEDOM_LIVE_DAPP_IPNS=<k51…> npx playwright test --project=live test-e2e/live/dapps-ipfs.spec.js
 ```
 
+The whole run is scripted once a Pinata API key is on disk at
+`~/.config/freedom-dapps/pinata.jwt` (or in `PINATA_JWT`): `_tools/pin-pinata.js
+<folder>` pins a folder and prints its CID, and
+
+```bash
+node test-dapps/_tools/live-ipfs.js
+```
+
+pins the base build and a 1.0.1 copy, publishes the name from the local
+daemon, waits until Freedom's node can fetch both, and runs the live spec
+including the update case. `--skip-update` leaves the bumped build out.
+
 Content only a local Kubo holds is not enough: Freedom's node fetches from
 HTTP-capable providers found through delegated routing, so every build under
 test (the bumped one too) has to be pinned on an indexed service. A local
