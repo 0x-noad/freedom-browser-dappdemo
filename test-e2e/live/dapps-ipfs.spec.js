@@ -8,6 +8,13 @@
 //                           fixture's current CID)
 //   FREEDOM_LIVE_DAPP_IPNS  an IPNS key (k51…) published at that CID;
 //                           the ipns case is skipped when unset
+//   FREEDOM_LIVE_DAPP_UPDATE_CID
+//                           the CID of the same fixture with its manifest
+//                           version bumped, pinned where the node can fetch
+//                           it; with FREEDOM_LIVE_DAPP_IPNS_KEYNAME (the local
+//                           Kubo key name owning the IPNS key) the update case
+//                           republishes the name at it mid-test and restores it
+//                           after. Skipped when unset.
 //
 // Steps per origin: wait for the native node, load the page, request
 // files:private, add on the sheet, run the fixture's battery, read
@@ -22,6 +29,21 @@ const FIXTURE_CID =
   process.env.FREEDOM_LIVE_DAPP_CID ||
   'bafybeihw76npioufgxqelcbdub6dmucs6jqj6dp2izy4ufsfpmnademqia';
 const IPNS_KEY = process.env.FREEDOM_LIVE_DAPP_IPNS || '';
+const UPDATE_CID = process.env.FREEDOM_LIVE_DAPP_UPDATE_CID || '';
+const IPNS_KEY_NAME = process.env.FREEDOM_LIVE_DAPP_IPNS_KEYNAME || '';
+const { execFileSync } = require('child_process');
+// An IPNS publish through the DHT takes about a minute; a resolver may hold
+// the previous record for its TTL on top of that.
+const PUBLISH_TIMEOUT_MS = 4 * 60_000;
+const UPDATE_SEEN_TIMEOUT_MS = 5 * 60_000;
+
+function publishName(cid) {
+  execFileSync(
+    'ipfs',
+    ['name', 'publish', `--key=${IPNS_KEY_NAME}`, '--ttl=10s', '--lifetime=48h', `/ipfs/${cid}`],
+    { stdio: 'inherit', timeout: PUBLISH_TIMEOUT_MS }
+  );
+}
 
 const IPFS_START_TIMEOUT_MS = 60_000;
 const NAVIGATION_TIMEOUT_MS = 120_000;
@@ -156,11 +178,69 @@ test.describe('live window.dapp on ipfs:// and ipns://', () => {
     const { results, manifest } = await addAndRun(window);
     testInfo.annotations.push({ type: 'manifest', description: JSON.stringify(manifest) });
     expect(results.filter((r) => r.ok === false)).toEqual([]);
-    // §5.1: the reference is the root the gateway reported, or unknown ("")
-    // when it sent no X-Ipfs-Roots header; either way the manifest loaded.
-    expect([`ipfs:${FIXTURE_CID}`, '']).toContain(manifest.reference);
-    console.log(
-      `[dapps-ipfs live] ipns reference: ${manifest.reference ? manifest.reference : '(unavailable: no X-Ipfs-Roots from the native gateway)'}`
+    // §5.1: freedom-ipfs's native gateway names the resolved root in its ETag,
+    // so an ipns dapp records the CID the name resolved to.
+    expect(manifest.reference).toBe(`ipfs:${FIXTURE_CID}`);
+    console.log(`[dapps-ipfs live] ipns reference: ${manifest.reference}`);
+  });
+
+  test('ipns update: the name moving to a new build raises the update notice (§5.2)', async ({
+    window,
+  }, testInfo) => {
+    test.skip(
+      !IPNS_KEY || !UPDATE_CID || !IPNS_KEY_NAME,
+      'Set FREEDOM_LIVE_DAPP_IPNS, FREEDOM_LIVE_DAPP_UPDATE_CID and FREEDOM_LIVE_DAPP_IPNS_KEYNAME.'
     );
+    test.setTimeout(15 * 60_000);
+    await waitForNode(window);
+    const url = `ipns://${IPNS_KEY}/`;
+    await openDapp(window, url);
+    const { manifest: before } = await addAndRun(window);
+    expect(before).toMatchObject({ version: '1.0.0', reference: `ipfs:${FIXTURE_CID}` });
+
+    const listPrivate = () =>
+      evalInActiveWebview(
+        window,
+        'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+      );
+    try {
+      publishName(UPDATE_CID);
+      // Reload until the node resolves the new record and the core raises the notice.
+      await expect
+        .poll(
+          async () => {
+            await openDapp(window, url);
+            return listPrivate();
+          },
+          {
+            message: 'Waiting for the moved name to raise update_pending',
+            timeout: UPDATE_SEEN_TIMEOUT_MS,
+            intervals: [5_000, 15_000],
+          }
+        )
+        .toBe('4100 update_pending');
+      const pending = await evalInActiveWebview(window, 'window.dapp.getManifest()');
+      expect(pending).toMatchObject({
+        version: '1.0.0',
+        updatePending: true,
+        pendingVersion: '1.0.1',
+      });
+      testInfo.annotations.push({ type: 'pending', description: JSON.stringify(pending) });
+
+      await window.locator('#dapp-indicator').click();
+      await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 15_000 });
+      await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.0.1');
+      await window.locator('#dapp-sheet-approve').click();
+      await expect.poll(listPrivate, { timeout: 15_000 }).toBe('resolved');
+      const after = await evalInActiveWebview(window, 'window.dapp.getManifest()');
+      expect(after).toMatchObject({
+        version: '1.0.1',
+        updatePending: false,
+        reference: `ipfs:${UPDATE_CID}`,
+      });
+      console.log(`[dapps-ipfs live] update applied: ${JSON.stringify(after)}`);
+    } finally {
+      publishName(FIXTURE_CID);
+    }
   });
 });

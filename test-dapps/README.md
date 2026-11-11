@@ -68,5 +68,29 @@ prints `k51…`, the IPNS key. In Freedom (production, not the harness):
 4. A name whose contenthash points at the CID (`ipfs://<name>.eth/`) keys as
    the bare name with the reference `ipfs:<cid>`.
 
+`test-e2e/live/dapps-ipfs.spec.js` drives steps 1 to 3 on the real node
+(`FREEDOM_LIVE_DAPP_CID`, `FREEDOM_LIVE_DAPP_IPNS`, and for step 3
+`FREEDOM_LIVE_DAPP_UPDATE_CID` plus `FREEDOM_LIVE_DAPP_IPNS_KEYNAME`, the local
+Kubo key name that republishes the name mid-test):
+
+```bash
+FREEDOM_LIVE_DAPP_IPNS=<k51…> npx playwright test --project=live test-e2e/live/dapps-ipfs.spec.js
+```
+
+Content only a local Kubo holds is not enough: Freedom's node fetches from
+HTTP-capable providers found through delegated routing, so every build under
+test (the bumped one too) has to be pinned on an indexed service. A local
+`ipfs name publish` is enough for the name itself.
+
+Live results, 2026-11-11 (Freedom v0.8.8 fork, freedom-ipfs 0.4.6, fixture
+pinned on Pinata, name published from a local Kubo 0.39):
+
+- `ipfs://bafybeihw76…/`: dapp detected, added, the battery passes, reference
+  `ipfs:bafybeihw76…`.
+- `ipns://k51qzi5uqu5dlgsh7…/`: the same, reference `ipfs:bafybeihw76…`. The
+  native gateway sends no `X-Ipfs-Roots`; the root comes from its ETag
+  (`fi1:<root>:<path>:<size>`), which the fetcher reads when the header is
+  absent.
+
 `_tools/sign-manifest.js <manifest.json> <seed-hex|->` signs a manifest
 (SPEC.md §4.6) with the host's own canonicaliser and verifier.

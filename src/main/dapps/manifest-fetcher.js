@@ -67,6 +67,15 @@ function isNameHost(host) {
   return /\.(eth|box|wei|gwei|tez)$/i.test(host);
 }
 
+const NATIVE_ETAG_RE = /^(?:W\/)?"?fi1:([a-z0-9]+):/i;
+
+/** The root CID in a freedom-ipfs native gateway ETag, or null. */
+function rootFromNativeEtag(etag) {
+  if (typeof etag !== 'string') return null;
+  const m = NATIVE_ETAG_RE.exec(etag.trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
 /** Resolves the root reference for a served scheme (§5.1). */
 async function resolveReference(desc, headers) {
   const host = new URL(desc.origin).hostname;
@@ -77,6 +86,11 @@ async function resolveReference(desc, headers) {
       const first = roots.split(',')[0].trim();
       if (first) return `ipfs:${first.toLowerCase()}`;
     }
+    // freedom-ipfs's native gateway sends no X-Ipfs-Roots, but its ETag names
+    // the resolved root: "fi1:<root cid>:<path>:<size>". That is the
+    // reference an ipns load resolved to (§5.1).
+    const fromEtag = rootFromNativeEtag(headers && headers.etag);
+    if (fromEtag) return `ipfs:${fromEtag}`;
     if (desc.scheme === 'ipfs' && !isNameHost(host)) return `ipfs:${host.toLowerCase()}`;
   }
   if (desc.scheme === 'bzz' && !isNameHost(host)) return `bzz:${host.toLowerCase()}`;
@@ -192,4 +206,4 @@ async function fetchManifest(ses, desc) {
   };
 }
 
-module.exports = { fetchManifest, resolveReference, FETCH_TIMEOUT_MS };
+module.exports = { fetchManifest, resolveReference, rootFromNativeEtag, FETCH_TIMEOUT_MS };
