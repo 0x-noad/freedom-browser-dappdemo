@@ -183,8 +183,56 @@ function registerRadiclePermissionsIpc() {
   ipcMain.handle(IPC.RADICLE_SET_AUTO_APPROVE, (_event, origin, type, enabled) =>
     setAutoApprove(origin, type, enabled)
   );
+  ipcMain.handle(IPC.RADICLE_SEED_OWNER, (_event, rid) => seedOwner(rid));
 
   console.log('[RadiclePermissions] IPC handlers registered');
+}
+
+/**
+ * Seed records (providers/radicle.md §8): the dapp key recorded against each
+ * RID a dapp's `radicle_seed` was approved for. A repo with no record is
+ * user-seeded and its unseed always prompts, whatever the auto-approve says.
+ */
+function recordSeed(origin, rid) {
+  const permissions = loadPermissions();
+  const key = normalizeOrigin(origin);
+  const entry = permissions[key];
+  if (!entry || typeof rid !== 'string') return false;
+  entry.seeds = Array.from(new Set([...(entry.seeds || []), rid]));
+  permissionsCache = permissions;
+  savePermissions();
+  return true;
+}
+
+/** Drops the record for `rid` from every origin (unseeded by anyone). */
+function removeSeedRecord(rid) {
+  const permissions = loadPermissions();
+  let changed = false;
+  for (const entry of Object.values(permissions)) {
+    if (Array.isArray(entry.seeds) && entry.seeds.includes(rid)) {
+      entry.seeds = entry.seeds.filter((r) => r !== rid);
+      changed = true;
+    }
+  }
+  if (changed) {
+    permissionsCache = permissions;
+    savePermissions();
+  }
+  return changed;
+}
+
+/** The dapp key recorded against `rid`, or null for a user-seeded repo. */
+function seedOwner(rid) {
+  const permissions = loadPermissions();
+  for (const [key, entry] of Object.entries(permissions)) {
+    if (Array.isArray(entry.seeds) && entry.seeds.includes(rid)) return key;
+  }
+  return null;
+}
+
+function listSeeds(origin) {
+  const entry = getPermission(origin);
+  return entry && Array.isArray(entry.seeds) ? entry.seeds.slice() : [];
 }
 
 // Exported for testing
@@ -202,6 +250,10 @@ module.exports = {
   grantSigning,
   getAutoApprove,
   setAutoApprove,
+  recordSeed,
+  removeSeedRecord,
+  seedOwner,
+  listSeeds,
   registerRadiclePermissionsIpc,
   _resetCache,
 };

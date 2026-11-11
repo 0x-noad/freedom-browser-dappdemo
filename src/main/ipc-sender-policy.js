@@ -109,6 +109,7 @@ const DAPPS_PAGES_CHANNELS = [
   'dapps:wipe-dev',
   'dapps:set-agent-access',
   'dapps:disconnect-wallet',
+  'dapps:radicle-unseed',
   'dapps:canonical-url',
   'dapps:files-shared',
   'dapps:files-private',

@@ -152,6 +152,18 @@ function dappsCore() {
   return require('../dapps/core');
 }
 
+const LOGGED_METHODS = new Set([
+  'swarm_publishData',
+  'swarm_publishFiles',
+  'swarm_publishChunk',
+  'swarm_createFeed',
+  'swarm_updateFeed',
+  'swarm_writeFeedEntry',
+  'swarm_writeSingleOwnerChunk',
+  'swarm_sendPss',
+  'swarm_sendGsoc',
+]);
+
 const KNOWN_METHODS = [
   'swarm_requestAccess',
   'swarm_getCapabilities',
@@ -653,10 +665,7 @@ async function handlePublishData(params, origin) {
     // the same bytes is marked published and verified. One hash per publish.
     try {
       const { cidOf } = require('../dapps/cid');
-      dappsCore().onSwarmPublished(origin, cidOf(Buffer.from(payload)), result.reference, {
-        size: payload.length,
-        name: name || undefined,
-      });
+      dappsCore().onSwarmPublished(origin, cidOf(Buffer.from(payload)), result.reference);
     } catch (hookErr) {
       log.warn(`[SwarmProvider] publish hook failed: ${hookErr?.message || hookErr}`);
     }
@@ -2238,8 +2247,19 @@ function registerSwarmProviderIpc() {
 
   ipcMain.handle(IPC.SWARM_PROVIDER_EXECUTE, async (event, args) => {
     const { method, params, origin, meta } = args || {};
-    return agentCustodyRefusal(event?.sender, method, meta) ||
-      executeSwarmMethod(method, params, origin, meta);
+    const outcome =
+      agentCustodyRefusal(event?.sender, method, meta) ||
+      (await executeSwarmMethod(method, params, origin, meta));
+    if (outcome?.result && LOGGED_METHODS.has(method)) {
+      // Dapp activity log (SPEC.md §6.12): every write and every action that
+      // ran under always-allow (the renderer reports `meta.approval`).
+      dappsCore().recordShippedActivity(normalizeOrigin(origin), 'swarm', method, {
+        target: params?.name || params?.feedName || params?.topic || params?.identifier || null,
+        size: typeof params?.data === 'string' ? params.data.length : params?.data?.byteLength || null,
+        auto: meta?.approval === 'auto',
+      });
+    }
+    return outcome;
   });
 
   log.info('[SwarmProvider] IPC handler registered');

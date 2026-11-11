@@ -1416,8 +1416,11 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   dappsRevoke: guardDappsPage('dappsRevoke', (key, ids) =>
     ipcRenderer.invoke('dapps:revoke', { key, ids })
   ),
-  dappsRemove: guardDappsPage('dappsRemove', (key, removeShared) =>
-    ipcRenderer.invoke('dapps:remove', { key, removeShared })
+  dappsRemove: guardDappsPage('dappsRemove', (key, removeShared, unseed) =>
+    ipcRenderer.invoke('dapps:remove', { key, removeShared, unseed })
+  ),
+  dappsRadicleUnseed: guardDappsPage('dappsRadicleUnseed', (key, rid) =>
+    ipcRenderer.invoke('dapps:radicle-unseed', { key, rid })
   ),
   dappsExportPrivate: guardDappsPage('dappsExportPrivate', (key) =>
     ipcRenderer.invoke('dapps:export-private', key)

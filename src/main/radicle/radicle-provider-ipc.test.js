@@ -89,6 +89,10 @@ jest.mock('./radicle-permissions', () => ({
   hasSigningGrant: jest.fn(() => false),
   updateLastUsed: jest.fn(),
   revokePermission: jest.fn(() => true),
+  recordSeed: jest.fn(() => true),
+  removeSeedRecord: jest.fn(() => true),
+  seedOwner: jest.fn(() => null),
+  listSeeds: jest.fn(() => []),
 }));
 
 const { executeRadicleMethod, registerRadicleProviderIpc } = require('./radicle-provider-ipc');

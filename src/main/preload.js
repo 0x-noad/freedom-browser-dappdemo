@@ -1076,6 +1076,7 @@ contextBridge.exposeInMainWorld('radiclePermissions', {
   getAutoApprove: (origin, type) => ipcRenderer.invoke('radicle:get-auto-approve', origin, type),
   setAutoApprove: (origin, type, enabled) =>
     ipcRenderer.invoke('radicle:set-auto-approve', origin, type, enabled),
+  seedOwner: (rid) => ipcRenderer.invoke('radicle:seed-owner', rid),
 });
 
 contextBridge.exposeInMainWorld('radicleProvider', {
@@ -1109,7 +1110,8 @@ contextBridge.exposeInMainWorld('dapps', {
     ipcRenderer.invoke('dapps:set-capability-enabled', { key, id, enabled }),
   setAlwaysAllow: (key, id, on) => ipcRenderer.invoke('dapps:set-always-allow', { key, id, on }),
   revoke: (key, ids) => ipcRenderer.invoke('dapps:revoke', { key, ids }),
-  remove: (key, removeShared) => ipcRenderer.invoke('dapps:remove', { key, removeShared }),
+  remove: (key, removeShared, unseed) =>
+    ipcRenderer.invoke('dapps:remove', { key, removeShared, unseed }),
   wipeDev: () => ipcRenderer.invoke('dapps:wipe-dev'),
   setAgentAccess: (patch) => ipcRenderer.invoke('dapps:set-agent-access', patch),
   canonicalUrl: (key) => ipcRenderer.invoke('dapps:canonical-url', key),

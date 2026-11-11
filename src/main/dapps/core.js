@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const log = require('electron-log');
 const { describeDappOrigin, isDevKey, realmOfKey } = require('./dapp-key');
+const { getPermissionKey } = require('../../shared/origin-utils');
 const dappsStore = require('./dapps-store');
 const grants = require('./grants-store');
 const activity = require('./activity-log');
@@ -69,6 +70,31 @@ function settings() {
 
 function devRealmOn() {
   return Boolean(settings().dappsDeveloperRealm);
+}
+
+/**
+ * The key the shipped providers (Swarm, Radicle, wallet) use for a dapp. For
+ * production keys it is the dapp key itself (§3.2: the same function); in the
+ * development realm the shipped paths key by the http origin, so the dapp's
+ * recorded origin is mapped through getPermissionKey.
+ */
+function shippedKeyFor(key) {
+  const rec = dappsStore.get(key);
+  if (!rec || !rec.origin) return key;
+  return getPermissionKey(rec.origin) || key;
+}
+
+/** The dapp key for a shipped-provider key, or null when no dapp owns it. */
+function dappKeyForShipped(originKey) {
+  if (!originKey) return null;
+  if (dappsStore.get(originKey)) return originKey;
+  for (const rec of dappsStore.list()) {
+    if (rec.origin && getPermissionKey(rec.origin) === originKey) return rec.key;
+  }
+  for (const [key, cached] of siteCache) {
+    if (cached.desc?.origin && getPermissionKey(cached.desc.origin) === originKey) return key;
+  }
+  return null;
 }
 
 function docState(guest) {
@@ -217,7 +243,7 @@ function reconcile(desc, rec, result) {
       for (const c of held) {
         if (c.alwaysAllow) {
           grants.setAlwaysAllow(key, c.id, false);
-          shipped.projectAlwaysAllow(key, c.id, false);
+          shipped.projectAlwaysAllow(shippedKeyFor(key), c.id, false);
         }
       }
     }
@@ -465,7 +491,7 @@ function applyAdd(desc, gov, ticked) {
     alwaysAllow: Boolean(t.alwaysAllow) && registry.alwaysAllowEligible(t.id),
   }));
   grants.setCapabilities(key, rows);
-  shipped.projectGrants(key, rows);
+  shipped.projectGrants(shippedKeyFor(key), rows);
   activity.record(key, {
     provider: 'core',
     action: 'added',
@@ -558,7 +584,6 @@ function resolvePending(key, outcome, answeredRows = []) {
         pending: null,
       });
       grants.remove(key);
-      grants.ensureEntry(key);
       emitToKey(key, 'updateApplied', { version: p.manifest?.version || '' });
       emitCapabilitiesChanged(key);
       broadcastChanged(key);
@@ -581,7 +606,7 @@ function resolvePending(key, outcome, answeredRows = []) {
   const heldRemoved = held.filter((c) => removed.includes(c.id)).map((c) => c.id);
   if (heldRemoved.length) {
     grants.revoke(key, heldRemoved);
-    shipped.revokeProjected(key, heldRemoved, {
+    shipped.revokeProjected(shippedKeyFor(key), heldRemoved, {
       remainingIds: held.map((c) => c.id).filter((id) => !heldRemoved.includes(id)),
     });
   }
@@ -592,7 +617,7 @@ function resolvePending(key, outcome, answeredRows = []) {
     if (!sameScope(oldScope, newScope)) {
       grants.setCapabilities(key, [{ id: c.id, scope: newScope, alwaysAllow: false }]);
       grants.setAlwaysAllow(key, c.id, false);
-      shipped.projectAlwaysAllow(key, c.id, false);
+      shipped.projectAlwaysAllow(shippedKeyFor(key), c.id, false);
     }
   }
   const ticked = answeredRows.filter(
@@ -605,7 +630,7 @@ function resolvePending(key, outcome, answeredRows = []) {
   }));
   if (rows.length) {
     grants.setCapabilities(key, rows);
-    shipped.projectGrants(key, rows);
+    shipped.projectGrants(shippedKeyFor(key), rows);
   }
   dappsStore.upsert(key, {
     manifest: p.manifest,
@@ -633,8 +658,32 @@ function resolvePending(key, outcome, answeredRows = []) {
 // Removal (§8.4)
 // ---------------------------------------------------------------------------
 
-function removeDapp(key, { removeShared = false } = {}) {
+async function unseedRepos(key, rids) {
+  let unseeded = 0;
+  for (const rid of rids) {
+    try {
+      const { executeRadicleMethod } = require('../radicle/radicle-provider-ipc');
+      await executeRadicleMethod('radicle_unseed', { rid }, shippedKeyFor(key));
+      unseeded++;
+    } catch (err) {
+      log.warn(`[dapps] unseed ${rid} failed: ${err?.message || err}`);
+    }
+  }
+  return unseeded;
+}
+
+function removeDapp(key, { removeShared = false, unseed = false } = {}) {
   const held = grants.getGrant(key).capabilities.map((c) => c.id);
+  // Radicle seeds (providers/radicle.md §8): unseed them all if asked,
+  // otherwise they lose their attribution and become user-seeded.
+  try {
+    const rp = require('../radicle/radicle-permissions');
+    const seeds = rp.listSeeds ? rp.listSeeds(shippedKeyFor(key)) : [];
+    if (seeds.length && unseed) unseedRepos(key, seeds).catch(() => {});
+    for (const rid of seeds) rp.removeSeedRecord(rid);
+  } catch {
+    /* no Radicle store */
+  }
   let privateFiles = 0;
   let sharedFiles = 0;
   try {
@@ -643,8 +692,8 @@ function removeDapp(key, { removeShared = false } = {}) {
   } catch (err) {
     log.warn('[dapps] removing files failed:', err?.message || err);
   }
-  shipped.revokeProjected(key, held);
-  shipped.disconnectWallet(key);
+  shipped.revokeProjected(shippedKeyFor(key), held);
+  shipped.disconnectWallet(shippedKeyFor(key));
   grants.remove(key);
   activity.clear(key);
   dappsStore.remove(key);
@@ -783,7 +832,9 @@ async function handleCore(guest, desc, method, p) {
       }
       if (ids.length) {
         grants.revoke(key, ids);
-        shipped.revokeProjected(key, ids, { remainingIds: held.filter((id) => !ids.includes(id)) });
+        shipped.revokeProjected(shippedKeyFor(key), ids, {
+          remainingIds: held.filter((id) => !ids.includes(id)),
+        });
         endSubscriptionsFor(guest, ids);
         emitCapabilitiesChanged(key);
         broadcastChanged(key);
@@ -1096,9 +1147,9 @@ function detailsFor(key) {
       enabled: c.enabled,
     })),
     usage: usageFor(key),
-    swarm: shipped.swarmDetails(key),
-    radicle: shipped.radicleDetails(key),
-    wallet: shipped.walletConnection(key),
+    swarm: shipped.swarmDetails(shippedKeyFor(key)),
+    radicle: shipped.radicleDetails(shippedKeyFor(key)),
+    wallet: shipped.walletConnection(shippedKeyFor(key)),
     activity: activity.get(key),
     pendingModel: pendingModel(key),
   };
@@ -1255,7 +1306,7 @@ function registerDappsIpc(deps = {}) {
 
   ipcMain.handle('dapps:set-enabled', (event, { key, enabled } = {}) => {
     grants.setEnabled(key, enabled);
-    if (!enabled) shipped.disconnectWallet(key);
+    if (!enabled) shipped.disconnectWallet(shippedKeyFor(key));
     activity.record(key, { provider: 'core', action: enabled ? 'resumed' : 'paused' });
     emitCapabilitiesChanged(key);
     broadcastChanged(key);
@@ -1270,7 +1321,7 @@ function registerDappsIpc(deps = {}) {
   ipcMain.handle('dapps:set-always-allow', (event, { key, id, on } = {}) => {
     if (!registry.alwaysAllowEligible(id)) return grants.getGrant(key);
     grants.setAlwaysAllow(key, id, on);
-    shipped.projectAlwaysAllow(key, id, on);
+    shipped.projectAlwaysAllow(shippedKeyFor(key), id, on);
     emitCapabilitiesChanged(key);
     broadcastChanged(key);
     return grants.getGrant(key);
@@ -1279,16 +1330,23 @@ function registerDappsIpc(deps = {}) {
     const held = grants.getGrant(key).capabilities.map((c) => c.id);
     const list = (ids || []).filter((id) => held.includes(id));
     grants.revoke(key, list);
-    shipped.revokeProjected(key, list, { remainingIds: held.filter((id) => !list.includes(id)) });
+    shipped.revokeProjected(shippedKeyFor(key), list, {
+      remainingIds: held.filter((id) => !list.includes(id)),
+    });
     for (const g of guestsForKey(key)) endSubscriptionsFor(g, list);
     activity.record(key, { provider: 'core', action: 'revoked', target: list.join(', ') });
     emitCapabilitiesChanged(key);
     broadcastChanged(key);
     return grants.getGrant(key);
   });
-  ipcMain.handle('dapps:remove', (event, { key, removeShared } = {}) =>
-    removeDapp(key, { removeShared: Boolean(removeShared) })
+  ipcMain.handle('dapps:remove', (event, { key, removeShared, unseed } = {}) =>
+    removeDapp(key, { removeShared: Boolean(removeShared), unseed: Boolean(unseed) })
   );
+  ipcMain.handle('dapps:radicle-unseed', async (event, { key, rid } = {}) => {
+    const n = await unseedRepos(key, [rid]);
+    broadcastChanged(key);
+    return { ok: n === 1 };
+  });
   ipcMain.handle('dapps:export-private', (event, key) =>
     exportPrivateFolder(BrowserWindow.fromWebContents(event.sender), key)
   );
@@ -1318,7 +1376,7 @@ function registerDappsIpc(deps = {}) {
     return grants.getAgentAccess();
   });
   ipcMain.handle('dapps:disconnect-wallet', (event, key) => {
-    shipped.disconnectWallet(key);
+    shipped.disconnectWallet(shippedKeyFor(key));
     broadcastChanged(key);
     return true;
   });
@@ -1441,7 +1499,9 @@ function registerDappsIpc(deps = {}) {
 }
 
 /** True when the key is an added `/2` dapp or a site whose `/2` manifest is known (§4.8). */
-function isUnifiedDapp(key) {
+function isUnifiedDapp(originKey) {
+  const key = dappKeyForShipped(originKey);
+  if (!key) return false;
   if (dappsStore.get(key)) return true;
   const cached = siteCache.get(key);
   return Boolean(cached && cached.result.status === 'ok');
@@ -1449,8 +1509,8 @@ function isUnifiedDapp(key) {
 
 /** For the Swarm and Radicle paths: a core rule that blocks a shipped call, or null. */
 function shippedCallRefusal(origin, provider) {
-  const key = origin;
-  const rec = dappsStore.get(key);
+  const key = dappKeyForShipped(origin);
+  const rec = key ? dappsStore.get(key) : null;
   if (!rec) return null;
   if (rec.pending && (rec.pending.kind === 'update' || rec.pending.kind === 'key-change')) {
     return { code: 4100, message: 'Not authorized', data: { reason: 'update_pending' } };
@@ -1466,25 +1526,31 @@ function shippedCallRefusal(origin, provider) {
 }
 
 /** Publish hook (providers/files.md §8.6): called by the Swarm publish path with the bytes' CID. */
-function onSwarmPublished(origin, cid, reference, { size, name } = {}) {
-  const key = origin;
-  const hits = filesService.markPublishedByCid(key, cid, reference);
-  if (dappsStore.get(key)) {
-    activity.record(key, {
-      provider: 'swarm',
-      action: 'publish',
-      target: name || reference,
-      size: size || null,
-    });
-  }
-  return hits;
+function onSwarmPublished(origin, cid, reference) {
+  const key = dappKeyForShipped(origin) || origin;
+  return filesService.markPublishedByCid(key, cid, reference);
+}
+
+/** Activity log entry for a shipped provider's write or always-allow action (§6.12). */
+function recordShippedActivity(
+  origin,
+  provider,
+  method,
+  { target = null, size = null, auto = false } = {}
+) {
+  const key = dappKeyForShipped(origin);
+  if (!key || !dappsStore.get(key)) return;
+  activity.record(key, { provider, action: method.replace(/^[a-z]+_/, ''), target, size, auto });
 }
 
 module.exports = {
   registerDappsIpc,
   isUnifiedDapp,
+  shippedKeyFor,
+  dappKeyForShipped,
   shippedCallRefusal,
   onSwarmPublished,
+  recordShippedActivity,
   removeDapp,
   resolvePending,
   pendingModel,

@@ -125,39 +125,6 @@ test.describe('window.dapp in the development realm', () => {
     ]);
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-state', 'blue');
 
-    // Run the fixture's own checks (every files_* method, errors, events, rate limit).
-    await evalInGuest(window, url, 'document.getElementById("run").click(); "clicked"');
-    await expect
-      .poll(() => evalInGuest(window, url, 'document.querySelector("#summary").textContent'), {
-        timeout: 90000,
-      })
-      .toMatch(/^\d+ passed, \d+ failed, \d+ skipped$/);
-    await expect
-      .poll(
-        () =>
-          evalInGuest(
-            window,
-            url,
-            'document.querySelectorAll("#results td.fail").length > 0 || document.querySelectorAll("#results tbody tr").length >= 20'
-          ),
-        { timeout: 90000 }
-      )
-      .toBe(true);
-    const rows = await evalInGuest(
-      window,
-      url,
-      '[...document.querySelectorAll("#results tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent).join(" | "))'
-    );
-    await testInfo.attach('files-fixture-results.txt', {
-      body: rows.join('\n'),
-      contentType: 'text/plain',
-    });
-    fs.writeFileSync(testInfo.outputPath('files-fixture-results.txt'), rows.join('\n'));
-    await window.screenshot({ path: testInfo.outputPath('dapps-pane-connected.png') });
-    const failures = rows.filter((r) => r.includes('| FAIL |'));
-    expect(failures, rows.join('\n')).toEqual([]);
-    expect(rows.length).toBeGreaterThanOrEqual(20);
-
     // Pause from the pane: calls reject 4100 disabled; resume restores silently.
     await window
       .locator('[data-test="sidebar-tab-dapps"]')
@@ -199,6 +166,38 @@ test.describe('window.dapp in the development realm', () => {
       )
     ).toBe('4001 user_rejected');
     await expect(sheet).toBeHidden();
+    // Run the fixture's own checks (every files_* method, errors, events, rate limit).
+    await evalInGuest(window, url, 'document.getElementById("run").click(); "clicked"');
+    await expect
+      .poll(() => evalInGuest(window, url, 'document.querySelector("#summary").textContent'), {
+        timeout: 90000,
+      })
+      .toMatch(/^\d+ passed, \d+ failed, \d+ skipped$/);
+    await expect
+      .poll(
+        () =>
+          evalInGuest(
+            window,
+            url,
+            'document.querySelectorAll("#results td.fail").length > 0 || document.querySelectorAll("#results tbody tr").length >= 25'
+          ),
+        { timeout: 90000 }
+      )
+      .toBe(true);
+    const rows = await evalInGuest(
+      window,
+      url,
+      '[...document.querySelectorAll("#results tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent).join(" | "))'
+    );
+    await testInfo.attach('files-fixture-results.txt', {
+      body: rows.join('\n'),
+      contentType: 'text/plain',
+    });
+    fs.writeFileSync(testInfo.outputPath('files-fixture-results.txt'), rows.join('\n'));
+    await window.screenshot({ path: testInfo.outputPath('dapps-pane-connected.png') });
+    const failures = rows.filter((r) => r.includes('| FAIL |'));
+    expect(failures, rows.join('\n')).toEqual([]);
+    expect(rows.length).toBeGreaterThanOrEqual(25);
   });
 
   test('a site without a manifest is not a dapp; a /1 site is not a dapp', async ({
@@ -346,6 +345,291 @@ test.describe('window.dapp in the development realm', () => {
     const filesPage = await pageFor(electronApp, '/pages/files.html');
     await filesPage.locator('#realm').selectOption('dev');
     await expect(filesPage.locator('[data-test="files-private"]')).toContainText('dev:core');
+  });
+  test('signed manifests: an ordinary update keeps grants; a signing-key change withdraws them', async ({
+    electronApp,
+    window,
+  }) => {
+    test.setTimeout(90000);
+    await allowRealHttp(electronApp);
+    const { signManifest } = require('../src/main/dapps/manifest-signature');
+    const crypto = require('crypto');
+    const dir = path.join(__dirname, '..', 'test-dapps', 'signed');
+    const manifestPath = path.join(dir, 'freedom-manifest.json');
+    const original = fs.readFileSync(manifestPath, 'utf8');
+    const unsigned = JSON.parse(original);
+    delete unsigned.publicKey;
+    delete unsigned.signature;
+    const seedA = crypto
+      .createHash('sha256')
+      .update(`freedom-dapp-fixture:${unsigned.name}`)
+      .digest();
+    const seedB = crypto.createHash('sha256').update('another key').digest();
+    try {
+      const url = `http://signed.localhost:${port}/`;
+      await navigate(window, url);
+      await waitForGuest(electronApp, url);
+      await expect
+        .poll(() => evalInGuest(window, url, 'document.getElementById("manifest").textContent'))
+        .toContain('"signed":true');
+      await evalInGuest(
+        window,
+        url,
+        'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "ok", (e) => e.code); "sent"'
+      );
+      await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+      await expect(window.locator('#dapp-sheet-tags')).toContainText('signed');
+      await window.locator('#dapp-sheet-approve').click();
+      expect(await evalInGuest(window, url, 'window.__g')).toBe('ok');
+
+      // Same key, new version: an ordinary update notice; OK keeps the grant.
+      fs.writeFileSync(
+        manifestPath,
+        JSON.stringify(signManifest({ ...unsigned, version: '1.0.1' }, seedA), null, 2)
+      );
+      await navigate(window, url);
+      await waitForGuest(electronApp, url);
+      await expect
+        .poll(() =>
+          evalInGuest(window, url, 'window.dapp.getManifest().then((m) => m.updatePending)')
+        )
+        .toBe(true);
+      await window.locator('#dapp-indicator').click();
+      await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Dapp updated');
+      await window.locator('#dapp-sheet-approve').click();
+      await expect
+        .poll(() =>
+          evalInGuest(
+            window,
+            url,
+            'window.dapp.getCapabilities().then((g) => g.capabilities.length)'
+          )
+        )
+        .toBe(1);
+
+      // A different key: the warning withdraws every grant; Re-add shows the full sheet.
+      fs.writeFileSync(
+        manifestPath,
+        JSON.stringify(signManifest({ ...unsigned, version: '2.0.0' }, seedB), null, 2)
+      );
+      await navigate(window, url);
+      await waitForGuest(electronApp, url);
+      await expect
+        .poll(
+          () =>
+            evalInGuest(
+              window,
+              url,
+              'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+            ),
+          { timeout: 15000 }
+        )
+        .toBe('4100 update_pending');
+      await expect
+        .poll(() =>
+          evalInGuest(
+            window,
+            url,
+            'window.dapp.getCapabilities().then((g) => g.capabilities.length)'
+          )
+        )
+        .toBe(0);
+      await window.locator('#dapp-indicator').click();
+      await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Signing key changed');
+      await window.locator('#dapp-sheet-approve').click(); // Re-add
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Add dapp', { timeout: 10000 });
+      await window.locator('#dapp-sheet-approve').click();
+      await expect
+        .poll(() =>
+          evalInGuest(
+            window,
+            url,
+            'window.dapp.getCapabilities().then((g) => g.capabilities.length)'
+          )
+        )
+        .toBe(1);
+      expect((await evalInGuest(window, url, 'window.dapp.getManifest()')).version).toBe('2.0.0');
+    } finally {
+      fs.writeFileSync(manifestPath, original);
+    }
+  });
+
+  test('Swarm rows on the unified sheet: requestAccess resolves without a second prompt; revoke brings the shipped prompt back', async ({
+    electronApp,
+    window,
+  }) => {
+    test.setTimeout(90000);
+    await allowRealHttp(electronApp);
+    const url = `http://swarm.localhost:${port}/`;
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    expect(await evalInGuest(window, url, 'typeof window.swarm')).toBe('object');
+    await evalInGuest(
+      window,
+      url,
+      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }, { id: "swarm:publish" }, { id: "swarm:messaging" }] }).then((g) => g, (e) => ({ err: e.code })); "sent"'
+    );
+    const sheet = window.locator('#sidebar-dapp-sheet');
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(3);
+    await expect(window.locator('#dapp-sheet-notes')).toContainText(
+      'Publishing spends your Swarm postage'
+    );
+    // Always-allow on publish only.
+    await window
+      .locator(
+        '#dapp-sheet-rows .dapps-sheet-row[data-id="swarm:publish"] input[data-role="always-allow"]'
+      )
+      .check();
+    await window.locator('#dapp-sheet-approve').click();
+    const grant = await evalInGuest(window, url, 'window.__g');
+    const publish = grant.capabilities.find((c) => c.id === 'swarm:publish');
+    expect(publish.tier).toBe('per-call');
+    expect(publish.alwaysAllow).toBe(true);
+    expect(grant.capabilities.find((c) => c.id === 'swarm:messaging').alwaysAllow).toBe(false);
+
+    // The shipped store holds the projected grant and the key is connected.
+    const shippedKey = `http://swarm.localhost:${port}`;
+    const perm = await window.evaluate((k) => window.swarmPermissions.getPermission(k), shippedKey);
+    expect(perm).toBeTruthy();
+    expect(perm.autoApprove.publish).toBe(true);
+    expect(perm.autoApprove.messaging).toBe(false);
+    expect(
+      await window.evaluate((k) => window.swarmPermissions.hasMessagingGrant(k), shippedKey)
+    ).toBe(true);
+    const access = await evalInGuest(window, url, 'window.swarm.requestAccess()');
+    expect(access.connected).toBe(true);
+    await expect(window.locator('#sidebar-swarm-connect')).toBeHidden();
+
+    // Pause the dapp: Swarm non-public calls reject 4100 disabled; public reads still work.
+    await window.evaluate(() => window.dapps.setEnabled('dev:swarm', false));
+    expect(
+      await evalInGuest(
+        window,
+        url,
+        'window.swarm.getMessagingIdentity().then(() => "resolved", (e) => e.code + " " + (e.data && e.data.reason))'
+      )
+    ).toBe('4100 disabled');
+    await window.evaluate(() => window.dapps.setEnabled('dev:swarm', true));
+
+    // Revoke every Swarm row: the shipped connection goes; requestAccess shows the shipped prompt.
+    await window.evaluate(() =>
+      window.dapps.revoke('dev:swarm', ['swarm:publish', 'swarm:messaging'])
+    );
+    expect(
+      await window.evaluate((k) => window.swarmPermissions.getPermission(k), shippedKey)
+    ).toBeNull();
+    await evalInGuest(
+      window,
+      url,
+      'window.__a = window.swarm.requestAccess().then(() => "connected", (e) => e.code); "sent"'
+    );
+    await expect(window.locator('#sidebar-swarm-connect')).toBeVisible({ timeout: 10000 });
+    await window.locator('#swarm-connect-reject').click();
+    expect(await evalInGuest(window, url, 'window.__a')).toBe(4001);
+  });
+
+  test('details page: per-capability pause and revoke, then Remove dapp', async ({
+    electronApp,
+    window,
+  }) => {
+    test.setTimeout(90000);
+    await allowRealHttp(electronApp);
+    const url = `http://files.localhost:${port}/`;
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    await evalInGuest(
+      window,
+      url,
+      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }, { id: "files:write-shared" }] }).then(() => "ok", (e) => e.code); "sent"'
+    );
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+    await window.locator('#dapp-sheet-approve').click();
+    await evalInGuest(
+      window,
+      url,
+      'window.dapp.files.write({ root: "private", name: "a.txt", data: "a", type: "text/plain" })'
+    );
+    await evalInGuest(
+      window,
+      url,
+      'window.dapp.files.write({ root: "shared", name: "s.txt", data: "s", type: "text/plain" })'
+    );
+
+    await navigate(window, `freedom://dapps/${encodeURIComponent('dev:files')}`);
+    const page = await pageFor(electronApp, '/pages/dapps.html');
+    await expect(page.locator('#d-key')).toHaveText('dev:files');
+    // Pause one capability: the matching call fails 4100 disabled; the other still works.
+    await page
+      .locator('[data-test="cap-row-files:private"] input[type="checkbox"]')
+      .first()
+      .uncheck();
+    await expect
+      .poll(() =>
+        evalInGuest(
+          window,
+          url,
+          'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+        )
+      )
+      .toBe('4100 disabled');
+    expect(
+      await evalInGuest(
+        window,
+        url,
+        'window.dapp.files.write({ root: "shared", name: "s2.txt", data: "s", type: "text/plain" }).then(() => "resolved")'
+      )
+    ).toBe('resolved');
+    await page
+      .locator('[data-test="cap-row-files:private"] input[type="checkbox"]')
+      .first()
+      .check();
+    await expect
+      .poll(() =>
+        evalInGuest(
+          window,
+          url,
+          'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code)'
+        )
+      )
+      .toBe('resolved');
+    // Revoke write-shared: unauthorized, the event reaches the page.
+    await evalInGuest(
+      window,
+      url,
+      'window.__ev = new Promise((r) => window.dapp.on("capabilitiesChanged", r)); "armed"'
+    );
+    await page
+      .locator('[data-test="cap-row-files:write-shared"] button', { hasText: 'Revoke' })
+      .click();
+    expect((await evalInGuest(window, url, 'window.__ev')).capabilities.map((c) => c.id)).toEqual([
+      'files:private',
+    ]);
+    expect(
+      await evalInGuest(
+        window,
+        url,
+        'window.dapp.files.write({ root: "shared", name: "s3.txt", data: "s", type: "text/plain" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+      )
+    ).toBe('4100 unauthorized');
+
+    // Remove: the confirm names the bytes and keeps shared files by default.
+    await page.locator('#d-remove').click();
+    await expect(page.locator('#rc-body')).toContainText('authored 2 shared files');
+    await expect(page.locator('#rc-shared')).not.toBeChecked();
+    await page.locator('#rc-ok').click();
+    await expect(page.locator('#launcher')).toBeVisible();
+    await expect(page.locator('[data-test="dapp-tile"]')).toHaveCount(0);
+    expect((await evalInGuest(window, url, 'window.dapp.getCapabilities()')).capabilities).toEqual(
+      []
+    );
+    await navigate(window, 'freedom://files');
+    const filesPage = await pageFor(electronApp, '/pages/files.html');
+    await filesPage.locator('#realm').selectOption('dev');
+    await expect(filesPage.locator('[data-test="files-shared"] tbody')).toContainText('s.txt');
+    await expect(filesPage.locator('#private-empty')).toBeVisible();
   });
 });
 

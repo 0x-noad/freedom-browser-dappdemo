@@ -121,13 +121,22 @@ async function handleRadicleRequest(webview, request) {
       // for wallet rules); main refuses an automatic one on its own custody
       // reading, so the request names its guest and the path it took.
       await requirePermission(permissionKey);
+      // Unseeding a repository the user seeded by hand (no dapp recorded
+      // against it) always prompts, whatever the auto-approve says
+      // (providers/radicle.md §3).
+      const seedOwner =
+        method === 'radicle_unseed' && window.radiclePermissions.seedOwner
+          ? await window.radiclePermissions.seedOwner(params?.rid ?? '')
+          : null;
+      const userSeeded = method === 'radicle_unseed' && seedOwner !== permissionKey;
       const autoApproved =
         Boolean(await window.radiclePermissions.getAutoApprove(permissionKey, 'node')) &&
+        !userSeeded &&
         isTabAgentOwned?.(Number(webview.dataset?.tabId)) !== true;
       if (!autoApproved) {
         const showApproval =
           method === 'radicle_seed' ? showRadicleSeedApproval : showRadicleUnseedApproval;
-        await showApproval(permissionKey, params?.rid ?? '', webview);
+        await showApproval(permissionKey, params?.rid ?? '', webview, { userSeeded });
       }
       assertSameDocument();
       result = await forwardToMain(method, params, permissionKey, {

@@ -161,12 +161,12 @@ export function showRadicleSeedApproval(permissionKey, rid, owner) {
   });
 }
 
-export function showRadicleUnseedApproval(permissionKey, rid, owner) {
+export function showRadicleUnseedApproval(permissionKey, rid, owner, { userSeeded = false } = {}) {
   return prompt({
     owner,
     title: 'Stop seeding this repository?',
     origin: permissionKey,
-    wants: `asks your node to stop seeding ${rid}`,
+    wants: `asks your node to stop seeding ${rid}${userSeeded ? ' (you seeded this yourself)' : ''}`,
     allows: [
       'Remove the seeding policy for this repository',
       'Cancel any fetch of it still in progress',

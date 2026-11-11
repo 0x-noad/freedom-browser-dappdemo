@@ -184,12 +184,10 @@ function providerStatuses(settings) {
   out.swarm = walletOn ? { status: 'available' } : { status: 'unavailable', reason: 'disabled' };
   out.radicle = safe(
     () => {
-      const { loadSettings } = require('../settings-store');
-      const s = loadSettings();
-      const enabled = s.enableRadicle !== false && s.radicleEnabled !== false;
-      return enabled
-        ? { status: 'available' }
-        : { status: 'unavailable', reason: 'profile-disabled' };
+      const { isDisabledForProfile } = require('../radicle-manager');
+      return isDisabledForProfile()
+        ? { status: 'unavailable', reason: 'profile-disabled' }
+        : { status: 'available' };
     },
     { status: 'available' }
   );

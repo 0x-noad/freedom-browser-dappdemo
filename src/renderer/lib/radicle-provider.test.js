@@ -40,6 +40,7 @@ const loadProvider = async (options = {}) => {
     permission: options.permission ?? null,
     autoApprove: options.autoApprove ?? false,
     signingGrant: options.signingGrant ?? false,
+    seedOwner: options.seedOwner ?? null,
   };
 
   const consentMocks = {
@@ -57,6 +58,9 @@ const loadProvider = async (options = {}) => {
     getAutoApprove: jest.fn(async () => state.autoApprove),
     hasSigningGrant: jest.fn(async () => state.signingGrant),
     grantSigning: jest.fn(async () => {}),
+    // The dapp key recorded against a RID a dapp seeded; null = user-seeded,
+    // whose unseed always prompts (providers/radicle.md §3).
+    seedOwner: jest.fn(async () => state.seedOwner ?? null),
   };
 
   const execute = jest.fn(async () => ({ result: 'ok' }));
@@ -459,7 +463,8 @@ describe('radicle-provider', () => {
       expect(consentMocks.showRadicleUnseedApproval).toHaveBeenCalledWith(
         'https://app.example',
         'rad:zExample',
-        webview
+        webview,
+        { userSeeded: true }
       );
       expect(execute).toHaveBeenCalledWith(
         'radicle_unseed',
@@ -511,6 +516,7 @@ describe('radicle-provider', () => {
       const { sendRequest, consentMocks, execute } = await loadProvider({
         permission: { origin: 'https://app.example' },
         autoApprove: true,
+        seedOwner: 'https://app.example',
       });
 
       sendRequest({ id: 23, method: 'radicle_unseed', params: { rid: 'rad:zExample' } });
@@ -541,10 +547,35 @@ describe('radicle-provider', () => {
       expect(consentMocks.showRadicleSeedApproval).toHaveBeenCalledWith(
         'https://app.example',
         'rad:zExample',
-        webview
+        webview,
+        { userSeeded: false }
       );
       expect(execute).toHaveBeenCalledWith(
         'radicle_seed',
+        { rid: 'rad:zExample' },
+        'https://app.example',
+        { webContentsId: 41, approval: 'user' }
+      );
+    });
+
+    test('unseeding a repo the user seeded by hand prompts even under node auto-approve', async () => {
+      const { webview, sendRequest, consentMocks, execute } = await loadProvider({
+        permission: { origin: 'https://app.example' },
+        autoApprove: true,
+        seedOwner: null,
+      });
+
+      sendRequest({ id: 27, method: 'radicle_unseed', params: { rid: 'rad:zExample' } });
+      await flushMicrotasks();
+
+      expect(consentMocks.showRadicleUnseedApproval).toHaveBeenCalledWith(
+        'https://app.example',
+        'rad:zExample',
+        webview,
+        { userSeeded: true }
+      );
+      expect(execute).toHaveBeenCalledWith(
+        'radicle_unseed',
         { rid: 'rad:zExample' },
         'https://app.example',
         { webContentsId: 41, approval: 'user' }

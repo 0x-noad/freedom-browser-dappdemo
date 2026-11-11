@@ -499,6 +499,8 @@ module.exports = {
   RADICLE_HAS_SIGNING_GRANT: 'radicle:has-signing-grant',
   RADICLE_GRANT_SIGNING: 'radicle:grant-signing',
   RADICLE_GET_AUTO_APPROVE: 'radicle:get-auto-approve',
+  // The dapp key recorded against a RID a dapp seeded (null = user-seeded).
+  RADICLE_SEED_OWNER: 'radicle:seed-owner',
   RADICLE_SET_AUTO_APPROVE: 'radicle:set-auto-approve',
 
   // Radicle Provider (main-process authority)

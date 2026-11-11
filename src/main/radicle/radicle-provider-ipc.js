@@ -203,6 +203,11 @@ async function handleSeed(origin, params, onSeedStatus) {
       reason: 'seed_failed',
     });
   }
+  // Seed record (providers/radicle.md §8): a dapp added through window.dapp
+  // owns the repos it asked to seed; a repo seeded by hand has no record.
+  if (dappsCore().isUnifiedDapp(origin) && !permissions.seedOwner(rid)) {
+    permissions.recordSeed(origin, rid);
+  }
   return { rid, seeded: true, status: result.status };
 }
 
@@ -214,6 +219,7 @@ async function handleUnseed(origin, params) {
       reason: 'unseed_failed',
     });
   }
+  permissions.removeSeedRecord(rid);
   return { rid, seeded: false };
 }
 
@@ -279,6 +285,23 @@ async function handleCobWrite(fn, params) {
  * @param {object} params
  * @param {string} origin - display-URL-derived origin from the renderer
  */
+// Required lazily: the dapp core requires this module's store through
+// shipped-providers.js, and the hooks here must not load it at require time.
+function dappsCore() {
+  return require('../dapps/core');
+}
+
+// Writes the dapp activity log records (SPEC.md §6.12).
+const LOGGED_METHODS = new Set([
+  'radicle_seed',
+  'radicle_unseed',
+  'radicle_sync',
+  'radicle_createIssue',
+  'radicle_commentIssue',
+  'radicle_editIssueState',
+  'radicle_commentPatch',
+]);
+
 async function executeRadicleMethod(method, params = {}, origin, { onSeedStatus } = {}) {
   if (!KNOWN_METHODS.has(method)) {
     throw providerError(ERRORS.UNSUPPORTED_METHOD, `Unknown method: ${method}`);
@@ -296,7 +319,7 @@ async function executeRadicleMethod(method, params = {}, origin, { onSeedStatus 
   if (tier !== 'none') {
     // A dapp added through window.dapp that is paused or has an update
     // pending gets no non-public Radicle call (providers/radicle.md §10.9).
-    const refusal = require('../dapps/core').shippedCallRefusal(origin, 'radicle');
+    const refusal = dappsCore().shippedCallRefusal(origin, 'radicle');
     if (refusal) throw providerError({ code: refusal.code, message: refusal.message }, refusal.message, refusal.data);
     if (!permissions.getPermission(origin)) {
       throw providerError(ERRORS.UNAUTHORIZED, 'Origin not connected', {
@@ -422,6 +445,12 @@ function registerRadicleProviderIpc() {
       : undefined;
     try {
       const result = await executeRadicleMethod(method, params, origin, { onSeedStatus });
+      if (LOGGED_METHODS.has(method)) {
+        dappsCore().recordShippedActivity(origin, 'radicle', method, {
+          target: params?.rid || null,
+          auto: meta?.approval === 'auto',
+        });
+      }
       return { result };
     } catch (err) {
       if (onSeedStatus && !hadBroadcaster) removeSeedStatusBroadcaster(origin);

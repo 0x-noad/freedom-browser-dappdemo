@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Signed check</title></head>
+<body><h1>Signed check</h1><p id="detect"></p><pre id="manifest"></pre>
+<script>
+  const d = window.dapp;
+  document.getElementById('detect').textContent = d ? 'window.dapp present' : 'window.dapp absent';
+  if (d) d.getManifest().then((m) => { document.getElementById('manifest').textContent = JSON.stringify(m); }, (e) => { document.getElementById('manifest').textContent = `${e.code} ${e.data && e.data.reason}`; });
+</script></body></html>

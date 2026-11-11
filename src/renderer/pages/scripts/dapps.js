@@ -262,7 +262,17 @@
         )
       );
       if (d.radicle.seeds?.length) {
-        for (const rid of d.radicle.seeds) ul.appendChild(el('li', null, `seeded: ${rid}`));
+        for (const rid of d.radicle.seeds) {
+          const li = el('li', null, `seeded: ${rid} `);
+          const btn = el('button', 'btn small', 'Unseed');
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            await api().dappsRadicleUnseed(d.key, rid);
+            loadDetails();
+          });
+          li.appendChild(btn);
+          ul.appendChild(li);
+        }
       } else ul.appendChild(el('li', null, 'no repositories seeded by this dapp'));
       rad.appendChild(ul);
     }
@@ -329,6 +339,11 @@
       $('rc-shared').checked = false;
       $('rc-shared-label').textContent =
         `Also remove its ${d.usage.sharedCount} shared files (${fmtBytes(d.usage.sharedUsed)}); other dapps may be reading them`;
+      const seeds = d.radicle?.seeds || [];
+      $('rc-unseed-row').classList.toggle('hidden', seeds.length === 0);
+      $('rc-unseed').checked = false;
+      $('rc-unseed-label').textContent =
+        `Also stop seeding the ${seeds.length} Radicle repositories it asked for (kept by default)`;
       $('remove-confirm').classList.remove('hidden');
     });
     $('rc-cancel').addEventListener('click', () => $('remove-confirm').classList.add('hidden'));
@@ -336,7 +351,7 @@
       await api().dappsExportPrivate(currentKey);
     });
     $('rc-ok').addEventListener('click', async () => {
-      await api().dappsRemove(currentKey, $('rc-shared').checked);
+      await api().dappsRemove(currentKey, $('rc-shared').checked, $('rc-unseed').checked);
       $('remove-confirm').classList.add('hidden');
       location.hash = '';
     });
