@@ -2930,6 +2930,13 @@ function setApprovalControlsDisabled(disabled) {
   elements.approvalStop.disabled = disabled;
 }
 
+function formatApprovalBytes(n) {
+  if (!Number.isFinite(n)) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function describeApprovalOrigin(value) {
   if (typeof value !== 'string' || !value) return null;
   try {
@@ -3047,6 +3054,7 @@ function renderApproval(request) {
   const workspace = request.workspace;
   const workspacePermission = request.workspacePermission;
   const projectAccess = request.projectAccess;
+  const dappFile = request.dappFile;
   const domain = parseDomainApproval(request);
   elements.approval.classList.toggle('diagnostic-approval', Boolean(diagnostic));
   elements.approval.classList.toggle(
@@ -3065,6 +3073,8 @@ function renderApproval(request) {
   };
   elements.approvalAction.textContent = mcp
     ? `Run “${mcp.name}” on ${mcp.server}?`
+    : dappFile
+    ? dappFile.overwrite ? `Replace “${dappFile.name}” in the dapp shared folder?` : `Add “${dappFile.name}” to the dapp shared folder?`
     : projectAccess
     ? `Allow editing “${projectAccess.name}”?`
     : pageTool
@@ -3112,6 +3122,8 @@ function renderApproval(request) {
                                 `Let Agent interact with “${label}”?`;
   elements.approvalOrigin.textContent = mcp
     ? `${approvalOriginSummary(request)} · This sends the arguments below to the connected service. Its claimed behavior is not verified.`
+    : dappFile
+    ? `${dappFile.type} · ${formatApprovalBytes(dappFile.bytes)}. Added as author “agent” to the shared folder in freedom://files; every dapp you granted shared read can see it.${dappFile.overwrite ? ' This replaces a file Agent added earlier.' : ''}`
     : projectAccess
     ? `Agent can modify files and create local Git commits in this project. Access lasts for this conversation until you revoke it or restart Freedom. Change it anytime in the project menu.${request.label ? `\n\nAgent request: ${request.label}` : ''}`
     : pageTool
@@ -3158,7 +3170,9 @@ function renderApproval(request) {
   elements.pageToolDetails.hidden = !pageTool && !mcp;
   elements.pageToolDetails.open = Boolean(pageTool || mcp);
   elements.pageToolArguments.textContent = mcp?.argumentsJSON || pageTool?.argumentsJSON || '';
-  elements.approvalApprove.textContent = projectAccess
+  elements.approvalApprove.textContent = dappFile
+    ? dappFile.overwrite ? 'Replace file' : 'Add file'
+    : projectAccess
     ? 'Allow editing'
     : workspacePermission
     ? 'Allow once'

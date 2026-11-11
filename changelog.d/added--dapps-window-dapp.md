@@ -4,3 +4,5 @@
   - freedom://dapps lists added dapps with a details page for grants, data, activity and removal
   - A changed build raises an update notice before the new build may use anything
   - A developer setting admits http://name.localhost pages as dapps for local development
+  - Freedom Agent can list, read and (with approval) add shared files through three tools, each behind its own off-by-default switch
+  - Dapp files stay available on systems without a real OS keychain, with a persistent warning in the pane and on details pages

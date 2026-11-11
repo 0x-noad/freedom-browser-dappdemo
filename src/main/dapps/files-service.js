@@ -751,6 +751,51 @@ class FilesService extends EventEmitter {
     return publicEntry(entry, author);
   }
 
+  /**
+   * Freedom Agent's add (providers/files.md §9.4): author `agent`, pool quota
+   * only, create-only unless the existing file is the Agent's own.
+   */
+  agentAddShared(realm, { name, type, data } = {}) {
+    this.ensureOpen();
+    if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
+    if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
+    const checked = checkDeclaredType(type, data);
+    if (!checked.ok) throw E.invalidParams(checked.reason);
+    if (data.length > LIMITS.SHARED_FILE)
+      throw E.quota('file_too_large', LIMITS.SHARED_FILE, data.length);
+    const author = 'agent';
+    const files = this.sharedAuthor(realm, author, true);
+    const existing = files[name] || null;
+    const cap = grants.getPoolCap();
+    const pool = this.poolUsage(realm).used - (existing ? existing.size : 0) + data.length;
+    if (pool > cap) throw E.quota('pool_quota', cap, pool);
+    const rel = this.sharedRel(realm, author, name);
+    const now = Date.now();
+    const entry = {
+      name,
+      size: data.length,
+      type: checked.type,
+      cid: cidOf(data),
+      mtime: now,
+      ctime: existing ? existing.ctime : now,
+      published: null,
+      blob: rel,
+    };
+    this.writeBlob(rel, data);
+    files[name] = entry;
+    this.saveIndex();
+    this.emit('changed', {
+      realm,
+      root: 'shared',
+      author,
+      name,
+      kind: existing ? 'modified' : 'created',
+      cid: entry.cid,
+      type: entry.type,
+    });
+    return publicEntry(entry, author);
+  }
+
   /** Decrypted bytes of a file for export. */
   userReadShared(realm, author, name) {
     this.ensureOpen();

@@ -269,6 +269,58 @@ class ConversationAttachmentStore {
     return consumed;
   }
 
+  /**
+   * Adds bytes produced inside Freedom (a dapp shared file read by the Agent,
+   * providers/files.md §9.4) as a file resource of the conversation. The
+   * per-file cap applies; the resource is a frozen private snapshot like any
+   * attachment the user adds.
+   */
+  async importBytes(conversationId, { name, mimeType, bytes } = {}) {
+    if (!Buffer.isBuffer(bytes)) throw new Error('Nothing to attach');
+    if (bytes.length > MAX_FILE_BYTES) throw new Error(`${cleanName(name)} is larger than 20 MB`);
+    const current = await this.#resourcesFor(conversationId);
+    const total = [...current.values()].reduce((sum, item) => sum + (item.bytes || 0), 0);
+    if (total + bytes.length > MAX_TOTAL_BYTES) throw new Error('Attachments cannot exceed 50 MB total');
+    const conversationDir = this.#conversationDir(conversationId);
+    await this.fs.mkdir(conversationDir, { recursive: true, mode: 0o700 });
+    const safeName = cleanName(name);
+    const resourceId = opaqueId('attachment');
+    const extension = path.extname(safeName).toLowerCase().slice(0, 16);
+    const storageName = `${resourceId}${extension}`;
+    const storagePath = path.join(conversationDir, storageName);
+    await this.fs.writeFile(storagePath, bytes, { mode: 0o600 });
+    const classification = fileClassification(safeName);
+    const resource = {
+      resourceId,
+      kind: 'file',
+      name: safeName,
+      bytes: bytes.length,
+      mimeType: typeof mimeType === 'string' && mimeType ? mimeType : classification.mimeType,
+      category: classification.category,
+      storageName,
+      storagePath,
+      available: true,
+    };
+    current.set(resourceId, resource);
+    await this.#writeManifest(conversationId, current);
+    return publicResource(resource);
+  }
+
+  /** The raw bytes of a file resource (never a folder entry), within the per-file cap. */
+  async readBytes(conversationId, resourceId) {
+    const resource = await this.#resource(conversationId, resourceId);
+    if (resource.kind !== 'file' || !resource.storagePath) {
+      throw new Error('Only a file attachment can be used here');
+    }
+    const { handle, stat } = await this.#openVerifiedAttachment(resource, resource.storagePath);
+    try {
+      if (stat.size > MAX_FILE_BYTES) throw new Error('The attachment is larger than the 20 MB limit');
+      return { name: resource.name, mimeType: resource.mimeType, bytes: await handle.readFile() };
+    } finally {
+      await handle.close();
+    }
+  }
+
   async listResources(conversationId) {
     const resources = await this.#resourcesFor(conversationId);
     return [...resources.values()].map(publicResource);

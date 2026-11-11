@@ -1,0 +1,135 @@
+/**
+ * Freedom Agent's access to the shared pool (providers/files.md §9.4): the
+ * three tools `dapp_files_list`, `dapp_files_read` and `dapp_files_add`,
+ * applied here under the Agent's own grant record (never a dapp's). The
+ * Agent never touches a private folder. Reads are undetectable by dapps
+ * (no event, no counter); an add is an ordinary change for readers in scope.
+ * Every read and add is logged for the user under the `agent` key (§6.12).
+ */
+
+const grants = require('./grants-store');
+const activity = require('./activity-log');
+const { E } = require('./errors');
+const { matchesAnyPattern, isMimeType } = require('./mime-sniff');
+const { isValidFileName } = require('./file-names');
+const { filesService, LIMITS } = require('./files-service');
+
+const AGENT_KEY = 'agent';
+const REALM = 'web';
+const TEXT_LIMIT = 256 * 1024;
+
+function access() {
+  return grants.getAgentAccess();
+}
+
+function requireRead() {
+  const a = access();
+  if (!a.read.enabled) throw E.unauthorized('unauthorized');
+  return a.read;
+}
+
+function requireAdd() {
+  const a = access();
+  if (!a.add.enabled) throw E.unauthorized('unauthorized');
+  return a.add;
+}
+
+function inScope(scope, author, type) {
+  const s = scope || {};
+  if (Array.isArray(s.authors) && s.authors.length && !s.authors.includes(author)) return false;
+  if (Array.isArray(s.types) && s.types.length && !matchesAnyPattern(type, s.types)) return false;
+  return true;
+}
+
+function logEntry(action, target, size, conversationId) {
+  activity.record(AGENT_KEY, {
+    provider: 'files',
+    action,
+    target,
+    size: size ?? null,
+    auto: false,
+    conversation: conversationId || null,
+  });
+}
+
+/** `files_list` on `shared`, narrowed to the read scope. */
+function list(params = {}, conversationId = null) {
+  const read = requireRead();
+  const { prefix, types, author, cursor } = params;
+  let limit = params.limit === undefined ? LIMITS.LIST_DEFAULT : Number(params.limit);
+  if (!Number.isInteger(limit) || limit < 1) throw E.invalidParams('invalid_params');
+  limit = Math.min(limit, LIMITS.LIST_MAX);
+  if (types !== undefined && (!Array.isArray(types) || types.some((t) => typeof t !== 'string')))
+    throw E.invalidParams('invalid_params');
+  const items = filesService
+    .userListShared(REALM)
+    .filter((e) => inScope(read.scope, e.author, e.type))
+    .filter((e) => author === undefined || author === null || e.author === String(author))
+    .filter((e) => !prefix || e.name.startsWith(String(prefix)))
+    .filter((e) => !types || !types.length || matchesAnyPattern(e.type, types))
+    .map((e) => {
+      const { ctime: _ctime, ...pub } = e;
+      return pub;
+    })
+    .sort((x, y) => (x.author || '').localeCompare(y.author || '') || x.name.localeCompare(y.name));
+  let offset = 0;
+  if (cursor !== undefined) {
+    try {
+      const c = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8'));
+      if (!Number.isInteger(c.o) || c.o < 0) throw new Error('bad');
+      offset = c.o;
+    } catch {
+      throw E.invalidParams('invalid_cursor');
+    }
+  }
+  const page = items.slice(offset, offset + limit);
+  const out = { items: page };
+  if (offset + limit < items.length) {
+    out.nextCursor = Buffer.from(JSON.stringify({ o: offset + limit })).toString('base64url');
+  }
+  logEntry('agent_list', prefix ? String(prefix) : null, null, conversationId);
+  return out;
+}
+
+function isTextType(type) {
+  return /^text\//i.test(type) || /^application\/(?:[\w.+-]+\+)?json$/i.test(type);
+}
+
+/** One in-scope shared file: the entry and its bytes (N4: out of scope reads as not_found). */
+function read({ author, name } = {}, conversationId = null) {
+  const scope = requireRead().scope;
+  if (typeof author !== 'string' || !author) throw E.invalidParams('invalid_params');
+  if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
+  const found = filesService.userReadShared(REALM, author, name);
+  if (!found || !inScope(scope, author, found.entry.type)) throw E.invalidParams('not_found');
+  logEntry('agent_read', `${author}/${name}`, found.entry.size, conversationId);
+  return {
+    entry: found.entry,
+    bytes: found.bytes,
+    text:
+      isTextType(found.entry.type) && found.bytes.length <= TEXT_LIMIT
+        ? found.bytes.toString('utf8')
+        : null,
+  };
+}
+
+/** Create-only unless the existing file's author is `agent`; author `agent`, pool quota only. */
+function add({ name, type, data } = {}, conversationId = null) {
+  requireAdd();
+  if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
+  if (!isMimeType(type)) throw E.invalidParams('invalid_type');
+  if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
+  const entry = filesService.agentAddShared(REALM, { name, type, data });
+  logEntry('agent_add', `${AGENT_KEY}/${name}`, data.length, conversationId);
+  return entry;
+}
+
+/** The existing `agent` file of that name, or null (for the approval barrier's "overwrite" line). */
+function existing(name) {
+  const found = filesService
+    .userListShared(REALM)
+    .find((e) => e.author === AGENT_KEY && e.name === name);
+  return found ? { size: found.size, type: found.type } : null;
+}
+
+module.exports = { access, list, read, add, existing, isTextType, AGENT_KEY, TEXT_LIMIT };

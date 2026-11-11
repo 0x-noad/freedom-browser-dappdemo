@@ -16,6 +16,8 @@ granted access on one consent sheet in the Dapps sidebar pane.
 | Shipped-provider integration (Swarm, Radicle, wallet)                                      | `src/main/dapps/shipped-providers.js`; hooks in `src/main/swarm/swarm-provider-ipc.js`, `src/main/swarm/permission-manifests.js`, `src/main/radicle/radicle-provider-ipc.js` |
 | Page shim (`window.dapp`) and the internal pages' API                                      | `src/main/webview-preload.js` (`DAPP_INJECT_SOURCE`, `freedomAPI.dapps*` / `files*`)                                                                                         |
 | Chrome bridge                                                                              | `src/main/preload.js` (`window.dapps`)                                                                                                                                       |
+| Freedom Agent's shared-pool tools (`dapp_files_list` / `read` / `add`)                     | `src/main/dapps/agent-files.js`, `src/main/agent/pi-dapp-files-tools.js`; wired in `src/main/agent/freedom-agent-service.js`                                                 |
+| Dapps tab under the shipped prompt screens; Swarm permission screen hand-off               | `src/renderer/lib/dapps-tab.js`; callers in `wallet/swarm-connect.js`, `radicle-consent.js`, `wallet/permission-manage.js`                                                   |
 | Surfaces                                                                                   | Dapps pane and sheet in `src/renderer/index.html` + `styles/dapps.css`; `src/renderer/pages/dapps.html` (launcher and details), `files.html` (explorer)                      |
 | Capability registry                                                                        | `src/main/dapps/registry.json` (a copy of the specification's)                                                                                                               |
 
@@ -34,21 +36,31 @@ granted access on one consent sheet in the Dapps sidebar pane.
 ## Development realm
 
 The Dapps pane's **Development realm** toggle (setting `dappsDeveloperRealm`,
-off by default) admits `http://<label>.localhost[:port]` pages as dapps
-keyed `dev:<label>`, with their own private folders and their own shared
-pool. **Wipe dev data** removes all of it. Fixtures: `test-dapps/README.md`.
+off by default, in the collapsed **Developer settings** group) admits
+`http://<label>.localhost[:port]` pages as dapps keyed `dev:<label>`, with
+their own private folders and their own shared pool. While it is on,
+`getPermissionKey` itself emits `dev:<label>` for such an origin, in both
+processes, so the shipped Swarm, Radicle, wallet and site-permission stores
+agree on the key with no mapping layer (SPEC.md §3.6). **Wipe dev data**
+removes all of it. Fixtures: `test-dapps/README.md`.
+
+## Encryption at rest
+
+The Files data key is wrapped by Electron's `safeStorage` and kept as
+`dapp-files/key.enc`. On a weak (`basic_text`) or absent credential store the
+provider still works and the pane summary and every details page show a
+persistent "not protected by the OS keychain" warning (SPEC.md §8.1).
 
 ## Not done yet
 
-- Freedom Agent's own tools for the shared pool (the grant record and
-  switches exist; custody is enforced for Files writes).
-- Settings' shipped grant lists linking an added dapp's rows to its details
-  page (SPEC.md §10.6); hiding the Wallet-tab Swarm row for an added dapp.
-- A Settings row for the developer realm (the playbook keeps developer
-  switches out of Settings; the pane toggle is the setting).
-- `web3://` inline manifests and `dapp_fetch` are implemented but untested
-  against a chain; `ipns://<key>` root references rely on the gateway's
-  `X-Ipfs-Roots` header.
+- Live checks on `ipfs://`, `ipns://`, `bzz://` and `web3://` origins (the
+  fixtures run in the development realm); `ipns://<key>` root references rely
+  on the gateway's `X-Ipfs-Roots` header and fall back to the manifest hash.
+- Swarm publish, feeds and Radicle seed/write flows against real nodes
+  (providers/swarm.md and providers/radicle.md conformance checklists).
+- Upstream has no Settings-page list of Swarm or Radicle grants; the per-site
+  Swarm permission screen (Wallet tab → Manage) is where SPEC.md §10.6's
+  hand-off to the details page lives.
 - Styling of the pane, sheet, launcher, details page and explorer is a
   plain first pass.
 
