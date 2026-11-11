@@ -53,6 +53,7 @@ class PromptBroker {
         () => this.settle(token, null, E.internal('timeout', 'The prompt timed out')),
         timeoutMs
       );
+      entry.timer.unref?.();
       this.pending.set(token, entry);
       this.byHost.set(host.id, token);
       this.watch(guest);
