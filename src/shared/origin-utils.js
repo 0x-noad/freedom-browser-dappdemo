@@ -65,6 +65,37 @@ function isDwebNameHost(host) {
   return isEnsHost(host) || isTezosDomainHost(host);
 }
 
+// Development realm (FreedomBrowserDappSpec §3.6). While the Dapps pane's
+// developer setting is on, `http://<label>.localhost[:port]` is the dapp
+// `dev:<label>` to every store keyed by permission key, the shipped Swarm and
+// Radicle stores included, so nothing maps between two spellings. While off,
+// such an origin is an ordinary http origin. Main sets this from the setting
+// (src/main/dapps/core.js); the renderer copy is set from `settings:updated`.
+let developerRealmOn = false;
+const DEV_LABEL_HOST_RE = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.localhost$/i;
+
+function setDeveloperRealm(on) {
+  developerRealmOn = Boolean(on);
+}
+
+function isDeveloperRealm() {
+  return developerRealmOn;
+}
+
+/** `dev:<label>` for an http://<label>.localhost[:port] URL while the setting is on, else null. */
+function developerRealmKey(trimmed) {
+  if (!developerRealmOn) return null;
+  let url;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:') return null;
+  const m = DEV_LABEL_HOST_RE.exec(url.hostname);
+  return m ? `dev:${m[1].toLowerCase()}` : null;
+}
+
 /**
  * Extract the permission key from a display URL.
  * Returns the root content identity, never including paths.
@@ -126,6 +157,10 @@ function getPermissionKey(displayUrl) {
     }
   }
 
+  // Development realm: http://<label>.localhost → dev:<label> while the setting is on.
+  const devKey = developerRealmKey(trimmed);
+  if (devKey) return devKey;
+
   // Regular URL (https://host/path → https://host)
   try {
     const url = new URL(trimmed);
@@ -149,4 +184,13 @@ function normalizeOrigin(origin) {
   return getPermissionKey(origin) || '';
 }
 
-module.exports = { isPotentialEnsName, getPermissionKey, isDwebNameHost, isEnsHost, isTezosDomainHost, normalizeOrigin };
+module.exports = {
+  isPotentialEnsName,
+  getPermissionKey,
+  isDwebNameHost,
+  isEnsHost,
+  isTezosDomainHost,
+  normalizeOrigin,
+  setDeveloperRealm,
+  isDeveloperRealm,
+};

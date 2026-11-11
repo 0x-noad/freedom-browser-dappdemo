@@ -149,6 +149,30 @@ describe('renderer origin-utils vs shared origin-utils', () => {
     );
   });
 
+  describe('development realm (SPEC §3.6)', () => {
+    const DEV = ['http://game.localhost:8080/play?x=1#r', 'http://Game.localhost/', 'http://localhost:3000', 'https://game.localhost/', 'http://127.0.0.1:8080/'];
+    afterEach(() => {
+      renderer.setDeveloperRealm(false);
+      shared.setDeveloperRealm(false);
+    });
+    test('off: *.localhost is an ordinary http origin', () => {
+      expect(renderer.getPermissionKey('http://game.localhost:8080/play')).toBe('http://game.localhost:8080');
+      expect(shared.getPermissionKey('http://game.localhost:8080/play')).toBe('http://game.localhost:8080');
+    });
+    test('on: http://<label>.localhost[:port] is dev:<label>; bare localhost, https and IPs are not', () => {
+      renderer.setDeveloperRealm(true);
+      shared.setDeveloperRealm(true);
+      expect(shared.getPermissionKey('http://game.localhost:8080/play?x=1#r')).toBe('dev:game');
+      expect(shared.getPermissionKey('http://Game.localhost/')).toBe('dev:game');
+      expect(shared.getPermissionKey('http://localhost:3000')).toBe('http://localhost:3000');
+      expect(shared.getPermissionKey('https://game.localhost/')).toBe('https://game.localhost');
+      expect(shared.getPermissionKey('http://127.0.0.1:8080/')).toBe('http://127.0.0.1:8080');
+      for (const input of DEV) {
+        expect(renderer.getPermissionKey(input)).toBe(shared.getPermissionKey(input));
+      }
+    });
+  });
+
   describe('normalizeOrigin', () => {
     test.each(INPUTS.map((i) => [JSON.stringify(i), i]))(
       'produces identical output for %s',

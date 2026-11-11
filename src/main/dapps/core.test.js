@@ -237,7 +237,7 @@ describe('window.dapp core', () => {
       { id: 'swarm:publish', tier: 'per-call', alwaysAllow: true, enabled: true },
     ]);
     expect(shipped.projectGrants).toHaveBeenCalledWith(
-      'http://core.localhost:8080',
+      'dev:core',
       expect.arrayContaining([expect.objectContaining({ id: 'swarm:publish', alwaysAllow: true })])
     );
     expect(dappsStore.get('dev:core').manifest.version).toBe('1.0.0');
@@ -372,7 +372,7 @@ describe('window.dapp core', () => {
     const g = grants.getGrant('dev:core');
     expect(g.capabilities.map((c) => c.id)).toEqual(['files:private']);
     expect(shipped.revokeProjected).toHaveBeenCalledWith(
-      'http://core.localhost:8080',
+      'dev:core',
       ['swarm:publish'],
       expect.anything()
     );
@@ -410,7 +410,7 @@ describe('window.dapp core', () => {
     expect((await request(guest, 'files_list', { root: 'private' })).error.data.reason).toBe(
       'no_manifest'
     );
-    expect(core.shippedCallRefusal('http://core.localhost:8080', 'swarm')).toBeNull();
+    expect(core.shippedCallRefusal('dev:core', 'swarm')).toBeNull();
   });
 
   test('pause and shipped-call refusals follow the dapp key through the shipped key', async () => {
@@ -428,17 +428,17 @@ describe('window.dapp core', () => {
       }
     );
     await pending;
-    expect(core.shippedKeyFor('dev:core')).toBe('http://core.localhost:8080');
-    expect(core.dappKeyForShipped('http://core.localhost:8080')).toBe('dev:core');
-    expect(core.isUnifiedDapp('http://core.localhost:8080')).toBe(true);
-    expect(core.shippedCallRefusal('http://core.localhost:8080', 'swarm')).toBeNull();
+    // §3.6: the shipped stores key dev dapps by the dapp key itself.
+    expect(core.isUnifiedDapp('dev:core')).toBe(true);
+    expect(core.isUnifiedDapp('http://core.localhost:8080')).toBe(false);
+    expect(core.shippedCallRefusal('dev:core', 'swarm')).toBeNull();
     await handlers['dapps:set-enabled']({}, { key: 'dev:core', enabled: false });
-    expect(core.shippedCallRefusal('http://core.localhost:8080', 'swarm')).toMatchObject({
+    expect(core.shippedCallRefusal('dev:core', 'swarm')).toMatchObject({
       code: 4100,
       data: { reason: 'disabled' },
     });
-    expect(shipped.disconnectWallet).toHaveBeenCalledWith('http://core.localhost:8080');
-    core.recordShippedActivity('http://core.localhost:8080', 'swarm', 'swarm_publishData', {
+    expect(shipped.disconnectWallet).toHaveBeenCalledWith('dev:core');
+    core.recordShippedActivity('dev:core', 'swarm', 'swarm_publishData', {
       target: 'x',
       auto: true,
     });

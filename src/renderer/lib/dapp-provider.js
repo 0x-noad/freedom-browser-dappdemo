@@ -15,7 +15,7 @@ import { buildDappTxContext, extractSelector } from './wallet/dapp-tx.js';
 import { isSafeAccount, GNOSIS_CHAIN_ID } from './wallet/wallet-utils.js';
 import { openSafeMessageBoard, abandonSafeMessageBoard } from './wallet/safe-signing.js';
 import { confirmSigning } from './wallet/signing-confirmation.js';
-import { getPermissionKey } from './origin-utils.js';
+import { getPermissionKey, setDeveloperRealm } from './origin-utils.js';
 import { parseOnchainAppUrl, applyDnsNameIdentity } from './url-utils.js';
 import { state } from './state.js';
 import { trackGuestMainFrame, isFromGuestMainFrame } from './guest-main-frame.js';
@@ -27,9 +27,12 @@ let identityWalletEnabled = false;
 // Load initial flag state and listen for changes
 window.electronAPI?.getSettings?.().then((settings) => {
   identityWalletEnabled = settings?.enableIdentityWallet === true;
+  setDeveloperRealm(settings?.dappsDeveloperRealm === true);
 }).catch(() => {});
 window.addEventListener('settings:updated', (event) => {
   identityWalletEnabled = event.detail?.enableIdentityWallet === true;
+  // Dapp development realm (SPEC §3.6): the key function must agree with main.
+  setDeveloperRealm(event.detail?.dappsDeveloperRealm === true);
 });
 
 // Provider state per webview (keyed by webview ID or reference)
