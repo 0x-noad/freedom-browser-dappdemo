@@ -94,6 +94,7 @@ import { initBrowserFullscreen, listenForFullscreenChanges } from './lib/browser
 import { initAgentUi } from './lib/agent-ui.js';
 import { renderSubscreenHeaders } from './lib/subscreen-header.js';
 import { initRadicleConsent } from './lib/radicle-consent.js';
+import { initDappsUi } from './lib/dapps-ui.js';
 import { initRadicleAlias } from './lib/radicle-alias.js';
 import { initWalletUi, openPublishSetupFromPage } from './lib/wallet-ui.js';
 import { attachSubmenuHover } from './lib/submenu-hover.js';
@@ -967,6 +968,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   initSidebar(); // Identity & wallet sidebar
   initWalletUi(); // Wallet & identity display in sidebar
   initRadicleConsent(); // Radicle provider consent subscreen (sidebar)
+  initDappsUi(); // Dapps pane, consent sheet and the d indicator (SPEC.md §10)
   initRadicleAlias(); // Radicle alias display/editing in the Nodes tab
   loadBookmarks();
   initExternalNodeCandidatesModal();

@@ -16,6 +16,8 @@ module.exports = [
       'ipfs-data/**',
       'playwright-report/**',
       'test-results/**',
+      // Dapp conformance fixtures copied verbatim from FreedomBrowserDappSpec/examples.
+      'test-dapps/**',
     ],
   },
   {

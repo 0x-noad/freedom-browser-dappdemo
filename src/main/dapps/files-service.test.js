@@ -1,0 +1,394 @@
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+jest.mock('electron', () => ({
+  app: { getPath: jest.fn(), isPackaged: false },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => 'keychain',
+    encryptString: (s) => Buffer.from(`w:${s}`),
+    decryptString: (b) => b.toString().slice(2),
+  },
+}));
+
+const { app } = require('electron');
+const cryptoStore = require('./crypto-store');
+const grants = require('./grants-store');
+const { filesService, LIMITS } = require('./files-service');
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+let tmpDir;
+beforeEach(() => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dapp-files-'));
+  app.getPath.mockReturnValue(tmpDir);
+  cryptoStore._reset();
+  grants._reset();
+  filesService._reset();
+  filesService.removeAllListeners();
+});
+afterEach(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+function ctxFor(key, held) {
+  return {
+    key,
+    realm: key.startsWith('dev:') ? 'dev' : 'web',
+    check: (id) => {
+      const row = held[id];
+      if (!row) return { ok: false, reason: 'unauthorized' };
+      if (row.enabled === false) return { ok: false, reason: 'disabled' };
+      return { ok: true, row };
+    },
+  };
+}
+
+const ALL = {
+  'files:private': {},
+  'files:read-shared': { scope: { types: ['image/*', 'application/json'] } },
+  'files:write-shared': {},
+};
+
+describe('FilesService', () => {
+  test('write/read/stat round-trip with CID etag; bytes are encrypted on disk', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    const e = filesService.write(ctx, {
+      root: 'private',
+      name: 'notes.json',
+      data: Buffer.from('{"n":1}'),
+      type: 'application/json',
+    });
+    expect(e.cid.startsWith('bafkrei')).toBe(true);
+    expect(e.location).toBe('local');
+    const r = filesService.read(ctx, { root: 'private', name: 'notes.json' });
+    expect(r.bytes.toString()).toBe('{"n":1}');
+    expect(filesService.stat(ctx, { root: 'private', name: 'notes.json' }).cid).toBe(e.cid);
+    // No plaintext on disk, hashed names only.
+    const walk = (d) =>
+      fs
+        .readdirSync(d, { withFileTypes: true })
+        .flatMap((x) => (x.isDirectory() ? walk(path.join(d, x.name)) : [path.join(d, x.name)]));
+    const files = walk(path.join(tmpDir, 'dapp-files'));
+    expect(files.some((f) => f.includes('notes'))).toBe(false);
+    for (const f of files) expect(fs.readFileSync(f).includes('"n":1')).toBe(false);
+  });
+
+  test('unauthorized and disabled reasons, invalid root and name', () => {
+    const none = ctxFor('name.eth', {});
+    expect(() => filesService.list(none, { root: 'private' })).toThrow(
+      expect.objectContaining({ code: 4100, data: { reason: 'unauthorized' } })
+    );
+    const off = ctxFor('name.eth', { 'files:private': { enabled: false } });
+    expect(() => filesService.list(off, { root: 'private' })).toThrow(
+      expect.objectContaining({ code: 4100, data: { reason: 'disabled' } })
+    );
+    const ctx = ctxFor('name.eth', ALL);
+    expect(() => filesService.list(ctx, { root: 'other' })).toThrow(
+      expect.objectContaining({ code: -32602, data: { reason: 'invalid_root' } })
+    );
+    expect(() =>
+      filesService.write(ctx, {
+        root: 'private',
+        name: 'a/b',
+        data: Buffer.from('x'),
+        type: 'text/plain',
+      })
+    ).toThrow(expect.objectContaining({ data: { reason: 'invalid_name' } }));
+  });
+
+  test('getQuota is public and reports the fixed figures', () => {
+    const ctx = ctxFor('name.eth', {});
+    const q = filesService.getQuota(ctx, { root: 'private' });
+    expect(q).toMatchObject({
+      used: 0,
+      limit: LIMITS.PRIVATE_LIMIT,
+      count: 0,
+      countLimit: 1000,
+      fileLimit: LIMITS.PRIVATE_FILE,
+    });
+    const s = filesService.getQuota(ctx, { root: 'shared' });
+    expect(s.pool.limit).toBe(grants.DEFAULT_POOL_CAP);
+    expect(s.limit).toBe(grants.DEFAULT_ALLOWANCE);
+  });
+
+  test('conditional writes: ifMatch conflict, ifNoneMatch exists', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    const a = filesService.writeJson(ctx, { root: 'private', name: 'doc.json', value: { v: 1 } });
+    filesService.writeJson(ctx, {
+      root: 'private',
+      name: 'doc.json',
+      value: { v: 2 },
+      ifMatch: a.cid,
+    });
+    expect(() =>
+      filesService.writeJson(ctx, {
+        root: 'private',
+        name: 'doc.json',
+        value: { v: 3 },
+        ifMatch: a.cid,
+      })
+    ).toThrow(expect.objectContaining({ code: 4409, data: { reason: 'conflict' } }));
+    expect(() =>
+      filesService.write(ctx, {
+        root: 'private',
+        name: 'doc.json',
+        data: Buffer.from('x'),
+        type: 'text/plain',
+        ifNoneMatch: '*',
+      })
+    ).toThrow(expect.objectContaining({ code: 4409, data: { reason: 'exists' } }));
+    expect(filesService.readJson(ctx, { root: 'private', name: 'doc.json' }).value).toEqual({
+      v: 2,
+    });
+  });
+
+  test('type checks: mismatch and accepted PNG', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    expect(() =>
+      filesService.write(ctx, { root: 'private', name: 'bad.jpg', data: PNG, type: 'image/jpeg' })
+    ).toThrow(expect.objectContaining({ data: { reason: 'type_mismatch' } }));
+    expect(
+      filesService.write(ctx, { root: 'private', name: 'dot.png', data: PNG, type: 'image/png' })
+        .type
+    ).toBe('image/png');
+  });
+
+  test('rename keeps the cid and emits one renamed event with from', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    const w = filesService.write(ctx, {
+      root: 'private',
+      name: 'a.txt',
+      data: Buffer.from('hello'),
+      type: 'text/plain',
+    });
+    const events = [];
+    filesService.on('changed', (e) => events.push(e));
+    const r = filesService.rename(ctx, { root: 'private', from: 'a.txt', to: 'b.txt' });
+    expect(r.cid).toBe(w.cid);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'renamed',
+      name: 'b.txt',
+      from: 'a.txt',
+      root: 'private',
+    });
+    expect(() =>
+      filesService.rename(ctx, { root: 'private', from: 'b.txt', to: 'dot.png' })
+    ).not.toThrow();
+  });
+
+  test('list narrows by prefix/types and pages with a cursor', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    for (let i = 0; i < 5; i++) {
+      filesService.write(ctx, {
+        root: 'private',
+        name: `f${i}.txt`,
+        data: Buffer.from('x'),
+        type: 'text/plain',
+      });
+    }
+    filesService.writeJson(ctx, { root: 'private', name: 'doc.json', value: 1 });
+    const l = filesService.list(ctx, { root: 'private', prefix: 'f', limit: 2 });
+    expect(l.items.map((i) => i.name)).toEqual(['f0.txt', 'f1.txt']);
+    const l2 = filesService.list(ctx, {
+      root: 'private',
+      prefix: 'f',
+      limit: 2,
+      cursor: l.nextCursor,
+    });
+    expect(l2.items.map((i) => i.name)).toEqual(['f2.txt', 'f3.txt']);
+    expect(
+      filesService.list(ctx, { root: 'private', types: ['application/json'] }).items
+    ).toHaveLength(1);
+    expect(() => filesService.list(ctx, { root: 'private', cursor: 'nope' })).toThrow(
+      expect.objectContaining({ data: { reason: 'invalid_cursor' } })
+    );
+  });
+
+  test('shared: author attribution, scope narrowing, N4 not_found, other author is a different file', () => {
+    const a = ctxFor('a.eth', ALL);
+    const b = ctxFor('b.eth', ALL);
+    filesService.writeJson(a, { root: 'shared', name: 'config.json', value: { who: 'a' } });
+    filesService.writeJson(b, { root: 'shared', name: 'config.json', value: { who: 'b' } });
+    filesService.write(a, {
+      root: 'shared',
+      name: 'hidden.txt',
+      data: Buffer.from('x'),
+      type: 'text/plain',
+    });
+    const l = filesService.list(b, { root: 'shared' });
+    expect(l.items.map((i) => `${i.author}/${i.name}`).sort()).toEqual([
+      'a.eth/config.json',
+      'b.eth/config.json',
+    ]);
+    expect(
+      filesService.readJson(b, { root: 'shared', author: 'a.eth', name: 'config.json' }).value
+    ).toEqual({ who: 'a' });
+    expect(filesService.readJson(b, { root: 'shared', name: 'config.json' }).value).toEqual({
+      who: 'b',
+    });
+    // text/plain is outside b's read scope: absent and declined look the same.
+    expect(() =>
+      filesService.read(b, { root: 'shared', author: 'a.eth', name: 'hidden.txt' })
+    ).toThrow(expect.objectContaining({ data: { reason: 'not_found' } }));
+    // b cannot delete a's file: a different author is a different file, so not_found.
+    expect(() => filesService.delete(b, { root: 'shared', name: 'hidden.txt' })).toThrow(
+      expect.objectContaining({ data: { reason: 'not_found' } })
+    );
+    // authors scope
+    const c = ctxFor('c.eth', { ...ALL, 'files:read-shared': { scope: { authors: ['a.eth'] } } });
+    expect(filesService.list(c, { root: 'shared' }).items.every((i) => i.author === 'a.eth')).toBe(
+      true
+    );
+  });
+
+  test('copy private → shared keeps the cid and attributes to the caller', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    const src = filesService.writeJson(ctx, { root: 'private', name: 'doc.json', value: { v: 1 } });
+    const e = filesService.copy(ctx, {
+      from: { root: 'private', name: 'doc.json' },
+      to: { root: 'shared', name: 'out.json' },
+    });
+    expect(e.cid).toBe(src.cid);
+    expect(e.author).toBe('name.eth');
+    expect(() =>
+      filesService.copy(ctx, {
+        from: { root: 'private', name: 'doc.json' },
+        to: { root: 'shared', name: 'out.json' },
+        ifNoneMatch: '*',
+      })
+    ).toThrow(expect.objectContaining({ data: { reason: 'exists' } }));
+  });
+
+  test('setPublished validates the reference and records dapp-reported', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    filesService.write(ctx, {
+      root: 'private',
+      name: 'p.txt',
+      data: Buffer.from('x'),
+      type: 'text/plain',
+    });
+    expect(() =>
+      filesService.setPublished(ctx, { root: 'private', name: 'p.txt', bzz: 'nope' })
+    ).toThrow(expect.objectContaining({ data: { reason: 'invalid_reference' } }));
+    const e = filesService.setPublished(ctx, {
+      root: 'private',
+      name: 'p.txt',
+      bzz: 'A'.repeat(64),
+    });
+    expect(e.location).toBe('published');
+    expect(e.published).toMatchObject({ bzz: 'a'.repeat(64), verified: false });
+  });
+
+  test('publish hook marks matching files verified', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    const w = filesService.write(ctx, {
+      root: 'private',
+      name: 'pub.txt',
+      data: Buffer.from('spec'),
+      type: 'text/plain',
+    });
+    const hits = filesService.markPublishedByCid('name.eth', w.cid, 'b'.repeat(64));
+    expect(hits).toEqual(['pub.txt']);
+    expect(filesService.stat(ctx, { root: 'private', name: 'pub.txt' }).published.verified).toBe(
+      true
+    );
+    expect(filesService.markPublishedByCid('other.eth', w.cid, 'b'.repeat(64))).toEqual([]);
+  });
+
+  test('quotas: file_too_large, too_many_files, dapp_quota and pool_quota carry limit/actual', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    expect(() =>
+      filesService.write(ctx, {
+        root: 'private',
+        name: 'big',
+        data: Buffer.alloc(LIMITS.PRIVATE_FILE + 1),
+        type: 'application/octet-stream',
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: 4300,
+        data: {
+          reason: 'file_too_large',
+          limit: LIMITS.PRIVATE_FILE,
+          actual: LIMITS.PRIVATE_FILE + 1,
+        },
+      })
+    );
+    grants.ensureEntry('name.eth');
+    grants.setSharedAllowance('name.eth', 10);
+    expect(() =>
+      filesService.write(ctx, {
+        root: 'shared',
+        name: 'x.txt',
+        data: Buffer.alloc(11, 0x61),
+        type: 'text/plain',
+      })
+    ).toThrow(
+      expect.objectContaining({
+        data: expect.objectContaining({ reason: 'dapp_quota', limit: 10, actual: 11 }),
+      })
+    );
+    grants.setSharedAllowance('name.eth', 1000);
+    grants.setPoolCap(5);
+    expect(() =>
+      filesService.write(ctx, {
+        root: 'shared',
+        name: 'x.txt',
+        data: Buffer.alloc(6, 0x61),
+        type: 'text/plain',
+      })
+    ).toThrow(
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'pool_quota', limit: 5 }) })
+    );
+  });
+
+  test('dev realm is walled from the web realm', () => {
+    const web = ctxFor('a.eth', ALL);
+    const dev = ctxFor('dev:a', ALL);
+    filesService.writeJson(web, { root: 'shared', name: 's.json', value: 1 });
+    expect(filesService.list(dev, { root: 'shared' }).items).toHaveLength(0);
+    filesService.writeJson(dev, { root: 'shared', name: 'd.json', value: 1 });
+    expect(filesService.list(web, { root: 'shared' }).items.map((i) => i.name)).toEqual(['s.json']);
+    filesService.wipeDev();
+    expect(filesService.list(dev, { root: 'shared' }).items).toHaveLength(0);
+    expect(filesService.list(web, { root: 'shared' }).items).toHaveLength(1);
+  });
+
+  test('user operations: add to pool as user, list, delete; removal unlinks folders', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    const p = path.join(tmpDir, 'photo.png');
+    fs.writeFileSync(p, PNG);
+    const added = filesService.userAddShared('web', p);
+    expect(added).toMatchObject({ author: 'user', type: 'image/png', name: 'photo.png' });
+    expect(filesService.list(ctx, { root: 'shared' }).items[0].author).toBe('user');
+    filesService.write(ctx, {
+      root: 'private',
+      name: 'a.txt',
+      data: Buffer.from('x'),
+      type: 'text/plain',
+    });
+    expect(filesService.userListPrivate()).toEqual([{ key: 'name.eth', used: 1, count: 1 }]);
+    expect(filesService.removePrivateFolder('name.eth')).toBe(1);
+    expect(filesService.userListPrivate()).toEqual([]);
+    expect(filesService.userDeleteShared('web', 'user', 'photo.png')).toBe(true);
+    expect(filesService.summary('web').poolUsed).toBe(0);
+  });
+
+  test('store_unavailable when the key cannot be obtained', () => {
+    const { safeStorage } = require('electron');
+    const orig = safeStorage.isEncryptionAvailable;
+    safeStorage.isEncryptionAvailable = () => false;
+    try {
+      const ctx = ctxFor('name.eth', ALL);
+      expect(() => filesService.list(ctx, { root: 'private' })).toThrow(
+        expect.objectContaining({ code: 4900, data: { reason: 'store_unavailable' } })
+      );
+    } finally {
+      safeStorage.isEncryptionAvailable = orig;
+    }
+  });
+});

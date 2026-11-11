@@ -1,0 +1,380 @@
+/* Dapps pane, consent sheet and the d indicator (SPEC.md §10; lib/dapps-ui.js).
+   Tokens only; a plain first pass of the layout. */
+
+/* ---- address-bar indicator (§10.1) ---- */
+.dapp-indicator {
+  right: 60px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.dapp-indicator .dapp-indicator-letter {
+  display: inline-block;
+}
+
+.dapp-indicator[data-state='blue'] {
+  color: var(--accent);
+}
+
+.dapp-indicator[data-state='grey'] {
+  color: var(--muted);
+}
+
+.dapp-indicator .dapp-indicator-waiting {
+  display: none;
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning-fg);
+}
+
+.dapp-indicator[data-waiting='true'] .dapp-indicator-waiting {
+  display: block;
+}
+
+/* ---- pane ---- */
+#tab-dapps {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.dapps-section-title {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.dapps-banner {
+  background: var(--toolbar);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.dapps-banner-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.dapps-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+
+.dapps-dot[data-state='blue'] {
+  background: var(--accent);
+}
+
+.dapps-dot[data-state='waiting'] {
+  background: var(--warning-fg);
+}
+
+.dapps-banner-body {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dapps-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dapps-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--border);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 14px;
+  overflow: hidden;
+}
+
+.dapps-icon img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.dapps-identity-text {
+  min-width: 0;
+}
+
+.dapps-key {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.dapps-name,
+.dapps-version {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dapps-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.dapps-tag[data-kind='dev'] {
+  border-color: var(--warning-fg);
+  color: var(--warning-fg);
+}
+
+.dapps-tag[data-kind='signed'] {
+  border-color: var(--secure-fg);
+  color: var(--secure-fg);
+}
+
+.dapps-provider-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dapps-provider-lines li {
+  padding: 2px 0;
+}
+
+.dapps-banner-actions,
+.dapps-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dapps-btn,
+.dapps-link-btn {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.dapps-btn:hover,
+.dapps-link-btn:hover {
+  background: var(--hover);
+}
+
+.dapps-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  /* theme-literal: fixed contrast pair on the filled accent button */
+  color: #fff;
+}
+
+.dapps-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin: 0 0 10px;
+  font-size: 12px;
+}
+
+.dapps-summary-grid dt {
+  color: var(--muted);
+}
+
+.dapps-summary-grid dd {
+  margin: 0;
+  color: var(--text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dapps-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dapps-help {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+  margin: 6px 0 10px;
+}
+
+.dapps-help code,
+.dapps-key code {
+  font-family: var(--font-mono);
+}
+
+/* ---- sheet (§6.5) ---- */
+.dapps-sheet-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0 16px;
+}
+
+.dapps-sheet-key {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.dapps-sheet-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dapps-sheet-row {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  align-items: start;
+}
+
+.dapps-sheet-row[data-ungrantable='true'] {
+  opacity: 0.6;
+}
+
+.dapps-sheet-row input[type='checkbox'] {
+  margin-top: 3px;
+}
+
+.dapps-sheet-row-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dapps-sheet-row-provider {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.dapps-sheet-row-why,
+.dapps-sheet-row-scope,
+.dapps-sheet-row-disclosure {
+  grid-column: 2;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.dapps-sheet-row-disclosure {
+  color: var(--warning-fg);
+}
+
+.dapps-sheet-row-always {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.dapps-sheet-notes {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.dapps-sheet-notes .dapps-note-warning {
+  color: var(--danger);
+}
+
+.dapps-sheet-removed {
+  text-decoration: line-through;
+}
+
+.dapps-diff-refs {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.dapps-sheet-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.dapps-sheet-reject-btn,
+.dapps-sheet-approve-btn {
+  flex: 1;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.dapps-sheet-reject-btn {
+  background: var(--toolbar);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.dapps-sheet-reject-btn:hover {
+  background: var(--hover);
+}
+
+.dapps-sheet-approve-btn {
+  background: var(--accent);
+  /* theme-literal: fixed contrast pair on the filled accent button */
+  color: #fff;
+}
+
+.dapps-sheet-approve-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+/* Tabs the setup view hides (Nodes and Settings need an identity). */
+.sidebar-tab.hidden {
+  display: none;
+}

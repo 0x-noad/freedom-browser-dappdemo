@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Core check</title>
+  <link rel="icon" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <img src="./icon.png" alt="" width="32" height="32">
+    <div><h1>Core check</h1><p>SPEC.md core conformance: §3, §4, §6, §7. Press <b>Request</b>, add on the sheet, then <b>Run</b>.</p></div>
+  </header>
+  <section id="status" class="card">
+    <p id="detect">Checking for <code>window.dapp</code>…</p>
+    <div class="row">
+      <button id="connect" disabled>Request files:private</button>
+      <button id="run" disabled>Run</button>
+      <button id="request-radicle" disabled>Request radicle:node (in manifest)</button>
+      <button id="request-bad" disabled>Request swarm:publish (not in manifest)</button>
+      <button id="relinquish" disabled>Relinquish</button>
+    </div>
+    <p id="summary" class="muted"></p>
+  </section>
+  <section class="card"><table id="results"><thead><tr><th>#</th><th>Check</th><th>Result</th><th>Detail</th></tr></thead><tbody></tbody></table></section>
+  <section class="card"><h2>Manual checks</h2><ol class="manual">
+    <li>The <code>d</code> indicator is grey before Add, blue after, grey with a dot while the sheet waits.</li>
+    <li>Declining the sheet makes the next request reject at once with <code>4001 user_rejected</code>; reloading clears that.</li>
+    <li>Editing <code>freedom-manifest.json</code> (version bump) and reloading raises an update notice; capability calls reject <code>4100 update_pending</code> until OK.</li>
+    <li>Turning the developer setting off makes <code>window.dapp</code> disappear on reload.</li>
+  </ol></section>
+  <script src="./harness.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

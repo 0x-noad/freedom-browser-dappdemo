@@ -1407,8 +1407,12 @@ const startBzzNavigationWithProbe = (webview, target, navState, displayUrl, opti
 // `tabs.js#freedomInternalPageTarget` is the sibling copy for the singleton-tab
 // rules and has to match. A segment stays `[a-zA-Z0-9-]`, so a sub-path can
 // only ever become the fragment of one of the known `internalPages` URLs.
+// A sub-path segment also admits `.`, `_`, `:` and `%`: `freedom://dapps/<key>`
+// carries a dapp key (`name.eth`, `dev:game`, or a percent-encoded raw
+// reference such as `bzz%3A%2F%2F…`), which the page decodes from its fragment.
+// A segment of only dots (`.`, `..`) is refused, so a path can never climb.
 const FREEDOM_PAGE_PATTERN =
-  /^freedom:\/\/([a-zA-Z0-9-]+)(?:\/([a-zA-Z0-9-]+(?:\/[a-zA-Z0-9-]+)*))?\/?$/i;
+  /^freedom:\/\/([a-zA-Z0-9-]+)(?:\/((?!\.\.?(?:\/|$))[a-zA-Z0-9._:%-]+(?:\/(?!\.\.?(?:\/|$))[a-zA-Z0-9._:%-]+)*))?\/?$/i;
 
 // `{ pageName, subPath }` for a recognised internal page, else null. Parsed up
 // front so `loadTarget` can settle *where* the open lands before it runs any

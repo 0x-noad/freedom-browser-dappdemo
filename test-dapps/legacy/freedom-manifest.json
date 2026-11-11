@@ -1,0 +1,6 @@
+{
+  "schema": "freedom-manifest/1",
+  "name": "Legacy /1 site",
+  "description": "A freedom-manifest/1 site: not a dapp (SPEC.md §4.8).",
+  "capabilities": { "swarm": { "publish": { "why": "Publishes pages." } } }
+}

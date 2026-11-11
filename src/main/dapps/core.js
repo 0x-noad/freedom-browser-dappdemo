@@ -1,0 +1,1505 @@
+/**
+ * The `window.dapp` host core (SPEC.md §3–§7, §10): one IPC channel,
+ * `dapp:request`, answered in the main process, which derives the dapp key
+ * from the sender frame (N1), re-checks every grant (N2), fetches and records
+ * manifests (§4), raises update notices (§5), runs the consent flow through
+ * the Dapps pane (§6), dispatches by method prefix (§7.3) and pushes events
+ * back to pages. The chrome and the internal pages talk to it over `dapps:*`.
+ *
+ * Wire from the webview preload (both literal strings there):
+ *   sync   'dapp:inject-info'   → { inject, web3 }            should window.dapp exist here?
+ *   invoke 'dapp:request'       { method, params } → { result } | { error }
+ *   main → guest 'dapp:event'   { event, data }
+ */
+
+const { ipcMain, webContents, BrowserWindow, dialog } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const log = require('electron-log');
+const { describeDappOrigin, isDevKey, realmOfKey } = require('./dapp-key');
+const dappsStore = require('./dapps-store');
+const grants = require('./grants-store');
+const activity = require('./activity-log');
+const registry = require('./capability-registry');
+const { fetchManifest } = require('./manifest-fetcher');
+const { filesService } = require('./files-service');
+const { PromptBroker } = require('./prompt-broker');
+const { RateLimiter } = require('./rate-limiter');
+const { E, toWire, DappError } = require('./errors');
+const { matchesAnyPattern } = require('./mime-sniff');
+const shipped = require('./shipped-providers');
+const cryptoStore = require('./crypto-store');
+
+const SPEC_VERSION = registry.SPEC_VERSION;
+const HOST = 'freedom';
+const READ_TIMEOUT_MS = 60000;
+const WRITE_TIMEOUT_MS = 300000;
+const MAX_SUBSCRIPTIONS = 60;
+const FILES_WRITE_METHODS = new Set([
+  'files_write',
+  'files_writeJson',
+  'files_delete',
+  'files_rename',
+  'files_copy',
+  'files_setPublished',
+]);
+
+let settingsStore = null;
+let isPrivateWebContents = () => false;
+let isAgentPage = () => false;
+const broker = new PromptBroker();
+const callBudget = new RateLimiter({ maxCalls: 600 });
+const byteBudget = new RateLimiter({ maxCalls: Infinity, maxBytes: 512 * 1024 * 1024 });
+
+// Per-document state, reset on navigation.
+const docStates = new WeakMap();
+const watchedGuests = new WeakSet();
+// Manifest fetch results for sites that are not (yet) added, keyed by dapp key.
+const siteCache = new Map();
+const inflight = new Map();
+
+function settings() {
+  if (!settingsStore) return {};
+  try {
+    return settingsStore.loadSettings() || {};
+  } catch {
+    return {};
+  }
+}
+
+function devRealmOn() {
+  return Boolean(settings().dappsDeveloperRealm);
+}
+
+function docState(guest) {
+  let s = docStates.get(guest);
+  if (!s) {
+    s = { declined: 0, subscriptions: new Map(), nextSub: 1 };
+    docStates.set(guest, s);
+  }
+  if (!watchedGuests.has(guest)) {
+    watchedGuests.add(guest);
+    const reset = () => {
+      docStates.set(guest, { declined: 0, subscriptions: new Map(), nextSub: 1 });
+    };
+    guest.on('did-navigate', reset);
+    guest.on('destroyed', () => docStates.delete(guest));
+  }
+  return s;
+}
+
+/** The dapp description for an IPC event's sender, or null when not a dapp top frame. */
+function describeSender(event) {
+  const guest = event.sender;
+  try {
+    if (!guest || guest.isDestroyed() || guest.getType() !== 'webview') return null;
+    const frame = event.senderFrame;
+    if (!frame || frame !== guest.mainFrame) return null;
+    if (isPrivateWebContents(guest)) return null;
+    const desc = describeDappOrigin(frame.url, { devRealm: devRealmOn() });
+    if (!desc) return null;
+    return { guest, desc };
+  } catch {
+    return null;
+  }
+}
+
+function describeGuest(guest) {
+  try {
+    if (!guest || guest.isDestroyed() || guest.getType() !== 'webview') return null;
+    if (isPrivateWebContents(guest)) return null;
+    return describeDappOrigin(guest.getURL(), { devRealm: devRealmOn() });
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Manifest lifecycle (§4.7, §5)
+// ---------------------------------------------------------------------------
+
+function sameScope(a, b) {
+  return JSON.stringify(a || null) === JSON.stringify(b || null);
+}
+
+/**
+ * Resolves the site: fetches the manifest when needed, reconciles with the
+ * record (raising update notices), and returns the current view.
+ */
+async function checkSite(desc, ses, { force = false } = {}) {
+  const { key } = desc;
+  if (inflight.has(key)) return inflight.get(key);
+  const p = (async () => {
+    const rec = dappsStore.get(key);
+    const rawAddress =
+      desc.scheme !== 'dev' &&
+      !/\.(eth|box|wei|gwei|tez)$/i.test(new URL(desc.origin).hostname) &&
+      desc.scheme !== 'ipns' &&
+      desc.scheme !== 'web3';
+    if (rec && rawAddress && rec.reference && !force) {
+      // A raw-address dapp fetches its manifest once ever (§4.7).
+      return rec;
+    }
+    const cached = siteCache.get(key);
+    if (!rec && cached && !force && Date.now() - cached.at < 5000) return cached.result;
+    let result;
+    try {
+      result = await fetchManifest(ses, desc);
+    } catch (err) {
+      result = { status: 'unresolved', reference: null, errors: [String(err?.message || err)] };
+    }
+    if (!rec) {
+      siteCache.set(key, { at: Date.now(), result, desc });
+      broadcastChanged(key);
+      return result;
+    }
+    reconcile(desc, rec, result);
+    return dappsStore.get(key);
+  })();
+  inflight.set(key, p);
+  try {
+    return await p;
+  } finally {
+    inflight.delete(key);
+  }
+}
+
+/** Compares a fetched build with the record and raises a pending notice when they differ (§5). */
+function reconcile(desc, rec, result) {
+  const { key } = desc;
+  if (result.status === 'unresolved') return;
+  if (rec.pending && rec.pending.kind === 'key-change') return;
+  const refKnown = Boolean(rec.reference && result.reference);
+  const changed = refKnown
+    ? rec.reference !== result.reference
+    : result.status !== 'ok' || result.manifestHash !== rec.manifestHash;
+  if (!changed) {
+    if (rec.pending) dappsStore.setPending(key, null);
+    return;
+  }
+  const pendingSame =
+    rec.pending &&
+    rec.pending.reference === result.reference &&
+    rec.pending.manifestHash === (result.manifestHash || null) &&
+    rec.pending.status === result.status;
+  if (pendingSame) return;
+  let kind;
+  if (result.status !== 'ok') kind = result.status === 'absent' ? 'missing' : 'invalid';
+  else if ((rec.publicKey || null) !== (result.publicKey || null)) kind = 'key-change';
+  else kind = 'update';
+  const pending = {
+    kind,
+    status: result.status,
+    reference: result.reference || null,
+    manifest: result.manifest || null,
+    manifestHash: result.manifestHash || null,
+    capabilityIds: result.capabilityIds || [],
+    unknownProviders: result.unknownProviders || [],
+    publicKey: result.publicKey || null,
+    icon: result.icon || null,
+    errors: result.errors || null,
+    raisedAt: Date.now(),
+  };
+  dappsStore.setPending(key, pending);
+  if (kind === 'missing' || kind === 'invalid' || kind === 'key-change') {
+    // Every always-allow is withdrawn (§5.6); a key change withdraws every grant (§5.7).
+    const held = grants.getGrant(key).capabilities;
+    if (kind === 'key-change') {
+      grants.revoke(
+        key,
+        held.map((c) => c.id)
+      );
+      shipped.revokeProjected(
+        key,
+        held.map((c) => c.id)
+      );
+    } else {
+      for (const c of held) {
+        if (c.alwaysAllow) {
+          grants.setAlwaysAllow(key, c.id, false);
+          shipped.projectAlwaysAllow(key, c.id, false);
+        }
+      }
+    }
+  }
+  emitToKey(key, 'updatePending', {
+    fromVersion: rec.manifest?.version || rec.version || '',
+    toVersion: result.manifest?.version || '',
+  });
+  broadcastChanged(key);
+}
+
+/** The manifest that currently governs the key, or null, plus why (§5.4, §5.6, §6.4). */
+function governingManifest(key) {
+  const rec = dappsStore.get(key);
+  if (rec) {
+    if (rec.pending) {
+      if (rec.pending.kind === 'missing' || rec.pending.kind === 'invalid')
+        return { manifest: null, reason: 'no_manifest', rec };
+      return { manifest: null, reason: 'update_pending', rec };
+    }
+    return { manifest: rec.manifest, capabilityIds: rec.capabilityIds || [], rec };
+  }
+  const cached = siteCache.get(key);
+  if (cached && cached.result.status === 'ok') {
+    return {
+      manifest: cached.result.manifest,
+      capabilityIds: cached.result.capabilityIds,
+      rec: null,
+      fetched: cached.result,
+    };
+  }
+  return { manifest: null, reason: 'no_manifest', rec: null };
+}
+
+// ---------------------------------------------------------------------------
+// Events to pages
+// ---------------------------------------------------------------------------
+
+function guestsForKey(key) {
+  const out = [];
+  for (const wc of webContents.getAllWebContents()) {
+    const d = describeGuest(wc);
+    if (d && d.key === key) out.push(wc);
+  }
+  return out;
+}
+
+function sendEvent(guest, event, data) {
+  try {
+    if (!guest.isDestroyed()) guest.send('dapp:event', { event, data });
+  } catch {
+    /* gone */
+  }
+}
+
+function emitToKey(key, event, data) {
+  for (const g of guestsForKey(key)) sendEvent(g, event, data);
+}
+
+function emitCapabilitiesChanged(key) {
+  emitToKey(key, 'capabilitiesChanged', grants.getGrant(key));
+}
+
+/** Tells every chrome window and every open dapps/files page that something changed. */
+function broadcastChanged(key) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    try {
+      if (!win.isDestroyed()) win.webContents.send('dapps:changed', { key: key || null });
+    } catch {
+      /* ignore */
+    }
+  }
+  for (const wc of webContents.getAllWebContents()) {
+    try {
+      if (wc.getType() !== 'webview' || wc.isDestroyed()) continue;
+      const url = wc.getURL();
+      if (/\/pages\/(dapps|files)\.html/.test(url)) wc.send('dapps:changed', { key: key || null });
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+// Files change events → subscribed documents (providers/files.md §5).
+filesService.on('changed', (e) => {
+  for (const wc of webContents.getAllWebContents()) {
+    const d = describeGuest(wc);
+    if (!d || d.realm !== e.realm) continue;
+    const s = docStates.get(wc);
+    if (!s || s.subscriptions.size === 0) continue;
+    if (e.root === 'private' && d.key !== e.owner) continue;
+    if (e.root === 'shared') {
+      const r = grants.check(d.key, 'files:read-shared');
+      if (!r.ok) continue;
+      const scope = r.row.scope || {};
+      if (scope.authors?.length && !scope.authors.includes(e.author)) continue;
+      if (scope.types?.length && !matchesAnyPattern(e.type, scope.types)) continue;
+    } else if (!grants.check(d.key, 'files:private').ok) {
+      continue;
+    }
+    let matched = false;
+    for (const f of s.subscriptions.values()) {
+      if (f.root !== e.root) continue;
+      if (f.prefix && !e.name.startsWith(f.prefix)) continue;
+      if (f.types?.length && !matchesAnyPattern(e.type, f.types)) continue;
+      if (e.root === 'shared' && f.author && f.author !== e.author) continue;
+      matched = true;
+      break;
+    }
+    if (!matched) continue;
+    const payload = { root: e.root, author: e.author, name: e.name, kind: e.kind, cid: e.cid };
+    if (e.from) payload.from = e.from;
+    if (e.published) payload.published = e.published;
+    sendEvent(wc, 'files:changed', payload);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Consent (§6.4–§6.7)
+// ---------------------------------------------------------------------------
+
+function consentRowFor(id, manifestRow, scope, held) {
+  const cap = registry.getCapability(id);
+  const provider = registry.providerOf(id);
+  const meta = registry.providers[provider];
+  return {
+    id,
+    provider,
+    providerName: meta?.displayName || provider,
+    experimental: meta ? meta.status !== 'stable' : false,
+    label: cap?.consentString || id,
+    why: manifestRow?.why || '',
+    tier: cap?.tier || null,
+    scope: scope || null,
+    disclosure: cap?.mandatoryDisclosure || null,
+    sheetNote: meta?.sheetNote || null,
+    alwaysAllowEligible: registry.alwaysAllowEligible(id),
+    held: Boolean(held),
+    alwaysAllow: Boolean(held?.alwaysAllow),
+    ungrantable: !cap,
+  };
+}
+
+function manifestRowFor(manifest, id) {
+  const provider = registry.providerOf(id);
+  const name = id.slice(provider.length + 1);
+  return manifest?.capabilities?.[provider]?.[name] || null;
+}
+
+/** The effective scope of a request against its manifest row, or throws not_in_manifest. */
+function effectiveScope(id, requested, manifestRow) {
+  const m = manifestRow?.scope || null;
+  if (!requested) return m;
+  if (!m) return requested;
+  for (const field of ['types', 'authors']) {
+    if (Array.isArray(m[field]) && m[field].length) {
+      const req = requested[field];
+      if (!Array.isArray(req) || req.some((v) => !m[field].includes(v))) {
+        throw E.unauthorized('not_in_manifest');
+      }
+    }
+  }
+  return requested;
+}
+
+async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
+  const { key } = desc;
+  const gov = governingManifest(key);
+  if (!gov.manifest) throw E.unauthorized(gov.reason);
+  const ids = new Set();
+  const rows = [];
+  for (const r of requested) {
+    if (!r || typeof r.id !== 'string' || ids.has(r.id)) throw E.invalidParams('invalid_params');
+    ids.add(r.id);
+    if (!gov.capabilityIds.includes(r.id)) throw E.unauthorized('not_in_manifest');
+    const mrow = manifestRowFor(gov.manifest, r.id);
+    const scope = effectiveScope(r.id, r.scope, mrow);
+    rows.push({ id: r.id, scope, mrow });
+  }
+  const held = grants.getGrant(key);
+  const heldById = new Map(held.capabilities.map((c) => [c.id, c]));
+  const same =
+    rows.length === held.capabilities.length &&
+    rows.every((r) => heldById.has(r.id) && sameScope(heldById.get(r.id).scope, r.scope));
+  if (same && !fromPane) return held;
+
+  const ds = docState(guest);
+  if (!fromPane && ds.declined > 0) {
+    ds.declined++;
+    throw E.userRejected(ds.declined > 3 ? 'cooldown' : 'user_rejected');
+  }
+  const rec = gov.rec;
+  const fetched = gov.fetched;
+  const manifest = gov.manifest;
+  const model = {
+    key,
+    realm: desc.realm,
+    scheme: desc.scheme,
+    name: manifest.name,
+    version: manifest.version,
+    description: manifest.description,
+    icon: rec?.icon || fetched?.icon || null,
+    signed: Boolean(rec?.publicKey || fetched?.publicKey),
+    isFirst: !grants.isAdded(key),
+    rows: rows.map((r) => consentRowFor(r.id, r.mrow, r.scope, heldById.get(r.id))),
+    unknownProviders: rec?.unknownProviders || fetched?.unknownProviders || [],
+  };
+  const answer = await broker.request(guest, 'consent', model);
+  if (!answer || answer.outcome !== 'add') {
+    ds.declined = Math.max(1, ds.declined);
+    throw E.userRejected('user_rejected');
+  }
+  const ticked = (answer.rows || []).filter((a) => a && a.ticked && ids.has(a.id));
+  applyAdd(desc, gov, ticked);
+  return grants.getGrant(key);
+}
+
+/** Records the dapp and the ticked rows after Add (§6.5, §6.8). */
+function applyAdd(desc, gov, ticked) {
+  const { key } = desc;
+  if (!gov.rec) {
+    const f = gov.fetched;
+    dappsStore.upsert(key, {
+      scheme: desc.scheme,
+      realm: desc.realm,
+      origin: desc.origin,
+      name: f.manifest.name,
+      manifest: f.manifest,
+      manifestHash: f.manifestHash,
+      capabilityIds: f.capabilityIds,
+      unknownProviders: f.unknownProviders,
+      reference: f.reference || null,
+      icon: f.icon || null,
+      publicKey: f.publicKey || null,
+      enabled: true,
+      addedAt: Date.now(),
+      pending: null,
+    });
+    siteCache.delete(key);
+  }
+  grants.ensureEntry(key);
+  const rows = ticked.map((t) => ({
+    id: t.id,
+    scope: scopeFor(gov, t.id, t.scope),
+    alwaysAllow: Boolean(t.alwaysAllow) && registry.alwaysAllowEligible(t.id),
+  }));
+  grants.setCapabilities(key, rows);
+  shipped.projectGrants(key, rows);
+  activity.record(key, {
+    provider: 'core',
+    action: 'added',
+    target: rows.map((r) => r.id).join(', '),
+  });
+  emitCapabilitiesChanged(key);
+  broadcastChanged(key);
+}
+
+function scopeFor(gov, id, answered) {
+  const mrow = manifestRowFor(gov.manifest, id);
+  try {
+    return effectiveScope(id, answered || null, mrow);
+  } catch {
+    return mrow?.scope || null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Update notices (§5.3–§5.7)
+// ---------------------------------------------------------------------------
+
+function pendingModel(key) {
+  const rec = dappsStore.get(key);
+  if (!rec || !rec.pending) return null;
+  const p = rec.pending;
+  const oldIds = rec.capabilityIds || [];
+  const newIds = p.capabilityIds || [];
+  const held = grants.getGrant(key);
+  const heldById = new Map(held.capabilities.map((c) => [c.id, c]));
+  const added = newIds.filter((id) => !oldIds.includes(id));
+  const removed = oldIds.filter((id) => !newIds.includes(id));
+  const changedScope = newIds.filter((id) => {
+    if (!oldIds.includes(id)) return false;
+    return !sameScope(
+      manifestRowFor(rec.manifest, id)?.scope,
+      manifestRowFor(p.manifest, id)?.scope
+    );
+  });
+  return {
+    key,
+    kind: p.kind,
+    realm: rec.realm,
+    name: p.manifest?.name || rec.name,
+    icon: p.icon || rec.icon,
+    fromVersion: rec.manifest?.version || '',
+    toVersion: p.manifest?.version || '',
+    fromReference: rec.reference,
+    toReference: p.reference,
+    signing: { from: rec.publicKey || null, to: p.publicKey || null },
+    addedRows: added.map((id) =>
+      consentRowFor(
+        id,
+        manifestRowFor(p.manifest, id),
+        manifestRowFor(p.manifest, id)?.scope || null,
+        null
+      )
+    ),
+    removed: removed.map((id) =>
+      consentRowFor(id, manifestRowFor(rec.manifest, id), null, heldById.get(id))
+    ),
+    changedScope,
+    errors: p.errors || null,
+    status: p.status,
+  };
+}
+
+function resolvePending(key, outcome, answeredRows = []) {
+  const rec = dappsStore.get(key);
+  if (!rec || !rec.pending) return { ok: false };
+  const p = rec.pending;
+  if (outcome === 'decline') return { ok: true, declined: true };
+  if (p.kind === 'key-change') {
+    if (outcome === 'remove') {
+      removeDapp(key, { removeShared: false });
+      return { ok: true, removed: true };
+    }
+    if (outcome === 'readd') {
+      // Re-add from scratch: the pending build becomes the record with no grants;
+      // the next dapp_requestCapabilities (or Add in the pane) shows the full sheet.
+      dappsStore.upsert(key, {
+        manifest: p.manifest,
+        manifestHash: p.manifestHash,
+        capabilityIds: p.capabilityIds,
+        unknownProviders: p.unknownProviders,
+        reference: p.reference,
+        icon: p.icon,
+        publicKey: p.publicKey,
+        name: p.manifest?.name || rec.name,
+        pending: null,
+      });
+      grants.remove(key);
+      grants.ensureEntry(key);
+      emitToKey(key, 'updateApplied', { version: p.manifest?.version || '' });
+      emitCapabilitiesChanged(key);
+      broadcastChanged(key);
+      return { ok: true, readd: true };
+    }
+    return { ok: false };
+  }
+  if (outcome !== 'approve') return { ok: false };
+  if (p.kind === 'missing' || p.kind === 'invalid') {
+    // Approving a missing manifest only acknowledges; the grants stay and no
+    // call works until a valid build is approved (§5.6).
+    dappsStore.upsert(key, { reference: p.reference, pending: { ...p, acknowledged: true } });
+    broadcastChanged(key);
+    return { ok: true, acknowledged: true };
+  }
+  const oldIds = rec.capabilityIds || [];
+  const newIds = p.capabilityIds || [];
+  const removed = oldIds.filter((id) => !newIds.includes(id));
+  const held = grants.getGrant(key).capabilities;
+  const heldRemoved = held.filter((c) => removed.includes(c.id)).map((c) => c.id);
+  if (heldRemoved.length) {
+    grants.revoke(key, heldRemoved);
+    shipped.revokeProjected(key, heldRemoved, {
+      remainingIds: held.map((c) => c.id).filter((id) => !heldRemoved.includes(id)),
+    });
+  }
+  for (const c of held) {
+    if (!newIds.includes(c.id)) continue;
+    const oldScope = manifestRowFor(rec.manifest, c.id)?.scope || null;
+    const newScope = manifestRowFor(p.manifest, c.id)?.scope || null;
+    if (!sameScope(oldScope, newScope)) {
+      grants.setCapabilities(key, [{ id: c.id, scope: newScope, alwaysAllow: false }]);
+      grants.setAlwaysAllow(key, c.id, false);
+      shipped.projectAlwaysAllow(key, c.id, false);
+    }
+  }
+  const ticked = answeredRows.filter(
+    (a) => a && a.ticked && newIds.includes(a.id) && !oldIds.includes(a.id)
+  );
+  const rows = ticked.map((t) => ({
+    id: t.id,
+    scope: manifestRowFor(p.manifest, t.id)?.scope || null,
+    alwaysAllow: Boolean(t.alwaysAllow) && registry.alwaysAllowEligible(t.id),
+  }));
+  if (rows.length) {
+    grants.setCapabilities(key, rows);
+    shipped.projectGrants(key, rows);
+  }
+  dappsStore.upsert(key, {
+    manifest: p.manifest,
+    manifestHash: p.manifestHash,
+    capabilityIds: p.capabilityIds,
+    unknownProviders: p.unknownProviders,
+    reference: p.reference,
+    icon: p.icon || rec.icon,
+    publicKey: p.publicKey,
+    name: p.manifest?.name || rec.name,
+    pending: null,
+  });
+  activity.record(key, {
+    provider: 'core',
+    action: 'updated',
+    target: `${rec.manifest?.version || ''} → ${p.manifest?.version || ''}`,
+  });
+  emitToKey(key, 'updateApplied', { version: p.manifest?.version || '' });
+  emitCapabilitiesChanged(key);
+  broadcastChanged(key);
+  return { ok: true, applied: true };
+}
+
+// ---------------------------------------------------------------------------
+// Removal (§8.4)
+// ---------------------------------------------------------------------------
+
+function removeDapp(key, { removeShared = false } = {}) {
+  const held = grants.getGrant(key).capabilities.map((c) => c.id);
+  let privateFiles = 0;
+  let sharedFiles = 0;
+  try {
+    privateFiles = filesService.removePrivateFolder(key);
+    if (removeShared) sharedFiles = filesService.removeSharedByAuthor(key);
+  } catch (err) {
+    log.warn('[dapps] removing files failed:', err?.message || err);
+  }
+  shipped.revokeProjected(key, held);
+  shipped.disconnectWallet(key);
+  grants.remove(key);
+  activity.clear(key);
+  dappsStore.remove(key);
+  siteCache.delete(key);
+  emitToKey(key, 'capabilitiesChanged', { enabled: true, capabilities: [] });
+  broadcastChanged(key);
+  return { privateFiles, sharedFiles };
+}
+
+// ---------------------------------------------------------------------------
+// Dispatch (§7)
+// ---------------------------------------------------------------------------
+
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(E.internal('timeout', 'The request timed out')), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function ctxFor(desc) {
+  return {
+    key: desc.key,
+    realm: desc.realm,
+    check: (id) => grants.check(desc.key, id),
+  };
+}
+
+function toBuffer(data) {
+  if (typeof data === 'string') return Buffer.from(data, 'utf8');
+  if (Buffer.isBuffer(data)) return data;
+  if (data instanceof Uint8Array) return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  if (data instanceof ArrayBuffer) return Buffer.from(data);
+  if (data && data.type === 'Buffer' && Array.isArray(data.data)) return Buffer.from(data.data);
+  return null;
+}
+
+async function providersResult() {
+  const s = settings();
+  const statuses = shipped.providerStatuses(s);
+  let filesStatus = { status: 'available' };
+  if (!cryptoStore.storageAvailable() && process.env.FREEDOM_DAPP_FILES_PLAINTEXT_KEY !== '1') {
+    filesStatus = { status: 'unavailable', reason: 'store_unavailable' };
+  }
+  const info = (id, st) => {
+    const meta = registry.providers[id];
+    const out = {
+      id,
+      status: st.status,
+      experimental: meta.status !== 'stable',
+      version: meta.version,
+      methods: registry.providerMethods(id),
+    };
+    if (st.reason) out.reason = st.reason;
+    if (id === 'files') {
+      const L = require('./files-service').LIMITS;
+      out.limits = {
+        privateBytes: L.PRIVATE_LIMIT,
+        privateFileBytes: L.PRIVATE_FILE,
+        privateCount: L.PRIVATE_COUNT,
+        sharedFileBytes: L.SHARED_FILE,
+        poolBytes: grants.getPoolCap(),
+      };
+    }
+    return out;
+  };
+  return {
+    specVersion: SPEC_VERSION,
+    host: HOST,
+    providers: [
+      info('files', filesStatus),
+      info('swarm', statuses.swarm),
+      info('radicle', statuses.radicle),
+    ],
+  };
+}
+
+async function handleRequest(event, { method, params } = {}) {
+  const info = describeSender(event);
+  if (!info) throw E.unauthorized('unauthorized');
+  const { guest, desc } = info;
+  const { key } = desc;
+  if (typeof method !== 'string')
+    throw E.invalidParams('invalid_params', undefined, 'method is required');
+  const p = params === undefined || params === null ? {} : params;
+  if (typeof p !== 'object' || Array.isArray(p)) throw E.invalidParams('invalid_params');
+
+  const retry = callBudget.charge(key);
+  if (retry !== null) throw E.rateLimited(retry);
+
+  if (method.startsWith('dapp_')) return handleCore(guest, desc, method, p);
+  if (method.startsWith('files_')) return handleFiles(guest, desc, method, p);
+  throw E.unknownMethod(method);
+}
+
+async function handleCore(guest, desc, method, p) {
+  const { key } = desc;
+  switch (method) {
+    case 'dapp_getProviders':
+      return providersResult();
+    case 'dapp_getCapabilities':
+      return grants.getGrant(key);
+    case 'dapp_getManifest': {
+      await checkSite(desc, guest.session);
+      const rec = dappsStore.get(key);
+      const cached = siteCache.get(key)?.result;
+      const src = rec || (cached?.status === 'ok' ? cached : null);
+      if (!src) throw E.unauthorized('no_manifest');
+      const out = {
+        version: src.manifest?.version || '',
+        reference: src.reference || '',
+        signed: Boolean(src.publicKey),
+        updatePending: Boolean(
+          rec?.pending && (rec.pending.kind === 'update' || rec.pending.kind === 'key-change')
+        ),
+      };
+      if (rec?.pending?.manifest?.version) out.pendingVersion = rec.pending.manifest.version;
+      return out;
+    }
+    case 'dapp_requestCapabilities': {
+      if (!Array.isArray(p.capabilities))
+        throw E.invalidParams('invalid_params', undefined, 'capabilities must be an array');
+      await checkSite(desc, guest.session);
+      return withTimeout(runConsent(guest, desc, p.capabilities), WRITE_TIMEOUT_MS);
+    }
+    case 'dapp_relinquish': {
+      const held = grants.getGrant(key).capabilities.map((c) => c.id);
+      let ids = held;
+      if (p.capabilities !== undefined) {
+        if (!Array.isArray(p.capabilities) || p.capabilities.some((x) => typeof x !== 'string'))
+          throw E.invalidParams('invalid_params');
+        ids = p.capabilities.filter((id) => held.includes(id));
+      }
+      if (ids.length) {
+        grants.revoke(key, ids);
+        shipped.revokeProjected(key, ids, { remainingIds: held.filter((id) => !ids.includes(id)) });
+        endSubscriptionsFor(guest, ids);
+        emitCapabilitiesChanged(key);
+        broadcastChanged(key);
+      }
+      return {};
+    }
+    case 'dapp_cancelJob':
+      if (typeof p.jobId !== 'string') throw E.invalidParams('invalid_params');
+      return {};
+    case 'dapp_fetch': {
+      if (desc.scheme !== 'web3') throw E.unknownMethod(method);
+      if (typeof p.url !== 'string') throw E.invalidParams('invalid_params');
+      let target;
+      try {
+        target = new URL(p.url);
+      } catch {
+        throw E.invalidParams('invalid_params', undefined, 'url is not a URL');
+      }
+      if (!['bzz:', 'ipfs:', 'ipns:', 'web3:'].includes(target.protocol))
+        throw E.invalidParams('invalid_params', undefined, 'scheme not fetchable');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
+      try {
+        const res = await guest.session.fetch(target.toString(), {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        const headers = {};
+        res.headers.forEach((v, k) => {
+          headers[k] = v;
+        });
+        const ab = await res.arrayBuffer();
+        if (ab.byteLength > 50 * 1024 * 1024) throw E.invalidParams('payload_too_large');
+        return { status: res.status, headers, bytes: new Uint8Array(ab) };
+      } catch (err) {
+        if (err instanceof DappError) throw err;
+        if (controller.signal.aborted) throw E.internal('timeout', 'The fetch timed out');
+        throw E.internal('io_error', err?.message || 'fetch failed');
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    default:
+      throw E.unknownMethod(method);
+  }
+}
+
+function gateCapabilityCall(desc) {
+  const gov = governingManifest(desc.key);
+  if (!gov.manifest) {
+    // An added dapp with a pending update is blocked; a never-added site
+    // without a manifest is simply unauthorized (it holds nothing).
+    if (gov.reason === 'update_pending') throw E.unauthorized('update_pending');
+    if (gov.rec) throw E.unauthorized('no_manifest');
+    if (!grants.isAdded(desc.key)) throw E.unauthorized('unauthorized');
+  }
+}
+
+async function handleFiles(guest, desc, method, p) {
+  const { key } = desc;
+  const ctx = ctxFor(desc);
+  if (method === 'files_getQuota') return filesService.getQuota(ctx, p);
+  const known = new Set([
+    'files_list',
+    'files_read',
+    'files_stat',
+    'files_readJson',
+    'files_write',
+    'files_writeJson',
+    'files_delete',
+    'files_rename',
+    'files_copy',
+    'files_setPublished',
+    'files_subscribe',
+    'files_unsubscribe',
+  ]);
+  if (!known.has(method)) throw E.unknownMethod(method);
+  await checkSite(desc, guest.session);
+  gateCapabilityCall(desc);
+  if (FILES_WRITE_METHODS.has(method) && isAgentPage(guest)) throw E.unauthorized('agent_custody');
+
+  const s = docState(guest);
+  switch (method) {
+    case 'files_subscribe': {
+      if (s.subscriptions.size >= MAX_SUBSCRIPTIONS)
+        throw E.invalidParams('too_many_subscriptions');
+      const root = p.root;
+      if (root !== 'private' && root !== 'shared') throw E.invalidParams('invalid_root');
+      const r = grants.check(key, root === 'private' ? 'files:private' : 'files:read-shared');
+      if (!r.ok) throw E.unauthorized(r.reason);
+      const id = `sub-${s.nextSub++}`;
+      s.subscriptions.set(id, {
+        root,
+        prefix: typeof p.prefix === 'string' ? p.prefix : null,
+        types: Array.isArray(p.types) ? p.types : null,
+        author: typeof p.author === 'string' ? p.author : null,
+      });
+      return { subscriptionId: id };
+    }
+    case 'files_unsubscribe':
+      if (typeof p.subscriptionId !== 'string' || !s.subscriptions.has(p.subscriptionId))
+        throw E.invalidParams('invalid_subscription');
+      s.subscriptions.delete(p.subscriptionId);
+      return {};
+    case 'files_write': {
+      const data = toBuffer(p.data);
+      if (!data)
+        throw E.invalidParams(
+          'invalid_params',
+          undefined,
+          'data must be a string, Uint8Array, ArrayBuffer or Blob'
+        );
+      const out = await withTimeout(
+        Promise.resolve().then(() => filesService.write(ctx, { ...p, data })),
+        WRITE_TIMEOUT_MS
+      );
+      activity.record(key, {
+        provider: 'files',
+        action: 'write',
+        target: `${p.root}/${p.name}`,
+        size: out.size,
+      });
+      return out;
+    }
+    case 'files_writeJson': {
+      const out = filesService.writeJson(ctx, p);
+      activity.record(key, {
+        provider: 'files',
+        action: 'write',
+        target: `${p.root}/${p.name}`,
+        size: out.size,
+      });
+      return out;
+    }
+    case 'files_delete': {
+      const out = filesService.delete(ctx, p);
+      activity.record(key, { provider: 'files', action: 'delete', target: `${p.root}/${p.name}` });
+      return out;
+    }
+    case 'files_rename': {
+      const out = filesService.rename(ctx, p);
+      activity.record(key, {
+        provider: 'files',
+        action: 'rename',
+        target: `${p.root}/${p.from} → ${p.to}`,
+      });
+      return out;
+    }
+    case 'files_copy': {
+      const out = await withTimeout(
+        Promise.resolve().then(() => filesService.copy(ctx, p)),
+        WRITE_TIMEOUT_MS
+      );
+      const retry = byteBudget.charge(key, out.size);
+      if (retry !== null) throw E.rateLimited(retry);
+      activity.record(key, {
+        provider: 'files',
+        action: 'copy',
+        target: `${p.to?.root}/${p.to?.name}`,
+        size: out.size,
+      });
+      return out;
+    }
+    case 'files_setPublished': {
+      const out = filesService.setPublished(ctx, p);
+      activity.record(key, {
+        provider: 'files',
+        action: 'setPublished',
+        target: `${p.root}/${p.name}`,
+      });
+      return out;
+    }
+    case 'files_read': {
+      const out = filesService.read(ctx, p);
+      const retry = byteBudget.charge(key, out.size);
+      if (retry !== null) throw E.rateLimited(retry);
+      return {
+        ...out,
+        bytes: new Uint8Array(out.bytes.buffer, out.bytes.byteOffset, out.bytes.byteLength),
+      };
+    }
+    case 'files_readJson': {
+      const out = filesService.readJson(ctx, p);
+      return out;
+    }
+    case 'files_list':
+      return filesService.list(ctx, p);
+    case 'files_stat':
+      return filesService.stat(ctx, p);
+    default:
+      throw E.unknownMethod(method);
+  }
+}
+
+function endSubscriptionsFor(guest, revokedIds) {
+  const s = docStates.get(guest);
+  if (!s) return;
+  for (const [id, f] of s.subscriptions) {
+    if (f.root === 'private' && revokedIds.includes('files:private')) s.subscriptions.delete(id);
+    if (f.root === 'shared' && revokedIds.includes('files:read-shared')) s.subscriptions.delete(id);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Views for the chrome and the internal pages
+// ---------------------------------------------------------------------------
+
+function usageFor(key) {
+  try {
+    return filesService.usageFor(key);
+  } catch {
+    return {
+      privateUsed: 0,
+      privateCount: 0,
+      privateLimit: 0,
+      sharedUsed: 0,
+      sharedCount: 0,
+      sharedAllowance: grants.getSharedAllowance(key),
+    };
+  }
+}
+
+function tileFor(rec) {
+  const grant = grants.getGrant(rec.key);
+  return {
+    key: rec.key,
+    realm: rec.realm,
+    scheme: rec.scheme,
+    origin: rec.origin,
+    name: rec.manifest?.name || rec.name || rec.key,
+    version: rec.manifest?.version || '',
+    icon: rec.icon || null,
+    signed: Boolean(rec.publicKey),
+    enabled: grant.enabled,
+    pending: rec.pending ? rec.pending.kind : null,
+    addedAt: rec.addedAt,
+    capabilityCount: grant.capabilities.length,
+  };
+}
+
+function siteStateForGuest(guest) {
+  const desc = describeGuest(guest);
+  if (!desc) return { kind: 'none' };
+  const rec = dappsStore.get(desc.key);
+  const cached = siteCache.get(desc.key);
+  const grant = grants.getGrant(desc.key);
+  const added = Boolean(rec) && grants.isAdded(desc.key);
+  const pendingPrompt = broker.pendingForHost(guest.hostWebContents?.id);
+  const base = {
+    key: desc.key,
+    realm: desc.realm,
+    scheme: desc.scheme,
+    origin: desc.origin,
+    promptWaiting: Boolean(pendingPrompt && pendingPrompt.guestId === guest.id),
+  };
+  if (rec) {
+    return {
+      ...base,
+      kind: 'dapp',
+      added,
+      enabled: grant.enabled,
+      name: rec.manifest?.name || rec.name,
+      version: rec.manifest?.version || '',
+      icon: rec.icon,
+      signed: Boolean(rec.publicKey),
+      pending: rec.pending ? rec.pending.kind : null,
+      capabilities: grant.capabilities,
+      manifestCapabilityIds: rec.capabilityIds || [],
+      usage: usageFor(desc.key),
+    };
+  }
+  if (!cached) return { ...base, kind: 'loading' };
+  const r = cached.result;
+  if (r.status !== 'ok')
+    return { ...base, kind: 'not-dapp', manifestStatus: r.status, errors: r.errors || null };
+  return {
+    ...base,
+    kind: 'dapp',
+    added: false,
+    enabled: true,
+    name: r.manifest.name,
+    version: r.manifest.version,
+    icon: r.icon,
+    signed: Boolean(r.publicKey),
+    pending: null,
+    capabilities: [],
+    manifestCapabilityIds: r.capabilityIds,
+    unknownProviders: r.unknownProviders,
+  };
+}
+
+function detailsFor(key) {
+  const rec = dappsStore.get(key);
+  if (!rec) return null;
+  const grant = grants.getGrant(key);
+  return {
+    ...tileFor(rec),
+    description: rec.manifest?.description || '',
+    homepage: rec.manifest?.homepage || null,
+    source: rec.manifest?.source || null,
+    author: rec.manifest?.author || null,
+    minSpecVersion: rec.manifest?.minSpecVersion || null,
+    reference: rec.reference,
+    publicKey: rec.publicKey,
+    manifestCapabilityIds: rec.capabilityIds || [],
+    unknownProviders: rec.unknownProviders || [],
+    grant,
+    rows: grant.capabilities.map((c) => ({
+      ...consentRowFor(c.id, manifestRowFor(rec.manifest, c.id), c.scope, c),
+      enabled: c.enabled,
+    })),
+    usage: usageFor(key),
+    swarm: shipped.swarmDetails(key),
+    radicle: shipped.radicleDetails(key),
+    wallet: shipped.walletConnection(key),
+    activity: activity.get(key),
+    pendingModel: pendingModel(key),
+  };
+}
+
+function summary() {
+  const recs = dappsStore.list();
+  const web = recs.filter((r) => !isDevKey(r.key));
+  let files = { privateTotal: 0, poolUsed: 0, poolCount: 0, poolCap: grants.getPoolCap() };
+  let storeAvailable = true;
+  try {
+    files = filesService.summary('web');
+  } catch {
+    storeAvailable = false;
+  }
+  return {
+    added: web.length,
+    devCount: recs.length - web.length,
+    pendingUpdates: web.filter((r) => r.pending).length,
+    paused: web.filter((r) => grants.getGrant(r.key).enabled === false).length,
+    privateTotal: files.privateTotal,
+    poolUsed: files.poolUsed,
+    poolCap: files.poolCap,
+    agent: grants.getAgentAccess(),
+    storeAvailable,
+    settings: {
+      developerRealm: devRealmOn(),
+      showIndicator: settings().dappsShowIndicator !== false,
+    },
+  };
+}
+
+function guestById(id) {
+  try {
+    const wc = webContents.fromId(Number(id));
+    return wc && !wc.isDestroyed() ? wc : null;
+  } catch {
+    return null;
+  }
+}
+
+async function exportBytes(win, defaultName, bytes) {
+  const { canceled, filePath } = await dialog.showSaveDialog(win || undefined, {
+    defaultPath: defaultName,
+  });
+  if (canceled || !filePath) return false;
+  fs.writeFileSync(filePath, bytes);
+  return true;
+}
+
+async function exportPrivateFolder(win, key) {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win || undefined, {
+    title: 'Export dapp files to a folder',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (canceled || !filePaths?.[0]) return { exported: 0 };
+  const dir = path.join(filePaths[0], key.replace(/[^a-z0-9._-]+/gi, '_'));
+  fs.mkdirSync(dir, { recursive: true });
+  let n = 0;
+  for (const f of filesService.userListPrivateFiles(key)) {
+    const r = filesService.userReadPrivate(key, f.name);
+    if (!r) continue;
+    fs.writeFileSync(path.join(dir, f.name.replace(/[/\\]/g, '_')), r.bytes);
+    n++;
+  }
+  return { exported: n, dir };
+}
+
+// ---------------------------------------------------------------------------
+// IPC registration
+// ---------------------------------------------------------------------------
+
+function registerDappsIpc(deps = {}) {
+  settingsStore = deps.settingsStore || require('../settings-store');
+  if (deps.isPrivateWebContents) isPrivateWebContents = deps.isPrivateWebContents;
+  else {
+    try {
+      isPrivateWebContents = require('../private/private-windows').isPrivateWebContents;
+    } catch {
+      /* keep default */
+    }
+  }
+  if (deps.isAgentPage) isAgentPage = deps.isAgentPage;
+  else {
+    try {
+      isAgentPage = require('../wallet/agent-tab-custody').isAgentPage;
+    } catch {
+      /* keep default */
+    }
+  }
+
+  // --- page-facing -------------------------------------------------------
+  ipcMain.on('dapp:inject-info', (event) => {
+    const info = describeSender(event);
+    if (!info) {
+      event.returnValue = { inject: false };
+      return;
+    }
+    event.returnValue = { inject: true, web3: info.desc.scheme === 'web3', key: undefined };
+    // Resolve the site in the background so the pane and the indicator know.
+    checkSite(info.desc, info.guest.session).catch((err) =>
+      log.warn('[dapps] checkSite failed:', err?.message || err)
+    );
+  });
+
+  ipcMain.handle('dapp:request', async (event, payload) => {
+    try {
+      const result = await handleRequest(event, payload || {});
+      return { result };
+    } catch (err) {
+      if (!(err instanceof DappError)) log.warn('[dapps] request failed:', err?.stack || err);
+      return { error: toWire(err) };
+    }
+  });
+
+  // --- chrome and internal pages ---------------------------------------
+  ipcMain.handle('dapps:site-state', async (event, tabWebContentsId) => {
+    const guest = guestById(tabWebContentsId);
+    if (!guest) return { kind: 'none' };
+    const desc = describeGuest(guest);
+    if (desc && !dappsStore.get(desc.key) && !siteCache.has(desc.key)) {
+      await checkSite(desc, guest.session).catch(() => {});
+    }
+    return siteStateForGuest(guest);
+  });
+
+  ipcMain.handle('dapps:add', async (event, tabWebContentsId) => {
+    const guest = guestById(tabWebContentsId);
+    const desc = guest && describeGuest(guest);
+    if (!desc) return { error: toWire(E.invalidParams('invalid_params')) };
+    try {
+      await checkSite(desc, guest.session);
+      const gov = governingManifest(desc.key);
+      if (!gov.manifest) throw E.unauthorized(gov.reason);
+      const requested = gov.capabilityIds.map((id) => ({ id }));
+      const grant = await runConsent(guest, desc, requested, { fromPane: true });
+      return { result: grant };
+    } catch (err) {
+      return { error: toWire(err) };
+    }
+  });
+
+  ipcMain.handle('dapps:prompt-answer', (event, { token, answer } = {}) =>
+    broker.answer(token, answer)
+  );
+
+  ipcMain.handle('dapps:summary', () => summary());
+  ipcMain.handle('dapps:list', () => dappsStore.list().map(tileFor));
+  ipcMain.handle('dapps:get', (event, key) => detailsFor(key));
+  ipcMain.handle('dapps:pending-model', (event, key) => pendingModel(key));
+  ipcMain.handle('dapps:resolve-pending', (event, { key, outcome, rows } = {}) =>
+    resolvePending(key, outcome, rows || [])
+  );
+
+  ipcMain.handle('dapps:set-enabled', (event, { key, enabled } = {}) => {
+    grants.setEnabled(key, enabled);
+    if (!enabled) shipped.disconnectWallet(key);
+    activity.record(key, { provider: 'core', action: enabled ? 'resumed' : 'paused' });
+    emitCapabilitiesChanged(key);
+    broadcastChanged(key);
+    return grants.getGrant(key);
+  });
+  ipcMain.handle('dapps:set-capability-enabled', (event, { key, id, enabled } = {}) => {
+    grants.setCapabilityEnabled(key, id, enabled);
+    emitCapabilitiesChanged(key);
+    broadcastChanged(key);
+    return grants.getGrant(key);
+  });
+  ipcMain.handle('dapps:set-always-allow', (event, { key, id, on } = {}) => {
+    if (!registry.alwaysAllowEligible(id)) return grants.getGrant(key);
+    grants.setAlwaysAllow(key, id, on);
+    shipped.projectAlwaysAllow(key, id, on);
+    emitCapabilitiesChanged(key);
+    broadcastChanged(key);
+    return grants.getGrant(key);
+  });
+  ipcMain.handle('dapps:revoke', (event, { key, ids } = {}) => {
+    const held = grants.getGrant(key).capabilities.map((c) => c.id);
+    const list = (ids || []).filter((id) => held.includes(id));
+    grants.revoke(key, list);
+    shipped.revokeProjected(key, list, { remainingIds: held.filter((id) => !list.includes(id)) });
+    for (const g of guestsForKey(key)) endSubscriptionsFor(g, list);
+    activity.record(key, { provider: 'core', action: 'revoked', target: list.join(', ') });
+    emitCapabilitiesChanged(key);
+    broadcastChanged(key);
+    return grants.getGrant(key);
+  });
+  ipcMain.handle('dapps:remove', (event, { key, removeShared } = {}) =>
+    removeDapp(key, { removeShared: Boolean(removeShared) })
+  );
+  ipcMain.handle('dapps:export-private', (event, key) =>
+    exportPrivateFolder(BrowserWindow.fromWebContents(event.sender), key)
+  );
+  ipcMain.handle('dapps:activity', (event, key) => activity.get(key));
+  ipcMain.handle('dapps:clear-activity', (event, key) => {
+    activity.clear(key);
+    return true;
+  });
+  ipcMain.handle('dapps:wipe-dev', () => {
+    const keys = dappsStore.wipeDev();
+    grants.wipeDev();
+    try {
+      filesService.wipeDev();
+    } catch {
+      /* store unavailable */
+    }
+    for (const k of keys) {
+      activity.clear(k);
+      siteCache.delete(k);
+    }
+    broadcastChanged(null);
+    return keys;
+  });
+  ipcMain.handle('dapps:set-agent-access', (event, patch) => {
+    grants.setAgentAccess(patch || {});
+    broadcastChanged(null);
+    return grants.getAgentAccess();
+  });
+  ipcMain.handle('dapps:disconnect-wallet', (event, key) => {
+    shipped.disconnectWallet(key);
+    broadcastChanged(key);
+    return true;
+  });
+  ipcMain.handle('dapps:canonical-url', (event, key) => dappsStore.get(key)?.origin || null);
+
+  // --- freedom://files ------------------------------------------------------
+  ipcMain.handle('dapps:files-shared', (event, realm) => {
+    try {
+      return {
+        ok: true,
+        items: filesService.userListShared(realm === 'dev' ? 'dev' : 'web'),
+        summary: filesService.summary(realm === 'dev' ? 'dev' : 'web'),
+      };
+    } catch (err) {
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  ipcMain.handle('dapps:files-private', () => {
+    try {
+      const folders = filesService.userListPrivate().map((f) => {
+        const rec = dappsStore.get(f.key);
+        return {
+          ...f,
+          name: rec?.manifest?.name || rec?.name || null,
+          orphan: !rec,
+          realm: realmOfKey(f.key),
+          limit: require('./files-service').LIMITS.PRIVATE_LIMIT,
+        };
+      });
+      return { ok: true, folders };
+    } catch (err) {
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  ipcMain.handle('dapps:files-private-list', (event, key) => {
+    try {
+      return { ok: true, items: filesService.userListPrivateFiles(key) };
+    } catch (err) {
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  ipcMain.handle('dapps:files-delete', (event, { root, realm, author, key, name } = {}) => {
+    try {
+      const ok =
+        root === 'shared'
+          ? filesService.userDeleteShared(realm === 'dev' ? 'dev' : 'web', author, name)
+          : filesService.userDeletePrivate(key, name);
+      broadcastChanged(null);
+      return { ok };
+    } catch (err) {
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  ipcMain.handle('dapps:files-delete-private-folder', (event, key) => {
+    try {
+      const n = filesService.removePrivateFolder(key);
+      broadcastChanged(key);
+      return { ok: true, deleted: n };
+    } catch (err) {
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  ipcMain.handle('dapps:files-add', async (event, realm) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const { canceled, filePaths } = await dialog.showOpenDialog(win || undefined, {
+      title: 'Add files to your shared folder',
+      properties: ['openFile', 'multiSelections'],
+    });
+    if (canceled) return { ok: true, added: [] };
+    const added = [];
+    const errors = [];
+    for (const fp of filePaths) {
+      try {
+        added.push(filesService.userAddShared(realm === 'dev' ? 'dev' : 'web', fp, 'user'));
+      } catch (err) {
+        errors.push({ file: path.basename(fp), error: toWire(err) });
+      }
+    }
+    broadcastChanged(null);
+    return { ok: true, added, errors };
+  });
+  ipcMain.handle('dapps:files-export', async (event, { root, realm, author, key, name } = {}) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    try {
+      const r =
+        root === 'shared'
+          ? filesService.userReadShared(realm === 'dev' ? 'dev' : 'web', author, name)
+          : filesService.userReadPrivate(key, name);
+      if (!r) return { ok: false };
+      const saved = await exportBytes(win, name, r.bytes);
+      return { ok: saved };
+    } catch (err) {
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  ipcMain.handle('dapps:files-set-pool-cap', (event, bytes) => {
+    grants.setPoolCap(Number(bytes));
+    broadcastChanged(null);
+    return grants.getPoolCap();
+  });
+  ipcMain.handle('dapps:files-set-allowance', (event, { key, bytes } = {}) => {
+    grants.setSharedAllowance(key, Number(bytes));
+    broadcastChanged(key);
+    return grants.getSharedAllowance(key);
+  });
+
+  // Store changes reach pages and surfaces.
+  grants.onChange((key) => {
+    if (key) emitCapabilitiesChanged(key);
+  });
+  // The developer setting going off ends dev dapps' access instantly.
+  try {
+    settingsStore.onSettingsChanged?.((merged, previous) => {
+      if (merged.dappsDeveloperRealm !== previous?.dappsDeveloperRealm) broadcastChanged(null);
+    });
+  } catch {
+    /* no subscription API in tests */
+  }
+  log.info('[dapps] window.dapp core registered');
+}
+
+/** True when the key is an added `/2` dapp or a site whose `/2` manifest is known (§4.8). */
+function isUnifiedDapp(key) {
+  if (dappsStore.get(key)) return true;
+  const cached = siteCache.get(key);
+  return Boolean(cached && cached.result.status === 'ok');
+}
+
+/** For the Swarm and Radicle paths: a core rule that blocks a shipped call, or null. */
+function shippedCallRefusal(origin, provider) {
+  const key = origin;
+  const rec = dappsStore.get(key);
+  if (!rec) return null;
+  if (rec.pending && (rec.pending.kind === 'update' || rec.pending.kind === 'key-change')) {
+    return { code: 4100, message: 'Not authorized', data: { reason: 'update_pending' } };
+  }
+  const grant = grants.getGrant(key);
+  if (!grant.enabled)
+    return { code: 4100, message: 'Not authorized', data: { reason: 'disabled' } };
+  const row = grant.capabilities.find((c) => c.id.startsWith(`${provider}:`) && !c.enabled);
+  const anyEnabled = grant.capabilities.some((c) => c.id.startsWith(`${provider}:`) && c.enabled);
+  if (row && !anyEnabled)
+    return { code: 4100, message: 'Not authorized', data: { reason: 'disabled' } };
+  return null;
+}
+
+/** Publish hook (providers/files.md §8.6): called by the Swarm publish path with the bytes' CID. */
+function onSwarmPublished(origin, cid, reference, { size, name } = {}) {
+  const key = origin;
+  const hits = filesService.markPublishedByCid(key, cid, reference);
+  if (dappsStore.get(key)) {
+    activity.record(key, {
+      provider: 'swarm',
+      action: 'publish',
+      target: name || reference,
+      size: size || null,
+    });
+  }
+  return hits;
+}
+
+module.exports = {
+  registerDappsIpc,
+  isUnifiedDapp,
+  shippedCallRefusal,
+  onSwarmPublished,
+  removeDapp,
+  resolvePending,
+  pendingModel,
+  summary,
+  detailsFor,
+  // for tests
+  _internals: {
+    handleRequest,
+    checkSite,
+    reconcile,
+    governingManifest,
+    broker,
+    siteCache,
+    describeSender,
+    runConsent,
+    applyAdd,
+  },
+};

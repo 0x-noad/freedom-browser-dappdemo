@@ -9,7 +9,9 @@
     "profiles": "profiles.html",
     "protocol-test": "protocol-test.html",
     "publish": "publish.html",
-    "settings": "settings.html"
+    "settings": "settings.html",
+    "dapps": "dapps.html",
+    "files": "files.html"
   },
   "other": [
     "error.html",

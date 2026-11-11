@@ -416,9 +416,23 @@ function buildConsentModel(origin, record, manifest, changed, removed) {
   };
 }
 
+function isUnifiedDapp(key) {
+  try {
+    return require('../dapps/core').isUnifiedDapp(key);
+  } catch {
+    return false;
+  }
+}
+
 async function checkManifest({ origin, committedUrl, eager = false }, deps = {}) {
   recoverPending();
   const key = normalizeOrigin(origin);
+  // A `/2` dapp's Swarm rows are granted on the unified consent sheet
+  // (src/main/dapps/core.js, SPEC.md §6.14); the shipped `/1` sheet stands
+  // aside for it and the projected grants in swarm-permissions.json govern.
+  if (deps.isUnifiedDapp ? deps.isUnifiedDapp(key) : isUnifiedDapp(key)) {
+    return { kind: 'ready', unified: true };
+  }
   const state = loadStore();
   const existing = state.records[key];
   const firstContact = !existing && !permissions.getPermission(key);

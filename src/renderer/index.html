@@ -614,6 +614,19 @@
               <span class="gateway-offer-pill-label">Open without gateway</span>
             </button>
             <button
+              id="dapp-indicator"
+              class="icon-btn input-action-btn dapp-indicator hidden"
+              type="button"
+              aria-label="Dapp"
+              title="Dapp"
+              data-state="grey"
+              data-test="dapp-indicator"
+            >
+              <!-- The letter d: this site is a dapp (SPEC.md §10.1) -->
+              <span class="dapp-indicator-letter" aria-hidden="true">d</span>
+              <span class="dapp-indicator-waiting" aria-hidden="true"></span>
+            </button>
+            <button
               id="permission-indicator"
               class="icon-btn input-action-btn permission-indicator hidden"
               type="button"
@@ -2272,6 +2285,7 @@
             <div class="sidebar-tabs">
               <button type="button" class="sidebar-tab active" data-tab="wallet">Wallet</button>
               <button type="button" class="sidebar-tab" data-tab="nodes">Nodes</button>
+              <button type="button" class="sidebar-tab" data-tab="dapps" data-test="sidebar-tab-dapps">Dapps</button>
               <button type="button" class="sidebar-tab" data-tab="settings">Settings</button>
             </div>
             <button
@@ -2332,6 +2346,59 @@
                 Get Started
               </button>
             </div>
+
+            <!-- Dapps pane: outside #sidebar-identity so it works before any
+                 wallet vault exists (SPEC.md §10.2, §10.7); wallet-ui.js shows it
+                 in the setup view too. -->
+            <!-- Dapps Tab Panel (SPEC.md §10.2; lib/dapps-ui.js) -->
+              <div id="tab-dapps" class="tab-panel hidden" data-test="tab-dapps">
+                <section class="dapps-banner" id="dapps-banner" data-test="dapps-banner">
+                  <div class="dapps-banner-head">
+                    <span class="dapps-dot" id="dapps-banner-dot"></span>
+                    <span class="dapps-banner-state" id="dapps-banner-state">This site is not a dapp</span>
+                  </div>
+                  <div class="dapps-banner-body hidden" id="dapps-banner-body">
+                    <div class="dapps-identity">
+                      <span class="dapps-icon" id="dapps-banner-icon"></span>
+                      <div class="dapps-identity-text">
+                        <div class="dapps-key" id="dapps-banner-key"></div>
+                        <div class="dapps-name" id="dapps-banner-name"></div>
+                      </div>
+                    </div>
+                    <ul class="dapps-provider-lines" id="dapps-banner-lines"></ul>
+                    <div class="dapps-banner-actions" id="dapps-banner-actions"></div>
+                  </div>
+                </section>
+                <section class="dapps-summary" id="dapps-summary">
+                  <div class="dapps-section-title">Summary</div>
+                  <dl class="dapps-summary-grid" id="dapps-summary-grid"></dl>
+                  <div class="dapps-links">
+                    <button type="button" class="dapps-link-btn" id="dapps-open-launcher">Open freedom://dapps</button>
+                    <button type="button" class="dapps-link-btn" id="dapps-open-files">Open freedom://files</button>
+                  </div>
+                </section>
+                <section class="dapps-toggles" id="dapps-toggles">
+                  <div class="dapps-section-title">Toggles</div>
+                  <label class="dapps-toggle-row">
+                    <span>Development realm <span class="dapps-tag" id="dapps-dev-on-tag" hidden>on</span></span>
+                    <input type="checkbox" id="dapps-toggle-dev" data-test="dapps-toggle-dev" />
+                  </label>
+                  <p class="dapps-help">Admits http://&lt;label&gt;.localhost pages as dapps, keyed <code>dev:&lt;label&gt;</code>, with their own data.</p>
+                  <button type="button" class="dapps-link-btn hidden" id="dapps-wipe-dev">Wipe dev data</button>
+                  <label class="dapps-toggle-row">
+                    <span>Freedom Agent can read the shared folder</span>
+                    <input type="checkbox" id="dapps-toggle-agent-read" />
+                  </label>
+                  <label class="dapps-toggle-row">
+                    <span>Freedom Agent can add to the shared folder</span>
+                    <input type="checkbox" id="dapps-toggle-agent-add" />
+                  </label>
+                  <label class="dapps-toggle-row">
+                    <span>Show the d indicator</span>
+                    <input type="checkbox" id="dapps-toggle-indicator" />
+                  </label>
+                </section>
+              </div>
 
             <!-- Tab panels (shown if vault exists with addresses) -->
             <div id="sidebar-identity" class="hidden">
@@ -5002,6 +5069,39 @@
                   >
                     Allow
                   </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Dapp consent sheet / update notice / signing-key warning (SPEC.md §6.5, §5.3, §5.7) -->
+            <div id="sidebar-dapp-sheet" class="sidebar-subscreen sidebar-modal hidden" data-test="dapp-sheet">
+              <div
+                class="subscreen-header"
+                data-back="dapp-sheet-back"
+                data-title="Add dapp"
+                data-title-id="dapp-sheet-title"
+              ></div>
+              <div class="subscreen-content">
+                <div class="dapps-sheet-header">
+                  <div class="dapps-key dapps-sheet-key" id="dapp-sheet-key" data-test="dapp-sheet-key"></div>
+                  <div class="dapps-sheet-tags" id="dapp-sheet-tags"></div>
+                  <div class="dapps-identity">
+                    <span class="dapps-icon" id="dapp-sheet-icon"></span>
+                    <div class="dapps-identity-text">
+                      <div class="dapps-name" id="dapp-sheet-name"></div>
+                      <div class="dapps-version" id="dapp-sheet-version"></div>
+                    </div>
+                  </div>
+                  <p class="dapps-help" id="dapp-sheet-intro"></p>
+                </div>
+                <div class="dapps-sheet-rows" id="dapp-sheet-rows" data-test="dapp-sheet-rows"></div>
+                <div class="dapps-sheet-notes" id="dapp-sheet-notes"></div>
+                <!-- The sheet's footer verbs are the specification's (Add / Don't add,
+                     SPEC.md §6.5), so these buttons carry their own classes rather than
+                     the approval screens' Reject pairing. -->
+                <div class="dapps-sheet-actions">
+                  <button type="button" class="dapps-sheet-reject-btn" id="dapp-sheet-reject" data-test="dapp-sheet-reject">Don't add</button>
+                  <button type="button" class="dapps-sheet-approve-btn" id="dapp-sheet-approve" data-test="dapp-sheet-approve">Add</button>
                 </div>
               </div>
             </div>

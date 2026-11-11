@@ -243,13 +243,26 @@ export async function updateIdentityState() {
  */
 function showView(view) {
   walletState.viewMode = view;
-  setupCta?.classList.toggle('hidden', view !== 'setup');
+  // The Dapps pane does not depend on a wallet vault (SPEC.md §10.7): in the
+  // setup view the tab bar stays, with Wallet showing the setup CTA and Dapps
+  // its own pane (#tab-dapps sits outside #sidebar-identity for this).
+  const dappsActive = isDappsTabActive();
+  setupCta?.classList.toggle('hidden', view !== 'setup' || dappsActive);
   privateNotice?.classList.toggle('hidden', view !== 'private');
   walletState.identityView?.classList.toggle('hidden', view !== 'identity');
+  document.getElementById('tab-dapps')?.classList.toggle('hidden', !dappsActive || view === 'private');
 
-  // Only the identity view has tabs to switch between.
   const tabBar = document.querySelector('.sidebar-tabs');
-  tabBar?.classList.toggle('hidden', view !== 'identity');
+  tabBar?.classList.toggle('hidden', view !== 'identity' && view !== 'setup');
+  document.querySelectorAll('.sidebar-tab').forEach((tab) => {
+    // Nodes and Settings need an identity; Wallet (setup) and Dapps do not.
+    const needsIdentity = tab.dataset.tab === 'nodes' || tab.dataset.tab === 'settings';
+    tab.classList.toggle('hidden', view === 'setup' && needsIdentity);
+  });
+}
+
+function isDappsTabActive() {
+  return Boolean(document.querySelector('.sidebar-tab[data-tab="dapps"]')?.classList.contains('active'));
 }
 
 /**
@@ -483,7 +496,9 @@ export function openSendFlow({ recipient, chainId, amount } = {}) {
  * Switch between Wallet and Identity tabs
  */
 function switchTab(tabName) {
-  if (walletState.viewMode !== 'identity') return;
+  const inSetup = walletState.viewMode === 'setup';
+  if (walletState.viewMode !== 'identity' && !inSetup) return;
+  if (inSetup && tabName !== 'wallet' && tabName !== 'dapps') return;
   // Swapping panels puts the identity view back on screen alongside a live
   // device confirmation the renderer cannot recall — and the cascade below
   // would tear that confirmation's neighbours down. The approval screen owns
@@ -493,7 +508,7 @@ function switchTab(tabName) {
     return;
   }
 
-  closeAllSubscreens();
+  if (!inSetup) closeAllSubscreens();
 
   document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (tab.dataset.tab === tabName) {
@@ -510,6 +525,9 @@ function switchTab(tabName) {
       panel.classList.add('hidden');
     }
   });
+  // In the setup view the Wallet tab shows the setup CTA (the identity view
+  // stays hidden) and the Dapps tab its pane.
+  if (inSetup) setupCta?.classList.toggle('hidden', tabName !== 'wallet');
 }
 
 /**

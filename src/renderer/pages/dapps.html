@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none';"
+    />
+    <title>Dapps</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOGI5NDllIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHJlY3QgeD0iMyIgeT0iMyIgd2lkdGg9IjciIGhlaWdodD0iNyIgcng9IjEiLz48cmVjdCB4PSIxNCIgeT0iMyIgd2lkdGg9IjciIGhlaWdodD0iNyIgcng9IjEiLz48cmVjdCB4PSIzIiB5PSIxNCIgd2lkdGg9IjciIGhlaWdodD0iNyIgcng9IjEiLz48cmVjdCB4PSIxNCIgeT0iMTQiIHdpZHRoPSI3IiBoZWlnaHQ9IjciIHJ4PSIxIi8+PC9zdmc+"
+    />
+    <link rel="stylesheet" href="styles/theme.css" />
+    <link rel="stylesheet" href="styles/dapps-pages.css" />
+  </head>
+  <body>
+    <!-- Launcher (SPEC.md §10.3) -->
+    <main id="launcher" class="view">
+      <h1>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+        </svg>
+        Dapps
+      </h1>
+      <p class="subtitle">Dapps you have added. Click a tile for its details.</p>
+      <section id="tiles" class="tiles" data-test="dapps-tiles"></section>
+      <section id="dev-section" class="hidden">
+        <h2 class="section-title">Development <span class="tag tag-dev">dev</span></h2>
+        <div id="dev-tiles" class="tiles"></div>
+      </section>
+      <div id="launcher-empty" class="empty hidden">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+        </svg>
+        <p>No dapps yet</p>
+      </div>
+    </main>
+
+    <!-- Details (SPEC.md §10.4) -->
+    <main id="details" class="view hidden" data-test="dapp-details">
+      <a href="#" id="back-link" class="back-link">← All dapps</a>
+      <header class="details-header">
+        <span class="big-icon" id="d-icon"></span>
+        <div class="details-head-text">
+          <h1 id="d-name"></h1>
+          <div class="key" id="d-key"></div>
+          <div class="meta" id="d-meta"></div>
+        </div>
+        <div class="details-actions">
+          <button type="button" class="btn primary" id="d-launch">Launch</button>
+          <button type="button" class="btn" id="d-pause">Pause</button>
+        </div>
+      </header>
+      <p class="subtitle" id="d-description"></p>
+      <div id="d-pending" class="notice hidden"></div>
+      <dl class="facts" id="d-facts"></dl>
+
+      <h2 class="section-title">Capabilities</h2>
+      <div class="rows" id="d-caps"></div>
+
+      <h2 class="section-title">Data</h2>
+      <dl class="facts" id="d-data"></dl>
+      <div id="d-swarm" class="subblock"></div>
+      <div id="d-radicle" class="subblock"></div>
+      <div id="d-wallet" class="subblock"></div>
+
+      <h2 class="section-title">
+        Activity <button type="button" class="btn small" id="d-clear-activity">Clear</button>
+      </h2>
+      <table class="activity" id="d-activity">
+        <tbody></tbody>
+      </table>
+
+      <footer class="details-footer">
+        <button type="button" class="btn danger" id="d-remove">Remove dapp</button>
+      </footer>
+    </main>
+
+    <div id="remove-confirm" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <h2 id="rc-title">Remove dapp</h2>
+        <p id="rc-body"></p>
+        <label class="check"
+          ><input type="checkbox" id="rc-shared" />
+          <span id="rc-shared-label">Also remove its shared files</span></label
+        >
+        <div class="modal-actions">
+          <button type="button" class="btn" id="rc-export">Export private data first…</button>
+          <button type="button" class="btn" id="rc-cancel">Cancel</button>
+          <button type="button" class="btn danger" id="rc-ok">Remove</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="scripts/dapps.js"></script>
+  </body>
+</html>

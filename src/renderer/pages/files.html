@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none';"
+    />
+    <title>Files</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOGI5NDllIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTMgN2EyIDIgMCAwIDEgMi0yaDRsMiAyaDhhMiAyIDAgMCAxIDIgMnY5YTIgMiAwIDAgMS0yIDJINWEyIDIgMCAwIDEtMi0yeiIvPjwvc3ZnPg=="
+    />
+    <link rel="stylesheet" href="styles/theme.css" />
+    <link rel="stylesheet" href="styles/dapps-pages.css" />
+  </head>
+  <body>
+    <main class="view">
+      <h1>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        </svg>
+        Files
+      </h1>
+      <p class="subtitle">
+        The shared folder every allowed dapp can read, and each dapp's private folder. Data on disk
+        is encrypted; this page is the way in and out.
+      </p>
+      <div id="store-unavailable" class="notice hidden">
+        The files store is unavailable (no keychain key). Nothing can be read or written.
+      </div>
+
+      <h2 class="section-title">Shared folder <span class="tag" id="realm-tag" hidden></span></h2>
+      <div class="toolbar">
+        <button type="button" class="btn primary" id="add-files">Add files…</button>
+        <button type="button" class="btn" id="export-selected" disabled>Export</button>
+        <button type="button" class="btn danger" id="delete-selected" disabled>Delete</button>
+        <label class="inline"
+          >Sort
+          <select id="sort">
+            <option value="author">author</option>
+            <option value="date">date added</option>
+            <option value="location">location</option>
+            <option value="name">name</option>
+          </select>
+        </label>
+        <label class="inline"
+          >Realm
+          <select id="realm">
+            <option value="web">production</option>
+            <option value="dev">development</option>
+          </select>
+        </label>
+        <span class="muted" id="pool-usage"></span>
+      </div>
+      <table class="files" id="shared-table" data-test="files-shared">
+        <thead>
+          <tr>
+            <th></th>
+            <th>Name</th>
+            <th>Author</th>
+            <th>Type</th>
+            <th>Size</th>
+            <th>Added</th>
+            <th>Location</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div id="shared-empty" class="empty hidden"><p>No shared files yet</p></div>
+
+      <h2 class="section-title">Limits</h2>
+      <dl class="facts">
+        <dt>Pool cap</dt>
+        <dd><input type="number" id="pool-cap" min="0" step="1" class="num" /> MB</dd>
+      </dl>
+      <div id="allowances" class="rows"></div>
+
+      <h2 class="section-title">Freedom Agent</h2>
+      <div class="rows">
+        <label class="row"
+          ><span>Agent may read the shared folder</span><input type="checkbox" id="agent-read"
+        /></label>
+        <label class="row"
+          ><span>Agent may add files to the shared folder (author <code>agent</code>)</span
+          ><input type="checkbox" id="agent-add"
+        /></label>
+      </div>
+
+      <h2 class="section-title">Private folders</h2>
+      <div id="private-folders" class="rows" data-test="files-private"></div>
+      <div id="private-empty" class="empty hidden"><p>No private folders yet</p></div>
+      <div id="private-files" class="hidden">
+        <h3 id="private-files-title" class="sub"></h3>
+        <table class="files" id="private-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Size</th>
+              <th>Modified</th>
+              <th>Location</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </main>
+    <script src="scripts/files.js"></script>
+  </body>
+</html>

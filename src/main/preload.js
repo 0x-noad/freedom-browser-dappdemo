@@ -1090,6 +1090,46 @@ contextBridge.exposeInMainWorld('radicleProvider', {
   },
 });
 
+// The Dapps pane, the `d` indicator and the unified consent sheet
+// (src/renderer/lib/dapps-ui.js). Main owns every decision
+// (src/main/dapps/core.js); the chrome draws the sheet it is sent and reports
+// the answer. Keep channel names in sync with core.js.
+contextBridge.exposeInMainWorld('dapps', {
+  siteState: (tabWebContentsId) => ipcRenderer.invoke('dapps:site-state', tabWebContentsId),
+  add: (tabWebContentsId) => ipcRenderer.invoke('dapps:add', tabWebContentsId),
+  answerPrompt: (token, answer) => ipcRenderer.invoke('dapps:prompt-answer', { token, answer }),
+  summary: () => ipcRenderer.invoke('dapps:summary'),
+  list: () => ipcRenderer.invoke('dapps:list'),
+  get: (key) => ipcRenderer.invoke('dapps:get', key),
+  pendingModel: (key) => ipcRenderer.invoke('dapps:pending-model', key),
+  resolvePending: (key, outcome, rows) =>
+    ipcRenderer.invoke('dapps:resolve-pending', { key, outcome, rows }),
+  setEnabled: (key, enabled) => ipcRenderer.invoke('dapps:set-enabled', { key, enabled }),
+  setCapabilityEnabled: (key, id, enabled) =>
+    ipcRenderer.invoke('dapps:set-capability-enabled', { key, id, enabled }),
+  setAlwaysAllow: (key, id, on) => ipcRenderer.invoke('dapps:set-always-allow', { key, id, on }),
+  revoke: (key, ids) => ipcRenderer.invoke('dapps:revoke', { key, ids }),
+  remove: (key, removeShared) => ipcRenderer.invoke('dapps:remove', { key, removeShared }),
+  wipeDev: () => ipcRenderer.invoke('dapps:wipe-dev'),
+  setAgentAccess: (patch) => ipcRenderer.invoke('dapps:set-agent-access', patch),
+  canonicalUrl: (key) => ipcRenderer.invoke('dapps:canonical-url', key),
+  onPrompt: (callback) => {
+    const handler = (_event, value) => callback(value);
+    ipcRenderer.on('dapps:prompt', handler);
+    return () => ipcRenderer.removeListener('dapps:prompt', handler);
+  },
+  onPromptWithdrawn: (callback) => {
+    const handler = (_event, value) => callback(value);
+    ipcRenderer.on('dapps:prompt-withdrawn', handler);
+    return () => ipcRenderer.removeListener('dapps:prompt-withdrawn', handler);
+  },
+  onChanged: (callback) => {
+    const handler = (_event, value) => callback(value);
+    ipcRenderer.on('dapps:changed', handler);
+    return () => ipcRenderer.removeListener('dapps:changed', handler);
+  },
+});
+
 contextBridge.exposeInMainWorld('swarmFeedStore', {
   getAllOrigins: () => ipcRenderer.invoke('swarm:get-all-origins'),
   hasFeedIdentity: (origin) => ipcRenderer.invoke('swarm:has-feed-identity', origin),

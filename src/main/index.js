@@ -466,6 +466,7 @@ const { registerRadiclePermissionsIpc } = require('./radicle/radicle-permissions
 const { registerRadicleProviderIpc } = require('./radicle/radicle-provider-ipc');
 const { registerFeedStoreIpc } = require('./swarm/feed-store');
 const { registerPermissionManifestIpc } = require('./swarm/permission-manifests');
+const { registerDappsIpc } = require('./dapps/core');
 const { registerGithubBridgeIpc, cleanupTempDirs } = require('./github-bridge');
 const { registerServiceRegistryIpc } = require('./service-registry');
 const { promptForDefaultExternalCandidates } = require('./profile-external-candidates');
@@ -665,6 +666,7 @@ async function bootstrap() {
   registerRadicleProviderIpc();
   registerFeedStoreIpc();
   registerPermissionManifestIpc();
+  registerDappsIpc();
 
   if (!RUNTIME_MODE) {
     automationController.setPageLifecycle({

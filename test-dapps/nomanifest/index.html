@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>No manifest</title></head>
+<body><h1>No manifest</h1><p id="detect"></p>
+<script>
+  const d = window.dapp;
+  document.getElementById('detect').textContent = d
+    ? `window.dapp present (specVersion ${d.specVersion}); public tier only: this site has no manifest`
+    : 'window.dapp absent';
+  if (d) {
+    d.getProviders().then((p) => { document.body.insertAdjacentHTML('beforeend', `<pre id="providers">${JSON.stringify(p, null, 1)}</pre>`); });
+    d.files.list({ root: 'private' }).catch((e) => { document.body.insertAdjacentHTML('beforeend', `<pre id="list">${e.code} ${e.data && e.data.reason}</pre>`); });
+    d.requestCapabilities({ capabilities: [{ id: 'files:private' }] }).catch((e) => { document.body.insertAdjacentHTML('beforeend', `<pre id="request">${e.code} ${e.data && e.data.reason}</pre>`); });
+  }
+</script></body></html>

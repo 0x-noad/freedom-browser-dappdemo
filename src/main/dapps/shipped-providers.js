@@ -1,0 +1,209 @@
+/**
+ * Integration points with the shipped providers (providers/swarm.md §10,
+ * providers/radicle.md §10, SPEC.md §6.14): the unified sheet writes Swarm
+ * and Radicle rows into those providers' own stores exactly as their shipped
+ * sheets would, revocation removes them, and the core's pause and
+ * update-pending rules are checked before a shipped call runs.
+ *
+ * Every store is required lazily so this module loads in tests without the
+ * whole Swarm tree.
+ */
+
+const { isKnownCapability } = require('./capability-registry');
+
+function swarmPermissions() {
+  return require('../swarm/swarm-permissions');
+}
+function feedStore() {
+  return require('../swarm/feed-store');
+}
+function radiclePermissions() {
+  return require('../radicle/radicle-permissions');
+}
+function walletPermissions() {
+  return require('../wallet/dapp-permissions');
+}
+
+function safe(fn, fallback) {
+  try {
+    return fn();
+  } catch (err) {
+    console.warn('[dapps] shipped-provider store call failed:', err?.message || err);
+    return fallback;
+  }
+}
+
+/**
+ * Writes the ticked rows of one provider into its store.
+ * `rows` is [{ id, alwaysAllow }] for that provider only.
+ */
+function projectGrants(key, rows) {
+  const swarmRows = rows.filter((r) => r.id.startsWith('swarm:'));
+  const radicleRows = rows.filter((r) => r.id.startsWith('radicle:'));
+  if (swarmRows.length) {
+    safe(() => {
+      const sp = swarmPermissions();
+      sp.grantPermission(key);
+      for (const r of swarmRows) {
+        const tier = r.id.slice('swarm:'.length);
+        if (tier === 'feeds' || tier === 'signing') {
+          const fs = feedStore();
+          if (!fs.hasIdentityMode(key)) fs.createAppScopedIdentity(key, { source: 'dapp-sheet' });
+          fs.grantFeedAccess(key, { source: 'dapp-sheet' });
+        }
+        if (tier === 'messaging') sp.grantMessaging(key, { source: 'dapp-sheet' });
+        sp.setAutoApprove(key, tier, Boolean(r.alwaysAllow), { source: 'dapp-sheet' });
+      }
+    });
+  }
+  if (radicleRows.length) {
+    safe(() => {
+      const rp = radiclePermissions();
+      rp.grantPermission(key);
+      for (const r of radicleRows) {
+        const tier = r.id.slice('radicle:'.length);
+        if (tier === 'signing') rp.grantSigning(key);
+        rp.setAutoApprove(key, tier, Boolean(r.alwaysAllow));
+      }
+    });
+  }
+}
+
+/** Removes the shipped grants for the given capability ids (revoke or remove). */
+function revokeProjected(key, ids, { remainingIds = [] } = {}) {
+  const swarmIds = ids.filter((id) => id.startsWith('swarm:'));
+  const radicleIds = ids.filter((id) => id.startsWith('radicle:'));
+  const remainingSwarm = remainingIds.filter((id) => id.startsWith('swarm:'));
+  const remainingRadicle = remainingIds.filter((id) => id.startsWith('radicle:'));
+  if (swarmIds.length) {
+    safe(() => {
+      const sp = swarmPermissions();
+      for (const id of swarmIds) {
+        const tier = id.slice('swarm:'.length);
+        sp.setAutoApprove(key, tier, false, { source: 'dapp-sheet' });
+        if (tier === 'messaging') sp.revokeMessaging(key, { source: 'dapp-sheet' });
+        if (
+          (tier === 'feeds' || tier === 'signing') &&
+          !remainingSwarm.includes('swarm:feeds') &&
+          !remainingSwarm.includes('swarm:signing')
+        ) {
+          feedStore().revokeFeedAccess(key, { source: 'dapp-sheet' });
+        }
+      }
+      if (remainingSwarm.length === 0) sp.revokePermission(key, { source: 'dapp-sheet' });
+    });
+  }
+  if (radicleIds.length) {
+    safe(() => {
+      const rp = radiclePermissions();
+      for (const id of radicleIds) rp.setAutoApprove(key, id.slice('radicle:'.length), false);
+      if (remainingRadicle.length === 0) rp.revokePermission(key);
+    });
+  }
+}
+
+/** Mirrors an always-allow change into the shipped auto-approve flag. */
+function projectAlwaysAllow(key, id, on) {
+  if (id.startsWith('swarm:')) {
+    safe(() =>
+      swarmPermissions().setAutoApprove(key, id.slice(6), Boolean(on), { source: 'dapp-sheet' })
+    );
+  } else if (id.startsWith('radicle:')) {
+    safe(() => radiclePermissions().setAutoApprove(key, id.slice(8), Boolean(on)));
+  }
+}
+
+/** The wallet connection for a key (§6.14), read-only. */
+function walletConnection(key) {
+  return safe(() => {
+    const p = walletPermissions().getPermission(key);
+    if (!p) return null;
+    return { walletIndex: p.walletIndex, chainId: p.chainId, connectedAt: p.connectedAt };
+  }, null);
+}
+
+function disconnectWallet(key) {
+  safe(() => walletPermissions().revokePermission(key));
+}
+
+/** Swarm records for the details page (§9.2 of providers/swarm.md). */
+function swarmDetails(key) {
+  return safe(
+    () => {
+      const sp = swarmPermissions();
+      const fs = feedStore();
+      const permission = sp.getPermission(key);
+      const entry = fs.getOriginEntry(key);
+      const identity = fs.getOriginIdentityState ? fs.getOriginIdentityState(key) : null;
+      const feeds = entry?.feeds ? Object.values(entry.feeds) : [];
+      let history;
+      try {
+        const ph = require('../swarm/publish-history');
+        history = (ph.listEntries ? ph.listEntries({ origin: key }) : []) || [];
+      } catch {
+        history = [];
+      }
+      return {
+        connected: Boolean(permission),
+        autoApprove: permission?.autoApprove || null,
+        identity: identity?.active || null,
+        feeds: feeds.map((f) => ({
+          name: f.name,
+          topic: f.topic,
+          lastIndex: f.lastIndex ?? null,
+          updatedAt: f.updatedAt ?? null,
+          reference: f.manifestReference || f.reference || null,
+        })),
+        publishHistory: history.slice(0, 50),
+      };
+    },
+    { connected: false, feeds: [], publishHistory: [] }
+  );
+}
+
+function radicleDetails(key) {
+  return safe(
+    () => {
+      const rp = radiclePermissions();
+      const permission = rp.getPermission(key);
+      return {
+        connected: Boolean(permission),
+        signing: rp.hasSigningGrant(key),
+        autoApprove: permission?.autoApprove || null,
+        seeds: permission?.seeds || [],
+      };
+    },
+    { connected: false, signing: false, seeds: [] }
+  );
+}
+
+/** Provider availability for `dapp_getProviders` (§7.4). */
+function providerStatuses(settings) {
+  const out = {};
+  const walletOn = settings?.enableIdentityWallet !== false;
+  out.swarm = walletOn ? { status: 'available' } : { status: 'unavailable', reason: 'disabled' };
+  out.radicle = safe(
+    () => {
+      const { loadSettings } = require('../settings-store');
+      const s = loadSettings();
+      const enabled = s.enableRadicle !== false && s.radicleEnabled !== false;
+      return enabled
+        ? { status: 'available' }
+        : { status: 'unavailable', reason: 'profile-disabled' };
+    },
+    { status: 'available' }
+  );
+  return out;
+}
+
+module.exports = {
+  projectGrants,
+  revokeProjected,
+  projectAlwaysAllow,
+  walletConnection,
+  disconnectWallet,
+  swarmDetails,
+  radicleDetails,
+  providerStatuses,
+  isKnownCapability,
+};

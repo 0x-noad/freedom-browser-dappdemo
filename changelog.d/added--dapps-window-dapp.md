@@ -1,0 +1,6 @@
+- Dapps: sites on bzz, ipfs, ipns and web3 can declare themselves with a `freedom-manifest/2` and get `window.dapp`
+  - One consent sheet in the new Dapps sidebar pane grants Files, Swarm and Radicle access together
+  - Each dapp gets a private folder and access to one shared folder, encrypted at rest and managed in freedom://files
+  - freedom://dapps lists added dapps with a details page for grants, data, activity and removal
+  - A changed build raises an update notice before the new build may use anything
+  - A developer setting admits http://name.localhost pages as dapps for local development

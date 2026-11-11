@@ -2,6 +2,7 @@
 @import './styles/base.css';
 @import './styles/tabs.css';
 @import './styles/toolbar.css';
+@import './styles/dapps.css';
 @import './styles/menus.css';
 @import './styles/services.css';
 @import './styles/bookmarks.css';

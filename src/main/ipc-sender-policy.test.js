@@ -269,6 +269,7 @@ describe('webview tiers mirror webview-preload.js', () => {
     guardSettingsPage: TIER.SETTINGS,
     guardProfileManagerPage: TIER.PROFILE_MANAGER,
     guardAgentLauncherPage: TIER.AGENT_LAUNCHER,
+    guardDappsPage: TIER.DAPPS_PAGES,
   };
 
   function preloadTiers() {
@@ -289,7 +290,7 @@ describe('webview tiers mirror webview-preload.js', () => {
     // Inside freedomAPI: attribute each call to the guard that opened the
     // chunk it sits in.
     const api = source.slice(start, end);
-    const chunks = api.split(/\b(guard(?:Internal|SettingsPage|ProfileManagerPage|AgentLauncherPage))\(/);
+    const chunks = api.split(/\b(guard(?:Internal|SettingsPage|ProfileManagerPage|AgentLauncherPage|DappsPage))\(/);
     for (let i = 1; i < chunks.length; i += 2) {
       const tier = GUARD_TIERS[chunks[i]];
       for (const match of chunks[i + 1].matchAll(CALL)) add(match[2], tier);

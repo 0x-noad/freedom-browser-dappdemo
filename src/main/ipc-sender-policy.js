@@ -52,6 +52,8 @@ const INTERNAL_PAGE_FILES = new Set([
 ]);
 const SETTINGS_FILE = internalPages.routable.settings;
 const PROFILES_FILE = internalPages.routable.profiles;
+const DAPPS_FILE = internalPages.routable.dapps;
+const FILES_FILE = internalPages.routable.files;
 
 const TIER = Object.freeze({
   PUBLIC: 'public',
@@ -59,6 +61,7 @@ const TIER = Object.freeze({
   SETTINGS: 'settings',
   AGENT_LAUNCHER: 'agent-launcher',
   PROFILE_MANAGER: 'profile-manager',
+  DAPPS_PAGES: 'dapps-pages',
 });
 
 // Channels webview-preload.js reaches main on, outside any freedomAPI guard.
@@ -77,6 +80,45 @@ const PUBLIC_CHANNELS = [
   // A digit-row keydown the page did not cancel (tab-switch-keys.js). At
   // most it zooms the sender's own window's active tab.
   'page:unhandled-key',
+  // The window.dapp surface (src/main/dapps/core.js): main derives the dapp
+  // key from the sender frame and re-checks every grant itself, so the
+  // channel is safe for any top-level dapp document; a non-dapp sender gets
+  // `inject: false` or `4100 unauthorized`.
+  'dapp:inject-info',
+  'dapp:request',
+];
+
+// The dapp launcher, details and files explorer pages (freedom://dapps,
+// freedom://files) manage the user's dapp grants and files. Chrome-only
+// channels of the same family (the prompt answer, Add from the pane, the
+// site state of a tab) are deliberately absent.
+const DAPPS_PAGES_CHANNELS = [
+  'dapps:summary',
+  'dapps:list',
+  'dapps:get',
+  'dapps:pending-model',
+  'dapps:resolve-pending',
+  'dapps:set-enabled',
+  'dapps:set-capability-enabled',
+  'dapps:set-always-allow',
+  'dapps:revoke',
+  'dapps:remove',
+  'dapps:export-private',
+  'dapps:activity',
+  'dapps:clear-activity',
+  'dapps:wipe-dev',
+  'dapps:set-agent-access',
+  'dapps:disconnect-wallet',
+  'dapps:canonical-url',
+  'dapps:files-shared',
+  'dapps:files-private',
+  'dapps:files-private-list',
+  'dapps:files-delete',
+  'dapps:files-delete-private-folder',
+  'dapps:files-add',
+  'dapps:files-export',
+  'dapps:files-set-pool-cap',
+  'dapps:files-set-allowance',
 ];
 
 // freedomAPI methods wrapped in guardInternal (plus the internal-page theme
@@ -203,6 +245,7 @@ const WEBVIEW_CHANNEL_TIERS = new Map([
   ...INTERNAL_CHANNELS.map((c) => [c, TIER.INTERNAL]),
   ...SETTINGS_CHANNELS.map((c) => [c, TIER.SETTINGS]),
   ...PROFILE_MANAGER_CHANNELS.map((c) => [c, TIER.PROFILE_MANAGER]),
+  ...DAPPS_PAGES_CHANNELS.map((c) => [c, TIER.DAPPS_PAGES]),
   ['agent:open', TIER.AGENT_LAUNCHER],
   ['agent:setup-state', TIER.AGENT_LAUNCHER],
 ]);
@@ -290,6 +333,7 @@ function isSenderAllowed(channel, event) {
   if (tier === TIER.SETTINGS) return file === SETTINGS_FILE;
   if (tier === TIER.AGENT_LAUNCHER) return file === SETTINGS_FILE || file === internalPages.routable.home;
   if (tier === TIER.PROFILE_MANAGER) return file === SETTINGS_FILE || file === PROFILES_FILE;
+  if (tier === TIER.DAPPS_PAGES) return file === DAPPS_FILE || file === FILES_FILE;
   return false;
 }
 
@@ -298,7 +342,12 @@ function isSenderAllowed(channel, event) {
 // consent step for Freedom Agent: it is turned on in Settings, so a script
 // running in any other internal page (an XSS in history, say) must not be able
 // to opt the user in. The start page writes `aiInvitationDismissed` only.
-const SETTINGS_KEY_WRITERS = new Map([['enableAi', new Set([SETTINGS_FILE])]]);
+const SETTINGS_KEY_WRITERS = new Map([
+  ['enableAi', new Set([SETTINGS_FILE])],
+  // The development realm admits http://<label>.localhost pages as dapps; it
+  // is a consent step too, taken in Settings or the Dapps pane (chrome).
+  ['dappsDeveloperRealm', new Set([SETTINGS_FILE])],
+]);
 
 /**
  * @returns {string[]} the keys of `settings` that `event`'s sender may not

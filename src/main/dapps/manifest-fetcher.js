@@ -1,0 +1,195 @@
+/**
+ * Fetching the `/2` manifest (SPEC.md §4.1, §4.7) and resolving the root
+ * reference (§5.1) for a dapp origin, through the host's own protocol
+ * handlers: `session.fetch` routes bzz:, ipfs:, ipns: and web3: URLs through
+ * the handlers registered with protocol.handle, so the bytes are the ones a
+ * page would see, verified the same way.
+ *
+ * Result:
+ *   { status: 'ok', manifest, manifestHash, capabilityIds, unknownProviders,
+ *     reference, publicKey, icon, name }
+ *   { status: 'absent' | 'invalid' | 'unresolved', reference, errors? }
+ */
+
+const crypto = require('crypto');
+const { parseManifest, extractInlineManifest } = require('./manifest-validator');
+const { verifyManifestSignature } = require('./manifest-signature');
+const { processIcon, decodeDataUri, MAX_BYTES: ICON_MAX } = require('./icon');
+const { LIMITS } = require('./manifest-validator');
+
+const FETCH_TIMEOUT_MS = 15000;
+const MAX_HTML_BYTES = 4 * 1024 * 1024;
+
+let contentNameResolver = null;
+function resolveName(host) {
+  if (!contentNameResolver) {
+    try {
+      contentNameResolver = require('../content-name-resolver').resolveContentName;
+    } catch {
+      contentNameResolver = async () => null;
+    }
+  }
+  return contentNameResolver(host);
+}
+
+async function fetchBytes(ses, url, cap, extraHeaders = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await ses.fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: { Accept: '*/*', ...extraHeaders },
+    });
+    const headers = {};
+    res.headers.forEach((v, k) => {
+      headers[k.toLowerCase()] = v;
+    });
+    let bytes = null;
+    if (res.ok) {
+      const ab = await res.arrayBuffer();
+      bytes = Buffer.from(ab);
+      if (bytes.length > cap) return { status: res.status, headers, bytes: null, oversized: true };
+    }
+    return { status: res.status, headers, bytes };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function hashOf(bytes) {
+  return crypto.createHash('sha256').update(bytes).digest('hex');
+}
+
+function isNameHost(host) {
+  return /\.(eth|box|wei|gwei|tez)$/i.test(host);
+}
+
+/** Resolves the root reference for a served scheme (§5.1). */
+async function resolveReference(desc, headers) {
+  const host = new URL(desc.origin).hostname;
+  if (desc.scheme === 'dev') return null;
+  if (desc.scheme === 'ipfs' || desc.scheme === 'ipns') {
+    const roots = headers && headers['x-ipfs-roots'];
+    if (roots) {
+      const first = roots.split(',')[0].trim();
+      if (first) return `ipfs:${first.toLowerCase()}`;
+    }
+    if (desc.scheme === 'ipfs' && !isNameHost(host)) return `ipfs:${host.toLowerCase()}`;
+  }
+  if (desc.scheme === 'bzz' && !isNameHost(host)) return `bzz:${host.toLowerCase()}`;
+  if (isNameHost(host)) {
+    try {
+      const r = await resolveName(host);
+      if (r && r.type === 'ok' && r.decoded)
+        return `${r.protocol}:${String(r.decoded).toLowerCase()}`;
+    } catch {
+      /* fall through */
+    }
+    return null;
+  }
+  // ipns://<key> without a roots header: unresolvable here.
+  return null;
+}
+
+function provenanceHash(headers) {
+  const raw = headers && headers['x-freedom-onchain-provenance'];
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    return typeof p.htmlHash === 'string' ? `web3:${p.htmlHash.toLowerCase()}` : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchIcon(ses, desc, manifest) {
+  try {
+    if (desc.scheme === 'web3') {
+      const d = decodeDataUri(manifest.icon);
+      return d ? processIcon(d.bytes, d.type) : null;
+    }
+    const url = new URL(manifest.icon, desc.origin).toString();
+    if (!url.startsWith(desc.origin)) return null;
+    const r = await fetchBytes(ses, url, ICON_MAX, { Accept: 'image/*' });
+    if (!r.bytes) return null;
+    return processIcon(r.bytes, r.headers['content-type']);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {Electron.Session} ses the dapp's session
+ * @param {{ key, scheme, realm, origin }} desc from dapp-key.js
+ */
+async function fetchManifest(ses, desc) {
+  let bytes;
+  let headers;
+  let form = 'served';
+  try {
+    if (desc.scheme === 'web3') {
+      form = 'inline';
+      const r = await fetchBytes(ses, desc.origin, MAX_HTML_BYTES, { Accept: 'text/html' });
+      headers = r.headers;
+      if (r.status >= 500) return { status: 'unresolved', reference: null };
+      if (!r.bytes)
+        return {
+          status: r.status === 404 ? 'absent' : 'invalid',
+          reference: provenanceHash(headers),
+        };
+      const inline = extractInlineManifest(r.bytes.toString('utf8'));
+      const reference = provenanceHash(headers);
+      if (inline === null) return { status: 'absent', reference };
+      bytes = Buffer.from(inline, 'utf8');
+    } else {
+      const r = await fetchBytes(ses, `${desc.origin}freedom-manifest.json`, LIMITS.servedBytes, {
+        Accept: 'application/json',
+      });
+      headers = r.headers;
+      if (r.status >= 500) return { status: 'unresolved', reference: null };
+      if (r.oversized) {
+        return {
+          status: 'invalid',
+          reference: await resolveReference(desc, headers),
+          errors: ['manifest: oversized'],
+        };
+      }
+      if (!r.bytes) {
+        const reference = await resolveReference(desc, headers);
+        return { status: r.status === 404 ? 'absent' : 'invalid', reference };
+      }
+      bytes = r.bytes;
+    }
+  } catch (err) {
+    return { status: 'unresolved', reference: null, errors: [String(err?.message || err)] };
+  }
+
+  const reference =
+    desc.scheme === 'web3' ? provenanceHash(headers) : await resolveReference(desc, headers);
+  const parsed = parseManifest(bytes, { scheme: desc.scheme, form });
+  if (!parsed.ok) return { status: 'invalid', reference, errors: parsed.errors };
+  const manifest = parsed.manifest;
+  let publicKey = null;
+  if (manifest.publicKey) {
+    const v = verifyManifestSignature(manifest);
+    if (!v.ok) return { status: 'invalid', reference, errors: [`signature: ${v.reason}`] };
+    publicKey = v.publicKey;
+  }
+  const icon = await fetchIcon(ses, desc, manifest);
+  return {
+    status: 'ok',
+    manifest,
+    manifestHash: hashOf(bytes),
+    capabilityIds: parsed.capabilityIds,
+    unknownProviders: parsed.unknownProviders,
+    reference,
+    publicKey,
+    icon,
+    name: manifest.name,
+  };
+}
+
+module.exports = { fetchManifest, resolveReference, FETCH_TIMEOUT_MS };

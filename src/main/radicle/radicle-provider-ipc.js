@@ -294,6 +294,10 @@ async function executeRadicleMethod(method, params = {}, origin, { onSeedStatus 
 
   const tier = METHOD_TIERS[method];
   if (tier !== 'none') {
+    // A dapp added through window.dapp that is paused or has an update
+    // pending gets no non-public Radicle call (providers/radicle.md §10.9).
+    const refusal = require('../dapps/core').shippedCallRefusal(origin, 'radicle');
+    if (refusal) throw providerError({ code: refusal.code, message: refusal.message }, refusal.message, refusal.data);
     if (!permissions.getPermission(origin)) {
       throw providerError(ERRORS.UNAUTHORIZED, 'Origin not connected', {
         reason: 'not_connected',

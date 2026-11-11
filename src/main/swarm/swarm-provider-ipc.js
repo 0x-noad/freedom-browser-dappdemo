@@ -135,6 +135,23 @@ function nodeWriteError(err) {
   return { error: { ...ERRORS.INTERNAL_ERROR, message: err?.message } };
 }
 
+// Public reads need no capability (providers/swarm.md §3) and so are never
+// blocked by the dapp core's pause or update rules.
+const PUBLIC_READ_METHODS = new Set([
+  'swarm_getCapabilities',
+  'swarm_readChunk',
+  'swarm_readData',
+  'swarm_readSingleOwnerChunk',
+  'swarm_readFeedEntry',
+  'swarm_listFeeds',
+]);
+
+// Required lazily: the dapp core requires this module's store through
+// shipped-providers.js, and the hook here must not load it at require time.
+function dappsCore() {
+  return require('../dapps/core');
+}
+
 const KNOWN_METHODS = [
   'swarm_requestAccess',
   'swarm_getCapabilities',
@@ -392,6 +409,14 @@ async function executeSwarmMethod(method, params, origin, meta) {
 
     const normalizedOrigin = normalizeOrigin(origin);
 
+    // A dapp added through window.dapp (src/main/dapps/core.js) that is paused
+    // or has an update notice pending gets no non-public Swarm call
+    // (SPEC.md §5.4, §6.9; providers/swarm.md §10.9).
+    if (!PUBLIC_READ_METHODS.has(method)) {
+      const refusal = dappsCore().shippedCallRefusal(normalizedOrigin, 'swarm');
+      if (refusal) return { error: refusal };
+    }
+
     // swarm_requestAccess: verify the renderer already granted permission
     if (method === 'swarm_requestAccess') {
       return handleRequestAccess(normalizedOrigin);
@@ -623,6 +648,18 @@ async function handlePublishData(params, origin) {
 
     updateEntry(historyEntry.id, { status: 'completed', ...result });
     log.info(`[SwarmProvider] publishData succeeded for ${origin}: ${result.bzzUrl}`);
+
+    // Publish hook (providers/files.md §8.6): a stored file of this dapp with
+    // the same bytes is marked published and verified. One hash per publish.
+    try {
+      const { cidOf } = require('../dapps/cid');
+      dappsCore().onSwarmPublished(origin, cidOf(Buffer.from(payload)), result.reference, {
+        size: payload.length,
+        name: name || undefined,
+      });
+    } catch (hookErr) {
+      log.warn(`[SwarmProvider] publish hook failed: ${hookErr?.message || hookErr}`);
+    }
 
     return { result: { reference: result.reference, bzzUrl: result.bzzUrl } };
   } catch (err) {

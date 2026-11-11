@@ -708,6 +708,17 @@ const isProfilesPage = () => {
 // freedom://profiles manager page.
 const isProfileManagerPage = () => isSettingsPage() || isProfilesPage();
 
+// The dapp launcher / details page and the files explorer manage the user's
+// dapp grants and files (src/main/dapps/core.js).
+const isDappsPage = () => {
+  const location = globalThis.location;
+  if (!location || location.protocol !== 'file:') return false;
+  const pathname = location.pathname || '';
+  const dappsFile = internalPages.routable?.dapps || 'dapps.html';
+  const filesFile = internalPages.routable?.files || 'files.html';
+  return pathname.endsWith(`/pages/${dappsFile}`) || pathname.endsWith(`/pages/${filesFile}`);
+};
+
 const guardInternal =
   (name, fn) =>
   (...args) => {
@@ -847,6 +858,16 @@ function installInternalPageTheme() {
 if (isInternalPage()) {
   installInternalPageTheme();
 }
+
+const guardDappsPage =
+  (name, fn) =>
+  (...args) => {
+    if (!isDappsPage()) {
+      console.warn(`[freedomAPI] blocked "${name}" outside the dapps pages`);
+      return Promise.reject(new Error(`${name} is only available on freedom://dapps and freedom://files`));
+    }
+    return fn(...args);
+  };
 
 const guardInternalSubscription = (name, channel) => (callback) => {
   if (!isInternalPage()) {
@@ -1372,6 +1393,67 @@ contextBridge.exposeInMainWorld('freedomAPI', {
 
   // Bookmarks (read-only for internal pages)
   getBookmarks: guardInternal('getBookmarks', () => ipcRenderer.invoke('bookmarks:get')),
+
+  // Dapps (freedom://dapps, freedom://files; src/main/dapps/core.js)
+  dappsSummary: guardDappsPage('dappsSummary', () => ipcRenderer.invoke('dapps:summary')),
+  dappsList: guardDappsPage('dappsList', () => ipcRenderer.invoke('dapps:list')),
+  dappsGet: guardDappsPage('dappsGet', (key) => ipcRenderer.invoke('dapps:get', key)),
+  dappsPendingModel: guardDappsPage('dappsPendingModel', (key) =>
+    ipcRenderer.invoke('dapps:pending-model', key)
+  ),
+  dappsResolvePending: guardDappsPage('dappsResolvePending', (key, outcome, rows) =>
+    ipcRenderer.invoke('dapps:resolve-pending', { key, outcome, rows })
+  ),
+  dappsSetEnabled: guardDappsPage('dappsSetEnabled', (key, enabled) =>
+    ipcRenderer.invoke('dapps:set-enabled', { key, enabled })
+  ),
+  dappsSetCapabilityEnabled: guardDappsPage('dappsSetCapabilityEnabled', (key, id, enabled) =>
+    ipcRenderer.invoke('dapps:set-capability-enabled', { key, id, enabled })
+  ),
+  dappsSetAlwaysAllow: guardDappsPage('dappsSetAlwaysAllow', (key, id, on) =>
+    ipcRenderer.invoke('dapps:set-always-allow', { key, id, on })
+  ),
+  dappsRevoke: guardDappsPage('dappsRevoke', (key, ids) =>
+    ipcRenderer.invoke('dapps:revoke', { key, ids })
+  ),
+  dappsRemove: guardDappsPage('dappsRemove', (key, removeShared) =>
+    ipcRenderer.invoke('dapps:remove', { key, removeShared })
+  ),
+  dappsExportPrivate: guardDappsPage('dappsExportPrivate', (key) =>
+    ipcRenderer.invoke('dapps:export-private', key)
+  ),
+  dappsActivity: guardDappsPage('dappsActivity', (key) => ipcRenderer.invoke('dapps:activity', key)),
+  dappsClearActivity: guardDappsPage('dappsClearActivity', (key) =>
+    ipcRenderer.invoke('dapps:clear-activity', key)
+  ),
+  dappsWipeDev: guardDappsPage('dappsWipeDev', () => ipcRenderer.invoke('dapps:wipe-dev')),
+  dappsSetAgentAccess: guardDappsPage('dappsSetAgentAccess', (patch) =>
+    ipcRenderer.invoke('dapps:set-agent-access', patch)
+  ),
+  dappsDisconnectWallet: guardDappsPage('dappsDisconnectWallet', (key) =>
+    ipcRenderer.invoke('dapps:disconnect-wallet', key)
+  ),
+  dappsCanonicalUrl: guardDappsPage('dappsCanonicalUrl', (key) =>
+    ipcRenderer.invoke('dapps:canonical-url', key)
+  ),
+  filesShared: guardDappsPage('filesShared', (realm) => ipcRenderer.invoke('dapps:files-shared', realm)),
+  filesPrivate: guardDappsPage('filesPrivate', () => ipcRenderer.invoke('dapps:files-private')),
+  filesPrivateList: guardDappsPage('filesPrivateList', (key) =>
+    ipcRenderer.invoke('dapps:files-private-list', key)
+  ),
+  filesDelete: guardDappsPage('filesDelete', (target) => ipcRenderer.invoke('dapps:files-delete', target)),
+  filesDeletePrivateFolder: guardDappsPage('filesDeletePrivateFolder', (key) =>
+    ipcRenderer.invoke('dapps:files-delete-private-folder', key)
+  ),
+  filesAdd: guardDappsPage('filesAdd', (realm) => ipcRenderer.invoke('dapps:files-add', realm)),
+  filesExport: guardDappsPage('filesExport', (target) => ipcRenderer.invoke('dapps:files-export', target)),
+  filesSetPoolCap: guardDappsPage('filesSetPoolCap', (bytes) =>
+    ipcRenderer.invoke('dapps:files-set-pool-cap', bytes)
+  ),
+  filesSetAllowance: guardDappsPage('filesSetAllowance', (key, bytes) =>
+    ipcRenderer.invoke('dapps:files-set-allowance', { key, bytes })
+  ),
+  onDappsChanged: guardInternalSubscription('onDappsChanged', 'dapps:changed'),
 
   // Navigation
   openInNewTab: guardInternal('openInNewTab', (url) =>
@@ -2094,6 +2176,187 @@ if (PROVIDERS_ENABLED) {
       },
       window.location.origin
     );
+  });
+}
+
+// ============================================
+// Dapp host object (window.dapp)
+// ============================================
+// The Freedom Browser Dapp Specification's one page-facing object
+// (SPEC.md §7; src/main/dapps/core.js). Unlike window.swarm, the request
+// goes straight to the main process: main derives the dapp key from this
+// frame, re-checks every grant and asks the chrome to draw the consent
+// sheet. Main also decides whether the object exists here at all (a dapp
+// scheme or the development realm, top frame, not private): the sync
+// bootstrap below asks it.
+
+// Main-world source, run by injectPageProvider. `__WEB3__` is replaced
+// before injection: dapp_fetch exists on web3:// origins only (§7.14).
+const DAPP_INJECT_SOURCE = `
+  (function() {
+    const pending = new Map();
+    let nextId = 0;
+    const listeners = new Map();
+    const LONG = new Set(['dapp_requestCapabilities', 'files_write', 'files_copy', 'dapp_fetch']);
+    const isWeb3 = __WEB3__;
+
+    function emit(event, data) {
+      const list = listeners.get(event);
+      if (!list) return;
+      for (const h of list.slice()) { try { h(data); } catch (e) {} }
+    }
+
+    function request(args) {
+      const method = args && args.method;
+      if (typeof method !== 'string' || !method) {
+        return Promise.reject(Object.assign(new Error('method is required'), { code: -32602, data: { reason: 'invalid_params' } }));
+      }
+      const id = ++nextId;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        window.postMessage({ type: 'FREEDOM_DAPP_REQUEST', id, method, params: args.params === undefined ? null : args.params }, '*');
+        const timeout = LONG.has(method) ? 300000 : 60000;
+        setTimeout(() => {
+          if (pending.has(id)) {
+            pending.delete(id);
+            const err = new Error('Request timed out');
+            err.code = -32603;
+            err.data = { reason: 'timeout' };
+            reject(err);
+          }
+        }, timeout);
+      });
+    }
+
+    const files = {
+      list: (p) => request({ method: 'files_list', params: p }),
+      read: async (p) => {
+        const r = await request({ method: 'files_read', params: p });
+        return new Blob([r.bytes], { type: r.type });
+      },
+      readText: async (p) => {
+        const r = await request({ method: 'files_read', params: p });
+        return new TextDecoder().decode(r.bytes);
+      },
+      stat: (p) => request({ method: 'files_stat', params: p }),
+      readJson: (p) => request({ method: 'files_readJson', params: p }),
+      write: (p) => request({ method: 'files_write', params: p }),
+      writeJson: (p) => request({ method: 'files_writeJson', params: p }),
+      delete: (p) => request({ method: 'files_delete', params: p }),
+      rename: (p) => request({ method: 'files_rename', params: p }),
+      copy: (p) => request({ method: 'files_copy', params: p }),
+      setPublished: (p) => request({ method: 'files_setPublished', params: p }),
+      subscribe: (p) => request({ method: 'files_subscribe', params: p }),
+      unsubscribe: (p) => request({ method: 'files_unsubscribe', params: p }),
+      getQuota: (p) => request({ method: 'files_getQuota', params: p }),
+    };
+
+    const dapp = {
+      isFreedomBrowser: true,
+      specVersion: '1',
+      request,
+      requestCapabilities: (p) => request({ method: 'dapp_requestCapabilities', params: p }),
+      getCapabilities: () => request({ method: 'dapp_getCapabilities' }),
+      getProviders: () => request({ method: 'dapp_getProviders' }),
+      relinquish: (p) => request({ method: 'dapp_relinquish', params: p }),
+      getManifest: () => request({ method: 'dapp_getManifest' }),
+      cancelJob: (p) => request({ method: 'dapp_cancelJob', params: p }),
+      files,
+      on(event, handler) {
+        if (typeof handler !== 'function') return this;
+        if (!listeners.has(event)) listeners.set(event, []);
+        listeners.get(event).push(handler);
+        return this;
+      },
+      addListener(event, handler) { return this.on(event, handler); },
+      removeListener(event, handler) {
+        const list = listeners.get(event);
+        if (list) { const i = list.indexOf(handler); if (i > -1) list.splice(i, 1); }
+        return this;
+      },
+      removeAllListeners(event) {
+        if (event) listeners.delete(event); else listeners.clear();
+        return this;
+      },
+    };
+    if (isWeb3) {
+      dapp.fetch = async (p) => {
+        const r = await request({ method: 'dapp_fetch', params: p });
+        return new Response(r.bytes, { status: r.status, headers: r.headers });
+      };
+    }
+    Object.defineProperty(window, 'dapp', { value: Object.freeze(dapp), writable: false, configurable: false, enumerable: true });
+
+    window.addEventListener('message', function(event) {
+      if (event.source !== window || !event.data) return;
+      if (event.data.type === 'FREEDOM_DAPP_RESPONSE') {
+        const p = pending.get(event.data.id);
+        if (!p) return;
+        pending.delete(event.data.id);
+        if (event.data.error) {
+          const err = new Error(event.data.error.message || 'Error');
+          err.code = event.data.error.code;
+          if (event.data.error.data !== undefined) err.data = event.data.error.data;
+          p.reject(err);
+        } else {
+          p.resolve(event.data.result);
+        }
+      } else if (event.data.type === 'FREEDOM_DAPP_EVENT') {
+        emit(event.data.event, event.data.data);
+      }
+    });
+  })();
+`;
+
+// Main decides whether this document is a dapp (§3.4–§3.6, §7.1). The answer
+// is for this frame's committed URL; a page cannot influence it.
+const DAPP_INJECT_INFO =
+  PROVIDERS_ENABLED && !isInternalPage() ? ipcRenderer.sendSync('dapp:inject-info') : null;
+
+if (DAPP_INJECT_INFO && DAPP_INJECT_INFO.inject === true) {
+  injectPageProvider(
+    'dapp',
+    DAPP_INJECT_SOURCE.replace('__WEB3__', DAPP_INJECT_INFO.web3 === true ? 'true' : 'false')
+  );
+
+  // Writes accept a Blob or ArrayBuffer (§7.7); IPC carries Uint8Array.
+  const normaliseBinary = async (params) => {
+    if (!params || typeof params !== 'object') return params;
+    const out = { ...params };
+    if (out.data instanceof Blob) out.data = new Uint8Array(await out.data.arrayBuffer());
+    else if (out.data instanceof ArrayBuffer) out.data = new Uint8Array(out.data);
+    return out;
+  };
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || !event.data) return;
+    if (event.data.type !== 'FREEDOM_DAPP_REQUEST') return;
+    const { id, method } = event.data;
+    (async () => {
+      const params = await normaliseBinary(event.data.params);
+      return ipcRenderer.invoke('dapp:request', { method, params });
+    })()
+      .then((reply) => {
+        const r = reply || {};
+        window.postMessage(
+          { type: 'FREEDOM_DAPP_RESPONSE', id, result: r.result, error: r.error },
+          window.location.origin
+        );
+      })
+      .catch((err) => {
+        window.postMessage(
+          {
+            type: 'FREEDOM_DAPP_RESPONSE',
+            id,
+            error: { code: -32603, message: (err && err.message) || 'Internal error' },
+          },
+          window.location.origin
+        );
+      });
+  });
+
+  ipcRenderer.on('dapp:event', (_event, { event, data }) => {
+    window.postMessage({ type: 'FREEDOM_DAPP_EVENT', event, data }, window.location.origin);
   });
 }
 

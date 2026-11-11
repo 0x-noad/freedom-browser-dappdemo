@@ -1,0 +1,648 @@
+/**
+ * Dapps pane, consent sheet and the `d` indicator (SPEC.md §6.5, §5.3, §5.7,
+ * §10.1, §10.2). Main owns every decision (src/main/dapps/core.js); this
+ * module draws what it is sent through `window.dapps` (src/main/preload.js)
+ * and reports the user's answer. UI is a plain first pass.
+ */
+
+import { getActiveWebview, openInNewTabWithTarget } from './tabs.js';
+import {
+  openForConsent as openSidebarForConsent,
+  isVisible as isSidebarVisible,
+} from './sidebar.js';
+import { walletState, registerScreenHider, hideAllSubscreens } from './wallet/wallet-state.js';
+import { pushDebug } from './debug.js';
+
+const api = () => window.dapps;
+
+let els = {};
+let currentPrompt = null; // { token, kind, tabWebContentsId, model, resolveLocal? }
+let lastSiteState = null;
+let settingsCache = {};
+
+const fmtBytes = (n) => {
+  if (!Number.isFinite(n)) return '–';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let v = n;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${i === 0 ? v : v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
+};
+
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+
+const truncateKey = (key) =>
+  key && key.length > 42 ? `${key.slice(0, 24)}…${key.slice(-12)}` : key;
+
+const monogram = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?';
+
+function renderIcon(container, icon, name) {
+  container.replaceChildren();
+  if (icon) {
+    const img = document.createElement('img');
+    img.src = icon;
+    img.alt = '';
+    container.appendChild(img);
+  } else {
+    container.textContent = monogram(name);
+  }
+}
+
+function activeTabWebContentsId() {
+  try {
+    const wv = getActiveWebview();
+    return wv ? wv.getWebContentsId() : null;
+  } catch {
+    return null;
+  }
+}
+
+function dappsPageUrl(key) {
+  return `freedom://dapps/${encodeURIComponent(key)}`;
+}
+
+function openInternal(url) {
+  openInNewTabWithTarget(url, null);
+}
+
+// ---------------------------------------------------------------------------
+// Indicator (§10.1)
+// ---------------------------------------------------------------------------
+
+function paintIndicator(state) {
+  const btn = els.indicator;
+  if (!btn) return;
+  const show = settingsCache.dappsShowIndicator !== false && state && state.kind === 'dapp';
+  btn.classList.toggle('hidden', !show);
+  if (!show) return;
+  const connected = state.added && state.enabled && !state.pending && !state.promptWaiting;
+  btn.dataset.state = connected ? 'blue' : 'grey';
+  btn.dataset.waiting = String(Boolean(state.promptWaiting || state.pending));
+  btn.title = connected
+    ? `Dapp ${state.key} is connected`
+    : state.pending
+      ? `Dapp ${state.key}: update waiting`
+      : state.promptWaiting
+        ? `Dapp ${state.key}: a request is waiting`
+        : state.added
+          ? `Dapp ${state.key} is paused`
+          : `Dapp ${state.key} is not added`;
+}
+
+// ---------------------------------------------------------------------------
+// Pane (§10.2)
+// ---------------------------------------------------------------------------
+
+async function refreshSiteState() {
+  if (!api()) return;
+  const id = activeTabWebContentsId();
+  let state = { kind: 'none' };
+  if (id !== null) {
+    try {
+      state = await api().siteState(id);
+    } catch (err) {
+      pushDebug(`[dapps] siteState failed: ${err.message}`);
+    }
+  }
+  lastSiteState = state;
+  paintIndicator(state);
+  renderBanner(state);
+}
+
+function renderBanner(state) {
+  const {
+    bannerState,
+    bannerBody,
+    bannerDot,
+    bannerKey,
+    bannerName,
+    bannerIcon,
+    bannerLines,
+    bannerActions,
+  } = els;
+  if (!bannerState) return;
+  bannerActions.replaceChildren();
+  bannerLines.replaceChildren();
+  if (!state || state.kind === 'none' || state.kind === 'not-dapp') {
+    bannerDot.dataset.state = 'grey';
+    bannerState.textContent = 'This site is not a dapp';
+    bannerBody.classList.add('hidden');
+    return;
+  }
+  if (state.kind === 'loading') {
+    bannerDot.dataset.state = 'grey';
+    bannerState.textContent = 'Checking for a manifest…';
+    bannerBody.classList.add('hidden');
+    return;
+  }
+  bannerBody.classList.remove('hidden');
+  bannerKey.textContent = truncateKey(state.key);
+  bannerKey.title = state.key;
+  if (state.realm === 'dev') {
+    const tag = el('span', 'dapps-tag', 'dev');
+    tag.dataset.kind = 'dev';
+    bannerKey.appendChild(tag);
+  }
+  bannerName.textContent = `${state.name || ''}${state.version ? ` · ${state.version}` : ''}`;
+  renderIcon(bannerIcon, state.icon, state.name);
+  const tabId = activeTabWebContentsId();
+
+  if (state.promptWaiting) {
+    bannerDot.dataset.state = 'waiting';
+    bannerState.textContent = 'A request is waiting';
+    const btn = el('button', 'dapps-btn primary', 'Show request');
+    btn.type = 'button';
+    btn.onclick = () => showCurrentSheet();
+    bannerActions.appendChild(btn);
+    return;
+  }
+  if (state.pending) {
+    bannerDot.dataset.state = 'waiting';
+    bannerState.textContent =
+      state.pending === 'key-change'
+        ? 'Signing key changed'
+        : state.pending === 'update'
+          ? 'Update pending'
+          : 'Manifest missing or invalid';
+    const btn = el('button', 'dapps-btn primary', 'Review');
+    btn.type = 'button';
+    btn.onclick = () => showPendingNotice(state.key);
+    bannerActions.appendChild(btn);
+    return;
+  }
+  if (!state.added) {
+    bannerDot.dataset.state = 'grey';
+    bannerState.textContent = 'Dapp, not added';
+    const btn = el('button', 'dapps-btn primary', 'Add');
+    btn.type = 'button';
+    btn.dataset.test = 'dapps-banner-add';
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        await api().add(tabId);
+      } finally {
+        btn.disabled = false;
+        refreshSiteState();
+      }
+    };
+    bannerActions.appendChild(btn);
+    return;
+  }
+  bannerDot.dataset.state = state.enabled ? 'blue' : 'grey';
+  bannerState.textContent = state.enabled ? 'Connected' : 'Paused';
+  const byProvider = new Map();
+  for (const c of state.capabilities || []) {
+    const [provider, name] = c.id.split(':');
+    if (!byProvider.has(provider)) byProvider.set(provider, []);
+    byProvider
+      .get(provider)
+      .push(`${name}${c.enabled ? '' : ' (off)'}${c.alwaysAllow ? ' (always)' : ''}`);
+  }
+  for (const [provider, names] of byProvider)
+    bannerLines.appendChild(el('li', null, `${provider}: ${names.join(', ')}`));
+  if (byProvider.size === 0) bannerLines.appendChild(el('li', null, 'No capabilities granted'));
+  const details = el('button', 'dapps-btn', 'Details');
+  details.type = 'button';
+  details.onclick = () => openInternal(dappsPageUrl(state.key));
+  const pause = el('button', 'dapps-btn', state.enabled ? 'Pause' : 'Resume');
+  pause.type = 'button';
+  pause.onclick = async () => {
+    await api().setEnabled(state.key, !state.enabled);
+    refreshSiteState();
+  };
+  const files = el('button', 'dapps-btn', 'Files');
+  files.type = 'button';
+  files.onclick = () => openInternal('freedom://files');
+  bannerActions.append(details, pause, files);
+}
+
+async function refreshSummary() {
+  if (!api() || !els.summaryGrid) return;
+  let s;
+  try {
+    s = await api().summary();
+  } catch (err) {
+    pushDebug(`[dapps] summary failed: ${err.message}`);
+    return;
+  }
+  const grid = els.summaryGrid;
+  grid.replaceChildren();
+  const row = (k, v) => {
+    grid.appendChild(el('dt', null, k));
+    grid.appendChild(el('dd', null, v));
+  };
+  row('Added dapps', String(s.added));
+  row('Private data', fmtBytes(s.privateTotal));
+  row('Shared folder', `${fmtBytes(s.poolUsed)} of ${fmtBytes(s.poolCap)}`);
+  row('Updates pending', String(s.pendingUpdates));
+  row('Paused', String(s.paused));
+  row(
+    'Freedom Agent shared access',
+    s.agent.read.enabled
+      ? s.agent.add.enabled
+        ? 'read + add'
+        : 'read'
+      : s.agent.add.enabled
+        ? 'add'
+        : 'off'
+  );
+  if (!s.storeAvailable) row('Files store', 'unavailable');
+  els.toggleDev.checked = Boolean(s.settings.developerRealm);
+  els.devOnTag.hidden = !s.settings.developerRealm;
+  els.wipeDev.classList.toggle('hidden', !s.settings.developerRealm);
+  els.toggleAgentRead.checked = Boolean(s.agent.read.enabled);
+  els.toggleAgentAdd.checked = Boolean(s.agent.add.enabled);
+  els.toggleIndicator.checked = s.settings.showIndicator !== false;
+}
+
+async function saveSetting(patch) {
+  try {
+    const current = await window.electronAPI.getSettings();
+    await window.electronAPI.saveSettings({ ...current, ...patch });
+    settingsCache = { ...settingsCache, ...patch };
+  } catch (err) {
+    pushDebug(`[dapps] saveSettings failed: ${err.message}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The sheet (§6.5) and notices (§5.3, §5.7)
+// ---------------------------------------------------------------------------
+
+function switchToDappsTab() {
+  const tab = document.querySelector('.sidebar-tab[data-tab="dapps"]');
+  if (tab && !tab.classList.contains('active')) tab.click();
+}
+
+function presentSheet() {
+  hideAllSubscreens();
+  walletState.identityView?.classList.add('hidden');
+  els.sheet.classList.remove('hidden');
+  switchToDappsTab();
+  openSidebarForConsent();
+}
+
+function hideSheet() {
+  if (!els.sheet) return;
+  els.sheet.classList.add('hidden');
+  if (walletState.viewMode === 'identity') walletState.identityView?.classList.remove('hidden');
+}
+
+function rowElement(row, { ticked, showAlways }) {
+  const wrap = el('div', 'dapps-sheet-row');
+  wrap.dataset.id = row.id;
+  wrap.dataset.ungrantable = String(Boolean(row.ungrantable));
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = ticked && !row.ungrantable;
+  cb.disabled = Boolean(row.ungrantable);
+  cb.dataset.test = `dapp-sheet-tick-${row.id}`;
+  wrap.appendChild(cb);
+  const label = el('div');
+  label.appendChild(
+    el(
+      'div',
+      'dapps-sheet-row-provider',
+      `${row.providerName}${row.experimental ? ' · experimental' : ''}`
+    )
+  );
+  label.appendChild(
+    el(
+      'div',
+      'dapps-sheet-row-label',
+      row.ungrantable ? `${row.id} (needs a provider this browser does not have)` : row.label
+    )
+  );
+  wrap.appendChild(label);
+  if (row.why) wrap.appendChild(el('div', 'dapps-sheet-row-why', row.why));
+  if (row.scope && (row.scope.types?.length || row.scope.authors?.length)) {
+    const parts = [];
+    if (row.scope.types?.length) parts.push(`Only: ${row.scope.types.join(', ')}`);
+    if (row.scope.authors?.length) parts.push(`from: ${row.scope.authors.join(', ')}`);
+    wrap.appendChild(el('div', 'dapps-sheet-row-scope', parts.join('; ')));
+  }
+  if (row.disclosure) wrap.appendChild(el('div', 'dapps-sheet-row-disclosure', row.disclosure));
+  if (showAlways && row.alwaysAllowEligible) {
+    const always = el('label', 'dapps-sheet-row-always');
+    const acb = document.createElement('input');
+    acb.type = 'checkbox';
+    acb.checked = Boolean(row.alwaysAllow);
+    acb.dataset.role = 'always-allow';
+    always.append(acb, document.createTextNode('Always allow (no prompt per use)'));
+    wrap.appendChild(always);
+  }
+  return wrap;
+}
+
+function readRows() {
+  return [...els.rows.querySelectorAll('.dapps-sheet-row')].map((r) => ({
+    id: r.dataset.id,
+    ticked: r.querySelector('input[type="checkbox"]:not([data-role])')?.checked === true,
+    alwaysAllow: r.querySelector('input[data-role="always-allow"]')?.checked === true,
+  }));
+}
+
+function fillHeader(model, title) {
+  els.title.textContent = title;
+  els.key.textContent = model.key;
+  els.tags.replaceChildren();
+  if (model.realm === 'dev') {
+    const t = el('span', 'dapps-tag', 'dev');
+    t.dataset.kind = 'dev';
+    els.tags.appendChild(t);
+  }
+  if (model.signed || (model.signing && model.signing.to)) {
+    const t = el('span', 'dapps-tag', 'signed');
+    t.dataset.kind = 'signed';
+    els.tags.appendChild(t);
+  }
+  renderIcon(els.icon, model.icon, model.name);
+  els.name.textContent = model.name || '';
+  els.version.textContent = model.version || '';
+}
+
+function showConsentSheet(prompt) {
+  const { model } = prompt;
+  fillHeader(model, model.isFirst ? 'Add dapp' : 'Change access');
+  els.intro.textContent = model.isFirst
+    ? 'This dapp asks for the access below. Untick what you refuse.'
+    : 'This dapp asks for different access. New rows are unticked.';
+  els.rows.replaceChildren();
+  for (const row of model.rows) {
+    els.rows.appendChild(rowElement(row, { ticked: model.isFirst || row.held, showAlways: true }));
+  }
+  els.notes.replaceChildren();
+  const notes = new Set(model.rows.map((r) => r.sheetNote).filter(Boolean));
+  for (const n of notes) els.notes.appendChild(el('p', null, n));
+  if (model.unknownProviders?.length) {
+    els.notes.appendChild(
+      el(
+        'p',
+        null,
+        `Needs providers this browser does not have: ${model.unknownProviders.join(', ')}`
+      )
+    );
+  }
+  els.approve.textContent = model.isFirst ? 'Add' : 'OK';
+  els.reject.textContent = model.isFirst ? "Don't add" : 'Cancel';
+  els.approve.onclick = () => answer({ outcome: 'add', rows: readRows() });
+  els.reject.onclick = () => answer({ outcome: 'deny' });
+  presentSheet();
+}
+
+function answer(value) {
+  const p = currentPrompt;
+  currentPrompt = null;
+  hideSheet();
+  if (p && p.token) {
+    api()
+      .answerPrompt(p.token, value)
+      .catch((err) => pushDebug(`[dapps] answerPrompt failed: ${err.message}`));
+  } else if (p && p.local) {
+    p.local(value);
+  }
+  refreshSiteState();
+  refreshSummary();
+}
+
+function showCurrentSheet() {
+  if (currentPrompt) presentSheet();
+}
+
+/** Update notice or signing-key warning for an added dapp, driven by the record (§5.3, §5.7). */
+async function showPendingNotice(key) {
+  const model = await api().pendingModel(key);
+  if (!model) return;
+  const isKeyChange = model.kind === 'key-change';
+  const isMissing = model.kind === 'missing' || model.kind === 'invalid';
+  fillHeader(
+    model,
+    isKeyChange ? 'Signing key changed' : isMissing ? 'Manifest missing' : 'Dapp updated'
+  );
+  els.rows.replaceChildren();
+  els.notes.replaceChildren();
+  if (isKeyChange) {
+    els.intro.textContent = `The manifest's signing key changed (${model.signing.from ? 'signed' : 'unsigned'} → ${model.signing.to ? 'signed' : 'unsigned'}). Every grant has been withdrawn. Re-add the dapp from scratch, or remove it.`;
+    const warn = el(
+      'p',
+      'dapps-note-warning',
+      'A name can change hands; treat this build as a new dapp.'
+    );
+    els.notes.appendChild(warn);
+    els.approve.textContent = 'Re-add';
+    els.reject.textContent = 'Remove';
+    els.approve.onclick = async () => {
+      await api().resolvePending(key, 'readd');
+      currentPrompt = null;
+      hideSheet();
+      const id = activeTabWebContentsId();
+      if (id !== null)
+        api()
+          .add(id)
+          .catch(() => {});
+      refreshSiteState();
+    };
+    els.reject.onclick = async () => {
+      await api().resolvePending(key, 'remove');
+      currentPrompt = null;
+      hideSheet();
+      refreshSiteState();
+      refreshSummary();
+    };
+  } else if (isMissing) {
+    els.intro.textContent =
+      'The current build has no valid manifest. Every always-allow was withdrawn and the dapp cannot use anything until a build with a valid manifest is approved.';
+    if (model.errors?.length) els.notes.appendChild(el('p', null, model.errors.join('; ')));
+    els.approve.textContent = 'OK';
+    els.reject.textContent = 'Later';
+    els.approve.onclick = async () => {
+      await api().resolvePending(key, 'approve');
+      currentPrompt = null;
+      hideSheet();
+      refreshSiteState();
+    };
+    els.reject.onclick = () => {
+      currentPrompt = null;
+      hideSheet();
+    };
+  } else {
+    els.intro.textContent = `Version ${model.fromVersion || '?'} → ${model.toVersion || '?'}. Tick any new access you allow; nothing new is granted silently.`;
+    for (const row of model.addedRows)
+      els.rows.appendChild(rowElement(row, { ticked: false, showAlways: true }));
+    if (model.removed.length) {
+      const p = el('p', null, 'No longer asked for: ');
+      p.appendChild(
+        el('span', 'dapps-sheet-removed', model.removed.map((r) => r.label).join('; '))
+      );
+      els.notes.appendChild(p);
+    }
+    if (model.changedScope.length)
+      els.notes.appendChild(
+        el('p', null, `Scope changed (always-allow reset): ${model.changedScope.join(', ')}`)
+      );
+    els.notes.appendChild(el('p', null, `Signing: ${model.signing.to ? 'signed' : 'unsigned'}`));
+    const refs = el(
+      'p',
+      'dapps-diff-refs',
+      `${model.fromReference || '?'} → ${model.toReference || '?'}`
+    );
+    els.notes.appendChild(refs);
+    els.approve.textContent = 'OK';
+    els.reject.textContent = 'Decline';
+    els.approve.onclick = async () => {
+      await api().resolvePending(key, 'approve', readRows());
+      currentPrompt = null;
+      hideSheet();
+      refreshSiteState();
+      refreshSummary();
+    };
+    els.reject.onclick = async () => {
+      await api().resolvePending(key, 'decline');
+      currentPrompt = null;
+      hideSheet();
+      refreshSiteState();
+    };
+  }
+  currentPrompt = { local: true, kind: 'pending' };
+  presentSheet();
+}
+
+// ---------------------------------------------------------------------------
+// Init
+// ---------------------------------------------------------------------------
+
+export function initDappsUi() {
+  if (!api()) {
+    pushDebug('[dapps] window.dapps bridge unavailable');
+    return;
+  }
+  els = {
+    indicator: document.getElementById('dapp-indicator'),
+    bannerState: document.getElementById('dapps-banner-state'),
+    bannerBody: document.getElementById('dapps-banner-body'),
+    bannerDot: document.getElementById('dapps-banner-dot'),
+    bannerKey: document.getElementById('dapps-banner-key'),
+    bannerName: document.getElementById('dapps-banner-name'),
+    bannerIcon: document.getElementById('dapps-banner-icon'),
+    bannerLines: document.getElementById('dapps-banner-lines'),
+    bannerActions: document.getElementById('dapps-banner-actions'),
+    summaryGrid: document.getElementById('dapps-summary-grid'),
+    openLauncher: document.getElementById('dapps-open-launcher'),
+    openFiles: document.getElementById('dapps-open-files'),
+    toggleDev: document.getElementById('dapps-toggle-dev'),
+    devOnTag: document.getElementById('dapps-dev-on-tag'),
+    wipeDev: document.getElementById('dapps-wipe-dev'),
+    toggleAgentRead: document.getElementById('dapps-toggle-agent-read'),
+    toggleAgentAdd: document.getElementById('dapps-toggle-agent-add'),
+    toggleIndicator: document.getElementById('dapps-toggle-indicator'),
+    sheet: document.getElementById('sidebar-dapp-sheet'),
+    title: document.getElementById('dapp-sheet-title'),
+    key: document.getElementById('dapp-sheet-key'),
+    tags: document.getElementById('dapp-sheet-tags'),
+    icon: document.getElementById('dapp-sheet-icon'),
+    name: document.getElementById('dapp-sheet-name'),
+    version: document.getElementById('dapp-sheet-version'),
+    intro: document.getElementById('dapp-sheet-intro'),
+    rows: document.getElementById('dapp-sheet-rows'),
+    notes: document.getElementById('dapp-sheet-notes'),
+    approve: document.getElementById('dapp-sheet-approve'),
+    reject: document.getElementById('dapp-sheet-reject'),
+  };
+  if (!els.sheet || !els.bannerState) {
+    pushDebug('[dapps] pane markup missing');
+    return;
+  }
+
+  // The sheet is a modal sub-screen: hidden by hideAllSubscreens like its
+  // siblings, but a pending prompt stays pending and recallable from the
+  // indicator (§6.7).
+  registerScreenHider(() => els.sheet.classList.add('hidden'));
+  // Back on the sheet header dismisses the view only; the request waits.
+  document.getElementById('dapp-sheet-back')?.addEventListener('click', () => {
+    hideSheet();
+    refreshSiteState();
+  });
+
+  api().onPrompt((payload) => {
+    if (!payload || !payload.token) return;
+    currentPrompt = payload;
+    if (payload.kind === 'consent') showConsentSheet(payload);
+    refreshSiteState();
+  });
+  api().onPromptWithdrawn(({ token }) => {
+    if (currentPrompt && currentPrompt.token === token) {
+      currentPrompt = null;
+      hideSheet();
+      refreshSiteState();
+    }
+  });
+  api().onChanged(() => {
+    refreshSiteState();
+    refreshSummary();
+  });
+
+  els.indicator?.addEventListener('click', () => {
+    switchToDappsTab();
+    openSidebarForConsent();
+    if (currentPrompt && currentPrompt.token && lastSiteState?.promptWaiting) showCurrentSheet();
+    else if (lastSiteState?.pending) showPendingNotice(lastSiteState.key);
+  });
+
+  els.openLauncher.addEventListener('click', () => openInternal('freedom://dapps'));
+  els.openFiles.addEventListener('click', () => openInternal('freedom://files'));
+  els.toggleDev.addEventListener('change', async () => {
+    await saveSetting({ dappsDeveloperRealm: els.toggleDev.checked });
+    refreshSummary();
+    refreshSiteState();
+  });
+  els.wipeDev.addEventListener('click', async () => {
+    if (!window.confirm('Wipe every development-realm dapp, its grants and its files?')) return;
+    await api().wipeDev();
+    refreshSummary();
+    refreshSiteState();
+  });
+  els.toggleAgentRead.addEventListener('change', async () => {
+    await api().setAgentAccess({ read: { enabled: els.toggleAgentRead.checked } });
+    refreshSummary();
+  });
+  els.toggleAgentAdd.addEventListener('change', async () => {
+    await api().setAgentAccess({ add: { enabled: els.toggleAgentAdd.checked } });
+    refreshSummary();
+  });
+  els.toggleIndicator.addEventListener('change', async () => {
+    await saveSetting({ dappsShowIndicator: els.toggleIndicator.checked });
+    paintIndicator(lastSiteState);
+  });
+
+  document.addEventListener('navigation-completed', () => refreshSiteState());
+  document.addEventListener('active-tab-changed', () => refreshSiteState());
+  document.addEventListener('sidebar-opened', () => {
+    refreshSiteState();
+    refreshSummary();
+  });
+  window.addEventListener('settings:updated', (e) => {
+    settingsCache = e.detail || settingsCache;
+    paintIndicator(lastSiteState);
+  });
+  window.electronAPI
+    ?.getSettings?.()
+    .then((s) => {
+      settingsCache = s || {};
+      paintIndicator(lastSiteState);
+    })
+    .catch(() => {});
+
+  refreshSiteState();
+  refreshSummary();
+  pushDebug('[dapps] UI ready');
+}
+
+export { showPendingNotice, isSidebarVisible as _isSidebarVisible };

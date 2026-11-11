@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Legacy /1 site</title></head>
+<body><h1>freedom-manifest/1 site</h1><p id="detect"></p>
+<script>
+  const d = window.dapp;
+  document.getElementById('detect').textContent = d ? `window.dapp present; public tier only` : 'window.dapp absent';
+  if (d) d.getManifest().then((m) => { document.body.insertAdjacentHTML('beforeend', `<pre id="manifest">${JSON.stringify(m)}</pre>`); }, (e) => { document.body.insertAdjacentHTML('beforeend', `<pre id="manifest">${e.code} ${e.data && e.data.reason}</pre>`); });
+</script></body></html>

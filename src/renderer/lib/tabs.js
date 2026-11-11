@@ -2330,7 +2330,7 @@ export const switchTab = (tabId, options = {}) => {
 // address-bar branch uses. An unrecognised page, or anything outside
 // `[a-z0-9-]` segments, returns null.
 const freedomInternalPageTarget = (url) => {
-  const match = /^freedom:\/\/([a-z0-9-]+)(?:\/([a-z0-9-]+(?:\/[a-z0-9-]+)*))?\/?$/i.exec(
+  const match = /^freedom:\/\/([a-z0-9-]+)(?:\/((?!\.\.?(?:\/|$))[a-z0-9._:%-]+(?:\/(?!\.\.?(?:\/|$))[a-z0-9._:%-]+)*))?\/?$/i.exec(
     url || ''
   );
   if (!match || !internalPages) return null;
