@@ -123,6 +123,12 @@ pinned on Pinata, name published from a local Kubo 0.39):
   native gateway sends no `X-Ipfs-Roots`; the root comes from its ETag
   (`fi1:<root>:<path>:<size>`), which the fetcher reads when the header is
   absent.
+- Update: republishing the name at the 1.0.1 build and reloading raised the
+  notice (calls rejected `4100 update_pending`, `pendingVersion` 1.0.1); OK
+  applied it, the reference moved to `ipfs:bafybeieatltg…`. The new record
+  was visible to Freedom's node on the first reload after the publish. A
+  freshly pinned build took about nine minutes to become fetchable through
+  delegated routing.
 
 `_tools/sign-manifest.js <manifest.json> <seed-hex|->` signs a manifest
 (SPEC.md §4.6) with the host's own canonicaliser and verifier.
