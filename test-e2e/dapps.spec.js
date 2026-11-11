@@ -313,7 +313,7 @@ test.describe('window.dapp in the development realm', () => {
   test('freedom://dapps lists the added dapp and freedom://files opens', async ({
     electronApp,
     window,
-  }) => {
+  }, testInfo) => {
     await allowRealHttp(electronApp);
     const url = `http://core.localhost:${port}/`;
     await navigate(window, url);
@@ -334,17 +334,20 @@ test.describe('window.dapp in the development realm', () => {
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
     await expect(dappsPage.locator('[data-test="dapp-tile"]')).toHaveCount(1);
+    await dappsPage.screenshot({ path: testInfo.outputPath('launcher.png'), fullPage: true });
     await expect(dappsPage.locator('[data-test="dapp-tile"] .key')).toHaveText('dev:core');
     await dappsPage.locator('[data-test="dapp-tile"]').click();
     await expect(dappsPage.locator('[data-test="dapp-details"]')).toBeVisible();
     await expect(dappsPage.locator('#d-key')).toHaveText('dev:core');
     await expect(dappsPage.locator('[data-test="cap-row-files:private"]')).toBeVisible();
     await expect(dappsPage.locator('#d-data')).toContainText('1 files');
+    await dappsPage.screenshot({ path: testInfo.outputPath('details.png'), fullPage: true });
 
     await navigate(window, 'freedom://files');
     const filesPage = await pageFor(electronApp, '/pages/files.html');
     await filesPage.locator('#realm').selectOption('dev');
     await expect(filesPage.locator('[data-test="files-private"]')).toContainText('dev:core');
+    await filesPage.screenshot({ path: testInfo.outputPath('files.png'), fullPage: true });
   });
   test('signed manifests: an ordinary update keeps grants; a signing-key change withdraws them', async ({
     electronApp,
