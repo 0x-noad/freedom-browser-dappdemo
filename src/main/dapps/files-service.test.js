@@ -378,15 +378,33 @@ describe('FilesService', () => {
     expect(filesService.summary('web').poolUsed).toBe(0);
   });
 
-  test('store_unavailable when the key cannot be obtained', () => {
+  test('store_unavailable when the key file cannot be read', () => {
     const { safeStorage } = require('electron');
-    const orig = safeStorage.isEncryptionAvailable;
-    safeStorage.isEncryptionAvailable = () => false;
+    const orig = safeStorage.decryptString;
+    const dir = path.join(tmpDir, 'dapp-files');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'key.enc'), Buffer.from('FDK1garbage'));
+    safeStorage.decryptString = () => {
+      throw new Error('cannot unwrap');
+    };
     try {
       const ctx = ctxFor('name.eth', ALL);
       expect(() => filesService.list(ctx, { root: 'private' })).toThrow(
         expect.objectContaining({ code: 4900, data: { reason: 'store_unavailable' } })
       );
+    } finally {
+      safeStorage.decryptString = orig;
+    }
+  });
+
+  test('a weak credential store does not make the provider unavailable (§8.1)', () => {
+    const { safeStorage } = require('electron');
+    const orig = safeStorage.isEncryptionAvailable;
+    safeStorage.isEncryptionAvailable = () => false;
+    try {
+      const ctx = ctxFor('name.eth', ALL);
+      expect(filesService.list(ctx, { root: 'private' }).items).toEqual([]);
+      expect(cryptoStore.keyProtection()).toBe('none');
     } finally {
       safeStorage.isEncryptionAvailable = orig;
     }

@@ -12,6 +12,7 @@ import {
 } from './sidebar.js';
 import { walletState, registerScreenHider, hideAllSubscreens } from './wallet/wallet-state.js';
 import { pushDebug } from './debug.js';
+import { setAddedDappKeys, setDetailsOpener } from './dapps-tab.js';
 
 const api = () => window.dapps;
 
@@ -171,7 +172,9 @@ function renderBanner(state) {
         ? 'Signing key changed'
         : state.pending === 'update'
           ? 'Update pending'
-          : 'Manifest missing or invalid';
+          : state.pending === 'invalid'
+            ? 'Manifest invalid'
+            : 'Manifest missing';
     const btn = el('button', 'dapps-btn primary', 'Review');
     btn.type = 'button';
     btn.onclick = () => showPendingNotice(state.key);
@@ -255,12 +258,36 @@ async function refreshSummary() {
         : 'off'
   );
   if (!s.storeAvailable) row('Files store', 'unavailable');
+  renderStoreWarning(els.storeWarning, s.storeProtection);
   els.toggleDev.checked = Boolean(s.settings.developerRealm);
   els.devOnTag.hidden = !s.settings.developerRealm;
   els.wipeDev.classList.toggle('hidden', !s.settings.developerRealm);
   els.toggleAgentRead.checked = Boolean(s.agent.read.enabled);
   els.toggleAgentAdd.checked = Boolean(s.agent.add.enabled);
   els.toggleIndicator.checked = s.settings.showIndicator !== false;
+}
+
+/** The added keys the shipped prompt screens consult before showing (SPEC §10.2). */
+async function refreshAddedKeys() {
+  if (!api()?.list) return;
+  try {
+    const tiles = await api().list();
+    setAddedDappKeys(tiles.map((t) => ({ key: t.key, name: t.name })));
+  } catch (err) {
+    pushDebug(`[dapps] list failed: ${err.message}`);
+  }
+}
+
+/** SPEC §8.1: persistent warning while the data key is not protected by the OS keychain. */
+export function renderStoreWarning(target, protection) {
+  if (!target) return;
+  const weak = protection === 'weak' || protection === 'none';
+  target.hidden = !weak;
+  if (!weak) return;
+  target.textContent =
+    protection === 'none'
+      ? 'Dapp files are not protected by the OS keychain: this system has no credential store, so the data key is guarded only by file permissions and any disk encryption you run.'
+      : 'Dapp files are not protected by the OS keychain: the credential store on this system offers no real protection, so the data key is guarded only by file permissions and any disk encryption you run.';
 }
 
 async function saveSetting(patch) {
@@ -425,7 +452,13 @@ async function showPendingNotice(key) {
   const isMissing = model.kind === 'missing' || model.kind === 'invalid';
   fillHeader(
     model,
-    isKeyChange ? 'Signing key changed' : isMissing ? 'Manifest missing' : 'Dapp updated'
+    isKeyChange
+      ? 'Signing key changed'
+      : model.kind === 'invalid'
+        ? 'Manifest invalid'
+        : isMissing
+          ? 'Manifest missing'
+          : 'Dapp updated'
   );
   els.rows.replaceChildren();
   els.notes.replaceChildren();
@@ -459,8 +492,11 @@ async function showPendingNotice(key) {
     };
   } else if (isMissing) {
     els.intro.textContent =
-      'The current build has no valid manifest. Every always-allow was withdrawn and the dapp cannot use anything until a build with a valid manifest is approved.';
-    if (model.errors?.length) els.notes.appendChild(el('p', null, model.errors.join('; ')));
+      model.kind === 'invalid'
+        ? 'The current build serves a manifest that does not validate. Every always-allow was withdrawn and the dapp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.'
+        : 'The current build serves no manifest. Every always-allow was withdrawn and the dapp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.';
+    if (model.errors?.length)
+      els.notes.appendChild(el('p', 'dapps-note-warning', `Validation: ${model.errors.join('; ')}`));
     els.approve.textContent = 'OK';
     els.reject.textContent = 'Later';
     els.approve.onclick = async () => {
@@ -535,6 +571,7 @@ export function initDappsUi() {
     bannerLines: document.getElementById('dapps-banner-lines'),
     bannerActions: document.getElementById('dapps-banner-actions'),
     summaryGrid: document.getElementById('dapps-summary-grid'),
+    storeWarning: document.getElementById('dapps-store-warning'),
     openLauncher: document.getElementById('dapps-open-launcher'),
     openFiles: document.getElementById('dapps-open-files'),
     toggleDev: document.getElementById('dapps-toggle-dev'),
@@ -587,7 +624,10 @@ export function initDappsUi() {
   api().onChanged(() => {
     refreshSiteState();
     refreshSummary();
+    refreshAddedKeys();
+  setDetailsOpener((url) => openInNewTabWithTarget(url, null));
   });
+  refreshAddedKeys();
 
   els.indicator?.addEventListener('click', () => {
     switchToDappsTab();

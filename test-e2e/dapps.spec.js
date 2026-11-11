@@ -331,6 +331,12 @@ test.describe('window.dapp in the development realm', () => {
       'window.dapp.files.write({ root: "private", name: "hello.txt", data: "hello", type: "text/plain" })'
     );
 
+    // SPEC §10.2: the developer setting lives in a collapsed group; its tag shows outside it.
+    await expect(window.locator('[data-test="dapps-dev-on-tag"]')).toBeVisible();
+    await expect(window.locator('[data-test="dapps-dev-group"]')).not.toHaveAttribute('open', '');
+    await expect(window.locator('[data-test="dapps-toggle-dev"]')).toBeChecked();
+    await expect(window.locator('[data-test="dapps-store-warning"]')).toBeHidden();
+
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
     await expect(dappsPage.locator('[data-test="dapp-tile"]')).toHaveCount(1);

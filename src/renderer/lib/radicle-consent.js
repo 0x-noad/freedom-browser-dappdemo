@@ -14,6 +14,7 @@
  */
 
 import { registerScreenHider, hideAllSubscreens, walletState } from './wallet/wallet-state.js';
+import { activateDappsTabFor } from './dapps-tab.js';
 import {
   openForConsent as openSidebarForConsent,
   close as closeSidebar,
@@ -113,6 +114,8 @@ function prompt({ title, origin, wants, allows, warning, approveLabel, owner }) 
 
     pending = { resolve, reject, sidebarWasOpen: isSidebarVisible(), owner };
 
+    // Unified-sheet dapps: the sidebar shows the Dapps tab under the shipped screen (SPEC §10.2).
+    activateDappsTabFor(origin);
     hideAllSubscreens();
     walletState.identityView?.classList.add('hidden');
     screen.classList.remove('hidden');

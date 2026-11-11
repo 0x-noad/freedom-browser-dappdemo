@@ -70,7 +70,9 @@
             ? 'update pending'
             : d.pending === 'key-change'
               ? 'key changed'
-              : 'manifest missing'
+              : d.pending === 'invalid'
+                ? 'manifest invalid'
+                : 'manifest missing'
         )
       );
     if (!d.enabled) badges.appendChild(el('span', 'tag', 'paused'));
@@ -188,7 +190,7 @@
 
     const facts = $('d-facts');
     facts.replaceChildren();
-    fact(facts, 'Root reference', d.reference || 'unknown', true);
+    fact(facts, 'Root reference', d.reference || 'reference unavailable', true);
     fact(facts, 'Signing key', d.publicKey || 'unsigned', true);
     if (d.homepage) fact(facts, 'Homepage', d.homepage);
     if (d.source) fact(facts, 'Source', d.source);
@@ -205,6 +207,15 @@
 
     const data = $('d-data');
     data.replaceChildren();
+    const storeWarn = $('d-store-warning');
+    const weak = d.storeProtection === 'weak' || d.storeProtection === 'none';
+    storeWarn.classList.toggle('hidden', !weak);
+    if (weak) {
+      storeWarn.textContent =
+        d.storeProtection === 'none'
+          ? 'Not protected by the OS keychain: this system has no credential store, so this dapp\'s files are guarded only by file permissions and any disk encryption you run.'
+          : 'Not protected by the OS keychain: the credential store on this system offers no real protection, so this dapp\'s files are guarded only by file permissions and any disk encryption you run.';
+    }
     fact(
       data,
       'Private folder',

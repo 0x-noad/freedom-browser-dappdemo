@@ -2372,6 +2372,7 @@
                 <section class="dapps-summary" id="dapps-summary">
                   <div class="dapps-section-title">Summary</div>
                   <dl class="dapps-summary-grid" id="dapps-summary-grid"></dl>
+                  <p class="dapps-warning" id="dapps-store-warning" data-test="dapps-store-warning" hidden></p>
                   <div class="dapps-links">
                     <button type="button" class="dapps-link-btn" id="dapps-open-launcher">Open freedom://dapps</button>
                     <button type="button" class="dapps-link-btn" id="dapps-open-files">Open freedom://files</button>
@@ -2379,12 +2380,6 @@
                 </section>
                 <section class="dapps-toggles" id="dapps-toggles">
                   <div class="dapps-section-title">Toggles</div>
-                  <label class="dapps-toggle-row">
-                    <span>Development realm <span class="dapps-tag" id="dapps-dev-on-tag" hidden>on</span></span>
-                    <input type="checkbox" id="dapps-toggle-dev" data-test="dapps-toggle-dev" />
-                  </label>
-                  <p class="dapps-help">Admits http://&lt;label&gt;.localhost pages as dapps, keyed <code>dev:&lt;label&gt;</code>, with their own data.</p>
-                  <button type="button" class="dapps-link-btn hidden" id="dapps-wipe-dev">Wipe dev data</button>
                   <label class="dapps-toggle-row">
                     <span>Freedom Agent can read the shared folder</span>
                     <input type="checkbox" id="dapps-toggle-agent-read" />
@@ -2397,6 +2392,19 @@
                     <span>Show the d indicator</span>
                     <input type="checkbox" id="dapps-toggle-indicator" />
                   </label>
+                  <!-- SPEC §3.6, §10.2: the developer setting's only home, collapsed; its tag shows outside the group while on. -->
+                  <div class="dapps-dev-tag-row" id="dapps-dev-on-tag" data-test="dapps-dev-on-tag" hidden>
+                    <span class="dapps-tag" data-kind="dev">Development realm on</span>
+                  </div>
+                  <details class="dapps-dev-group" id="dapps-dev-group" data-test="dapps-dev-group">
+                    <summary>Developer settings</summary>
+                    <label class="dapps-toggle-row">
+                      <span>Development realm</span>
+                      <input type="checkbox" id="dapps-toggle-dev" data-test="dapps-toggle-dev" />
+                    </label>
+                    <p class="dapps-help">Admits http://&lt;label&gt;.localhost pages as dapps, keyed <code>dev:&lt;label&gt;</code>, with their own data.</p>
+                    <button type="button" class="dapps-link-btn hidden" id="dapps-wipe-dev">Wipe dev data</button>
+                  </details>
                 </section>
               </div>
 
@@ -5231,7 +5239,15 @@
               ></div>
               <div class="subscreen-content">
                 <div class="perms-site" id="swarm-perms-site">site.eth</div>
-                <div class="perms-section">
+                <div class="perms-section hidden" id="swarm-perms-dapp-section" data-test="swarm-perms-dapp-section">
+                  <div class="perms-section-header">Managed in Dapps</div>
+                  <p class="dapps-help">
+                    <span id="swarm-perms-dapp-name"></span> is an added dapp. Its Swarm access, along with
+                    everything else it was granted, is managed on its details page.
+                  </p>
+                  <button type="button" class="dapps-link-btn" id="swarm-perms-dapp-open">Open dapp details</button>
+                </div>
+                <div class="perms-section" data-dapp-managed="hide">
                   <div class="perms-toggle-row">
                     <span class="perms-label">Auto-approve publishes</span>
                     <label class="toggle-switch">
@@ -5261,16 +5277,16 @@
                     </label>
                   </div>
                 </div>
-                <div class="perms-section hidden" id="swarm-perms-manifest-section">
+                <div class="perms-section hidden" id="swarm-perms-manifest-section" data-dapp-managed="hide">
                   <div class="perms-section-header">Declared by app</div>
                   <div id="swarm-perms-manifest-list"></div>
                 </div>
-                <div class="perms-section" id="swarm-perms-identity-section">
+                <div class="perms-section" id="swarm-perms-identity-section" data-dapp-managed="hide">
                   <div class="perms-section-header">Publisher identity</div>
                   <div id="swarm-perms-identity-selector"></div>
                   <div class="publisher-identity-note hidden" id="swarm-perms-identity-note"></div>
                 </div>
-                <div class="perms-actions">
+                <div class="perms-actions" data-dapp-managed="hide">
                   <button type="button" class="perms-disconnect-btn" id="swarm-perms-disconnect">
                     Disconnect
                   </button>

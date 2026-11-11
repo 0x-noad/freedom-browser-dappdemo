@@ -48,3 +48,46 @@ test('round-trips with AAD and rejects tampering', () => {
   bad[bad.length - 1] ^= 1;
   expect(() => cs.decrypt(key, bad, 'name-hash')).toThrow();
 });
+
+test('a basic_text backend still stores, reporting weak protection', () => {
+  const { safeStorage } = require('electron');
+  const orig = safeStorage.getSelectedStorageBackend;
+  safeStorage.getSelectedStorageBackend = () => 'basic_text';
+  try {
+    const k = cs.getProfileKey();
+    expect(k.length).toBe(32);
+    expect(cs.keyProtection()).toBe('weak');
+    expect(cs.storageAvailable()).toBe(true);
+    const raw = fs.readFileSync(path.join(tmpDir, 'dapp-files', 'key.enc'));
+    expect(raw.subarray(0, 4).toString('latin1')).toBe('FDK1');
+  } finally {
+    safeStorage.getSelectedStorageBackend = orig;
+  }
+});
+
+test('no credential store at all still stores, reporting no protection, and reloads', () => {
+  const { safeStorage } = require('electron');
+  const orig = safeStorage.isEncryptionAvailable;
+  safeStorage.isEncryptionAvailable = () => false;
+  try {
+    const k1 = cs.getProfileKey();
+    expect(cs.keyProtection()).toBe('none');
+    const raw = fs.readFileSync(path.join(tmpDir, 'dapp-files', 'key.enc'));
+    expect(raw.subarray(0, 4).toString('latin1')).toBe('FDK0');
+    cs._reset();
+    expect(cs.getProfileKey().equals(k1)).toBe(true);
+    expect(cs.keyProtection()).toBe('none');
+  } finally {
+    safeStorage.isEncryptionAvailable = orig;
+  }
+});
+
+test('reads a wrapped key written without an envelope', () => {
+  const { safeStorage } = require('electron');
+  const dir = path.join(tmpDir, 'dapp-files');
+  fs.mkdirSync(dir, { recursive: true });
+  const key = Buffer.alloc(32, 7);
+  fs.writeFileSync(path.join(dir, 'key.enc'), safeStorage.encryptString(key.toString('hex')));
+  expect(cs.getProfileKey().equals(key)).toBe(true);
+  expect(cs.keyProtection()).toBe('os');
+});

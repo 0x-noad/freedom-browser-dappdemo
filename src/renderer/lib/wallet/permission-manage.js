@@ -20,6 +20,7 @@ import {
 } from './publisher-identity-selector.js';
 import { updateX402ConnectionBanner, disconnectX402 } from './dapp-x402.js';
 import { formatRawTokenBalance, toAtomicUnits, X402_WINDOW_OPTIONS } from './wallet-utils.js';
+import { addedDapp, openDappDetails } from '../dapps-tab.js';
 
 // Wallet permission management
 let dappPermsScreen;
@@ -34,6 +35,10 @@ let dappPermsKey = null;
 let swarmPermsScreen;
 let swarmPermsBack;
 let swarmPermsSite;
+let swarmPermsDappSection;
+let swarmPermsDappName;
+let swarmPermsDappOpen;
+let swarmPermsEditable;
 let swarmPermsPublishToggle;
 let swarmPermsFeedsToggle;
 let swarmPermsSigningToggle;
@@ -91,6 +96,18 @@ export function initPermissionManage() {
   swarmPermsIdentitySelector = document.getElementById('swarm-perms-identity-selector');
   swarmPermsIdentityNote = document.getElementById('swarm-perms-identity-note');
   swarmPermsDisconnect = document.getElementById('swarm-perms-disconnect');
+  swarmPermsDappSection = document.getElementById('swarm-perms-dapp-section');
+  swarmPermsDappName = document.getElementById('swarm-perms-dapp-name');
+  swarmPermsDappOpen = document.getElementById('swarm-perms-dapp-open');
+  swarmPermsEditable =
+    typeof swarmPermsScreen?.querySelectorAll === 'function'
+      ? [...swarmPermsScreen.querySelectorAll('[data-dapp-managed="hide"]')]
+      : [];
+  swarmPermsDappOpen?.addEventListener('click', () => {
+    if (!swarmPermsKey) return;
+    openDappDetails(swarmPermsKey);
+    closeSwarmPerms();
+  });
 
   swarmPermsBack?.addEventListener('click', closeSwarmPerms);
   swarmPermsDisconnect?.addEventListener('click', handleSwarmDisconnect);
@@ -246,6 +263,17 @@ export async function showSwarmPermissions(permissionKey, options = {}) {
   hideAllSubscreens();
   swarmPermsKey = permissionKey;
   if (swarmPermsSite) swarmPermsSite.textContent = permissionKey;
+  // SPEC §10.6: an added dapp's grants are managed on its details page, not here.
+  const dapp = addedDapp(permissionKey);
+  swarmPermsDappSection?.classList.toggle('hidden', !dapp);
+  if (swarmPermsDappName) swarmPermsDappName.textContent = dapp ? dapp.name : '';
+  for (const node of swarmPermsEditable) node.classList.toggle('hidden', Boolean(dapp));
+  if (dapp) {
+    walletState.identityView?.classList.add('hidden');
+    swarmPermsScreen?.classList.remove('hidden');
+    openSidebarPanel();
+    return;
+  }
 
   if (swarmPermsPublishToggle) {
     swarmPermsPublishToggle.checked = permission.autoApprove?.publish === true;

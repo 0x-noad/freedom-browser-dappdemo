@@ -11,6 +11,7 @@ import { formatBytes } from './wallet-utils.js';
 import { open as openSidebarPanel, isVisible as isSidebarVisible } from '../sidebar.js';
 import { getPermissionKey, getActiveWebview, getActivePageUrl } from '../dapp-provider.js';
 import { showSwarmPermissions } from './permission-manage.js';
+import { activateDappsTabFor } from '../dapps-tab.js';
 import { createPromptQueue, setButtonsDisabled } from './prompt-queue.js';
 import {
   BEE_WALLET_IDENTITY_ID,
@@ -298,6 +299,8 @@ function presentSwarmConnect({ displayUrl, permissionKey }) {
     swarmConnectSite.textContent = permissionKey || displayUrl || 'Unknown';
   }
 
+  // Unified-sheet dapps: the sidebar shows the Dapps tab under the shipped screen (SPEC §10.2).
+  activateDappsTabFor(permissionKey);
   hideAllSubscreens();
   walletState.identityView?.classList.add('hidden');
   swarmConnectScreen?.classList.remove('hidden');
@@ -532,6 +535,8 @@ function presentSwarmPublishApproval({ permissionKey, params, method }) {
     swarmPublishPathsRow?.classList.add('hidden');
   }
 
+  // Unified-sheet dapps: the sidebar shows the Dapps tab under the shipped screen (SPEC §10.2).
+  activateDappsTabFor(permissionKey);
   hideAllSubscreens();
   walletState.identityView?.classList.add('hidden');
   swarmPublishScreen?.classList.remove('hidden');
@@ -674,6 +679,8 @@ function presentSwarmMessagingApproval({ permissionKey, params, options }) {
   }
   if (swarmMessagingAutoApproveCheckbox) swarmMessagingAutoApproveCheckbox.checked = false;
 
+  // Unified-sheet dapps: the sidebar shows the Dapps tab under the shipped screen (SPEC §10.2).
+  activateDappsTabFor(permissionKey);
   hideAllSubscreens();
   walletState.identityView?.classList.add('hidden');
   swarmMessagingScreen?.classList.remove('hidden');
@@ -794,6 +801,8 @@ function presentSwarmFeedApproval({ permissionKey, params, autoApproveType, meth
   swarmFeedVaultUnlocked = false;
   syncFeedApproveButton();
 
+  // Unified-sheet dapps: the sidebar shows the Dapps tab under the shipped screen (SPEC §10.2).
+  activateDappsTabFor(permissionKey);
   hideAllSubscreens();
   walletState.identityView?.classList.add('hidden');
   swarmFeedScreen?.classList.remove('hidden');
