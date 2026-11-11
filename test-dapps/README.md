@@ -11,23 +11,62 @@ With the **Development realm** toggle on in the Dapps pane, open
 `http://<folder>.localhost:8768/` in Freedom; the dapp key is `dev:<folder>`.
 Bare `http://localhost:8768/` lists the fixtures.
 
-| Folder        | What it checks                                                                                                                                                            | Needs                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `core/`       | SPEC.md core: detection, `dapp_*` methods, error shape, consent, decline cache, events, update notice (bump the version in its manifest and reload)                       | nothing                                                                 |
-| `files/`      | every `files_*` method, scopes, conditional writes, type sniffing, quota and rate-limit errors, change events (copied from `FreedomBrowserDappSpec/examples/files`)       | nothing                                                                 |
-| `signed/`     | a signed manifest; re-sign with `_tools/sign-manifest.js` under another seed to raise the signing-key warning                                                             | nothing                                                                 |
-| `swarm/`      | the four Swarm rows on the unified sheet, `swarm_requestAccess` without a second prompt, publish and the publish hook, feeds, messaging (copied from the spec's examples) | a running Bee/Ant node with a usable postage batch for the write checks |
-| `radicle/`    | the two Radicle rows, seed records, the unseed rule (copied from the spec's examples)                                                                                     | the Radicle integration enabled; a public RID                           |
-| `nomanifest/` | a site with no manifest: `window.dapp` exists, public tier only, `4100 no_manifest` on a request                                                                          | nothing                                                                 |
-| `legacy/`     | a `freedom-manifest/1` site: not a dapp (SPEC.md §4.8)                                                                                                                    | nothing                                                                 |
+| Folder        | What it checks                                                                                                                                                                                                                                                    | Needs                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `core/`       | SPEC.md core: detection, `dapp_*` methods, error shape, consent, decline cache, events, update notice (bump the version in its manifest and reload)                                                                                                               | nothing                                                                 |
+| `files/`      | every `files_*` method, scopes, conditional writes, type sniffing, quota and rate-limit errors, change events (copied from `FreedomBrowserDappSpec/examples/files`)                                                                                               | nothing                                                                 |
+| `signed/`     | a signed manifest; re-sign with `_tools/sign-manifest.js` under another seed to raise the signing-key warning                                                                                                                                                     | nothing                                                                 |
+| `swarm/`      | the four Swarm rows on the unified sheet, `swarm_requestAccess` without a second prompt, publish and the publish hook, feeds, messaging (copied from the spec's examples)                                                                                         | a running Bee/Ant node with a usable postage batch for the write checks |
+| `radicle/`    | the two Radicle rows, seed records, the unseed rule (copied from the spec's examples)                                                                                                                                                                             | the Radicle integration enabled; a public RID                           |
+| `ipfs/`       | a dapp on a content-addressed origin: key form (`ipfs://<cid>`, `ipns://<key>`, bare name), the root reference from `X-Ipfs-Roots`, the reference-driven update notice on ipns and the manifest-hash fallback without a roots header; also the live fixture below | nothing in the harness; a pinned copy for the live run                  |
+| `nomanifest/` | a site with no manifest: `window.dapp` exists, public tier only, `4100 no_manifest` on a request                                                                                                                                                                  | nothing                                                                 |
+| `legacy/`     | a `freedom-manifest/1` site: not a dapp (SPEC.md §4.8)                                                                                                                                                                                                            | nothing                                                                 |
 
 `test-e2e/dapps.spec.js` drives `core`, `files`, `signed`, `swarm` (unified
 sheet and grant projection only), `nomanifest` and `legacy` through the
-Playwright harness:
+Playwright harness, and `test-e2e/dapps-ipfs.spec.js` drives `ipfs` under the
+harness's `ipfs:` / `ipns:` stubs (raw CID, IPNS with and without the roots
+header, an Ethereum name):
 
 ```bash
-npx playwright test --project=harness test-e2e/dapps.spec.js
+npx playwright test --project=harness test-e2e/dapps.spec.js test-e2e/dapps-ipfs.spec.js
 ```
+
+## Live run on the real IPFS node
+
+The harness never touches the network, so the native node's own resolution
+(delegated routing, IPNS records, the gateway's `X-Ipfs-Roots` header) is
+checked by hand with a pinned copy of `ipfs/`. With Kubo installed:
+
+```bash
+ipfs add -rQ --cid-version=1 test-dapps/ipfs
+```
+
+prints the folder's CID (currently
+`bafybeihw76npioufgxqelcbdub6dmucs6jqj6dp2izy4ufsfpmnademqia`; it changes with
+any edit). Freedom's node fetches from HTTP-capable providers found through
+delegated routing, so a copy on a pinning service that is IPNI-indexed
+(Pinata, Storacha, Filebase) is the reliable source; `ipfs dag export <cid>
+
+> ipfs-check.car`makes the CAR to upload. Then, with a running`ipfs daemon`:
+
+```bash
+ipfs key gen ipfs-check
+ipfs name publish --key=ipfs-check /ipfs/<cid>
+```
+
+prints `k51…`, the IPNS key. In Freedom (production, not the harness):
+
+1. `ipfs://<cid>/`: press **Request**, add, **Run**. Every check passes; the
+   details page shows key `ipfs://<cid>` and root reference `ipfs:<cid>`.
+2. `ipns://<k51>/`: the same, with key `ipns://<k51>` and the root reference
+   `ipfs:<cid>` when the node sent `X-Ipfs-Roots`, else "reference
+   unavailable" (SPEC.md §5.1).
+3. Bump `version` in `ipfs/freedom-manifest.json`, add again, republish the
+   name at the new CID, reload `ipns://<k51>/`: the update notice appears and
+   capability calls reject `4100 update_pending` until **OK**.
+4. A name whose contenthash points at the CID (`ipfs://<name>.eth/`) keys as
+   the bare name with the reference `ipfs:<cid>`.
 
 `_tools/sign-manifest.js <manifest.json> <seed-hex|->` signs a manifest
 (SPEC.md §4.6) with the host's own canonicaliser and verifier.

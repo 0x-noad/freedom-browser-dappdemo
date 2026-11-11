@@ -645,6 +645,11 @@ function buildResponse(fixture, url) {
     });
     return new Response(stream, { status, headers });
   }
+  // `bodyBase64` serves binary bodies (an icon PNG, say) that a string body
+  // would re-encode as UTF-8.
+  if (typeof fixture.bodyBase64 === 'string') {
+    return new Response(Buffer.from(fixture.bodyBase64, 'base64'), { status, headers });
+  }
   return new Response(fixture.body ?? '', { status, headers });
 }
 

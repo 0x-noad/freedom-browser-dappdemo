@@ -53,9 +53,11 @@ persistent "not protected by the OS keychain" warning (SPEC.md §8.1).
 
 ## Not done yet
 
-- Live checks on `ipfs://`, `ipns://`, `bzz://` and `web3://` origins (the
-  fixtures run in the development realm); `ipns://<key>` root references rely
-  on the gateway's `X-Ipfs-Roots` header and fall back to the manifest hash.
+- Live checks on `ipfs://`, `ipns://`, `bzz://` and `web3://` origins against
+  the real nodes. The harness covers the ipfs/ipns key forms, the root
+  reference from `X-Ipfs-Roots`, the reference-driven update notice and the
+  manifest-hash fallback (`test-e2e/dapps-ipfs.spec.js`); the live steps are
+  in `test-dapps/README.md`.
 - Swarm publish, feeds and Radicle seed/write flows against real nodes
   (providers/swarm.md and providers/radicle.md conformance checklists).
 - Upstream has no Settings-page list of Swarm or Radicle grants; the per-site

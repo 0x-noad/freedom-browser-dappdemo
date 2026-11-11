@@ -1,0 +1,14 @@
+{
+  "schema": "freedom-manifest/2",
+  "name": "IPFS check",
+  "description": "Conformance fixture for dapps served over ipfs:// and ipns://: key form, root reference, update notice.",
+  "icon": "./icon.png",
+  "version": "1.0.0",
+  "capabilities": {
+    "files": {
+      "private": { "why": "Writes one file to check the grant and the event path on a content-addressed origin." }
+    }
+  },
+  "homepage": "https://example.invalid/ipfs-check",
+  "author": { "name": "FreedomBrowserDappSpec" }
+}

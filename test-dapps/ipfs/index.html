@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>IPFS check</title>
+  <link rel="icon" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <div><h1>IPFS check</h1><p>SPEC.md §3.2 key form, §5.1 root reference and §5.2 update notice on a content-addressed origin. Press <b>Request</b>, add on the sheet, then <b>Run</b>.</p></div>
+  </header>
+  <section id="status" class="card">
+    <p id="detect">Checking for <code>window.dapp</code>…</p>
+    <p id="origin" class="muted"></p>
+    <div class="row">
+      <button id="connect" disabled>Request files:private</button>
+      <button id="run" disabled>Run</button>
+      <button id="relinquish" disabled>Relinquish</button>
+    </div>
+    <p id="summary" class="muted"></p>
+  </section>
+  <section class="card"><table id="results"><thead><tr><th>#</th><th>Check</th><th>Result</th><th>Detail</th></tr></thead><tbody></tbody></table></section>
+  <section class="card"><h2>Manual checks</h2><ol class="manual">
+    <li><b>Raw CID.</b> On <code>ipfs://&lt;cid&gt;/</code> the details page shows the key <code>ipfs://&lt;cid&gt;</code> and the root reference <code>ipfs:&lt;cid&gt;</code>.</li>
+    <li><b>IPNS.</b> On <code>ipns://&lt;key&gt;/</code> the key is <code>ipns://&lt;key&gt;</code>; the root reference is the CID the name resolved to, or "reference unavailable" when the gateway sent no <code>X-Ipfs-Roots</code> header.</li>
+    <li><b>Update.</b> Republish the name at a build with a bumped <code>version</code> and reload: an update notice appears and capability calls reject <code>4100 update_pending</code> until OK. On a raw CID there is nothing to update: a new build is a new dapp.</li>
+    <li><b>Name host.</b> On <code>ipfs://&lt;name&gt;.eth/</code> the key is the bare name and the reference is the contenthash's CID.</li>
+  </ol></section>
+  <script src="./harness.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
