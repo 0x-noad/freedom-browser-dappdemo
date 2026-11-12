@@ -108,7 +108,16 @@ const test = base.extend({
 
   externalNodeDecisions: [DEFAULT_EXTERNAL_NODE_DECISIONS, { option: true }],
 
-  electronApp: async ({ seedSettings: settingsOverride, launchEnv, externalNodeDecisions }, use) => {
+  // A password: the run starts with an identity vault already on disk (one
+  // derived account, like dapp-background-tab.spec.js seeds), so a spec that
+  // needs the publisher identity can unlock it with `window.identity.unlock`
+  // instead of walking the onboarding wizard. Null: no vault.
+  seedVault: [null, { option: true }],
+
+  electronApp: async (
+    { seedSettings: settingsOverride, launchEnv, externalNodeDecisions, seedVault },
+    use
+  ) => {
     // One temp root per run, with four subdirs:
     //   - userData/     → settings, bookmarks, history (FREEDOM_TEST_USER_DATA)
     //   - ant-data/     → Ant's identity, swarm key, peerstore (FREEDOM_ANT_DATA)
@@ -131,6 +140,14 @@ const test = base.extend({
     for (const dir of [userDataDir, beeDataDir, ipfsDataDir, identityDataDir]) {
       fs.mkdirSync(dir, { recursive: true });
     }
+    // Radicle's home must be short: outside the profile catalog it lives under
+    // userData, and `<home>/node/control.sock` past the Unix socket path limit
+    // (104 bytes on macOS) makes profile-paths.js throw, which takes the
+    // identity status (and with it the vault's unlock state in every prompt)
+    // down with it. macOS's $TMPDIR alone is ~50 characters, so use /tmp.
+    const radicleDataDir = fs.mkdtempSync(
+      path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'fr-rad-')
+    );
     const seededSettings = envFlagEnabled('FREEDOM_LIVE_E2E_DISABLE_DEFAULT_NODES')
       ? { ...DEFAULT_NODES_OFF_SETTINGS, ...(settingsOverride || {}) }
       : settingsOverride;
@@ -150,6 +167,22 @@ const test = base.extend({
       );
     }
 
+    if (seedVault) {
+      const identity = require(path.join(repoRoot, 'src', 'main', 'identity'));
+      const mnemonic = await identity.createVault(identityDataDir, seedVault);
+      const keys = identity.deriveAllKeys(mnemonic);
+      fs.writeFileSync(
+        path.join(identityDataDir, 'vault-meta.json'),
+        JSON.stringify({
+          userKnowsPassword: true,
+          addresses: { userWallet: keys.userWallet.address, beeWallet: keys.beeWallet.address },
+          activeWalletIndex: 0,
+          derivedWallets: [{ index: 0, name: 'Main Wallet', address: keys.userWallet.address }],
+        }),
+        'utf-8'
+      );
+    }
+
     const app = await launchApp({
       // Source tree or FREEDOM_E2E_EXECUTABLE — see packaged-launch.js.
       ...packagedLaunchTarget(),
@@ -164,6 +197,7 @@ const test = base.extend({
         FREEDOM_ANT_DATA: beeDataDir,
         FREEDOM_IPFS_DATA: ipfsDataDir,
         FREEDOM_IDENTITY_DATA: identityDataDir,
+        FREEDOM_RADICLE_DATA: launchEnv?.FREEDOM_RADICLE_DATA || radicleDataDir,
         ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
         LANG: 'en_US.UTF-8',
       },
@@ -180,6 +214,7 @@ const test = base.extend({
     await closeApp(app, { timeout: 100_000 });
     try {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
+      fs.rmSync(radicleDataDir, { recursive: true, force: true });
     } catch {
       // Best-effort cleanup; leftover dirs in /tmp are harmless.
     }

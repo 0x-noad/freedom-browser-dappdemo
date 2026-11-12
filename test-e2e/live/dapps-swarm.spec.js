@@ -14,6 +14,15 @@
 //                           127.0.0.1:1633 is a local `bee dev` holding the
 //                           fixture, so no peers are waited for
 //
+//   FREEDOM_LIVE_SWARM_FUNDED
+//                           set by live-swarm.js --node: the node on 1633 is a
+//                           real, connected node with a usable postage batch
+//                           (another Freedom's, proxied). Every row is ticked,
+//                           the run starts with a seeded, locked vault, and
+//                           every write check is asserted to pass, with each
+//                           per-call prompt (publish, feed, send, the vault
+//                           unlock inside the feed prompt) approved as it comes
+//
 // Without a node on 1633 the run starts a fresh Ant with an empty data dir and
 // no postage batch: the fixture's publish, feed and GSOC checks report
 // "skipped" and the read-side checks are what this spec asserts. A Bee/Ant
@@ -35,6 +44,9 @@ const { test, expect, HAS_ANT_BINARY, ANT_BINARY_PATH } = require('../live-fixtu
 
 const FIXTURE_REF = (process.env.FREEDOM_LIVE_DAPP_BZZ || '').trim().toLowerCase();
 const LOCAL_NODE = process.env.FREEDOM_LIVE_SWARM_LOCAL === '1';
+const FUNDED_NODE = process.env.FREEDOM_LIVE_SWARM_FUNDED === '1';
+// The seeded vault's password (a throwaway identity for the publisher key).
+const VAULT_PASSWORD = 'live-swarm-check';
 
 // Same cold-start budget as eth-sites.spec.js: a fresh light node usually
 // crosses 20 peers in 30–180 s.
@@ -42,7 +54,9 @@ const PEER_TARGET = 20;
 const PEER_TIMEOUT_MS = 7 * 60_000;
 const NAVIGATION_TIMEOUT_MS = 120_000;
 const PAGE_RENDER_TIMEOUT_MS = 180_000;
-const RUN_TIMEOUT_MS = 120_000;
+// Real uploads, two feed writes and a GSOC round-trip (up to 60 s) on a
+// funded node take longer than the dev node's refusals.
+const RUN_TIMEOUT_MS = FUNDED_NODE ? 300_000 : 120_000;
 
 // Only the Swarm node is needed; IPFS, Radicle and Tor stay off.
 test.use({
@@ -52,6 +66,7 @@ test.use({
     startRadicleAtLaunch: false,
     startTorAtLaunch: false,
   },
+  seedVault: FUNDED_NODE ? VAULT_PASSWORD : null,
 });
 
 const evalInActiveWebview = (window, snippet) =>
@@ -72,8 +87,9 @@ const readPeerCount = async (locator) => {
 };
 
 async function waitForSwarmNode(window) {
-  if (LOCAL_NODE) {
-    // The adopted dev node has no peers; wait for the manager to report it.
+  if (LOCAL_NODE || FUNDED_NODE) {
+    // An adopted node: wait for the manager to report it (the dev node has
+    // no peers to count; the funded one already has its own).
     await expect
       .poll(async () => (await window.evaluate(() => window.ant.getStatus()))?.status, {
         message: 'Waiting for the Swarm node manager to adopt the local node',
@@ -133,29 +149,84 @@ const LAST_CHECK = 'a Swarm method without its row rejects 4100';
 // Rows left unticked on the dev node (see the header).
 const LOCAL_UNTICKED = ['swarm:feeds', 'swarm:signing', 'swarm:messaging'];
 
-// Approves every per-call publish prompt while the battery runs; returns what
-// each one named (site, type, size), in order.
-function approvePublishPrompts(window, isDone) {
+// Approves every per-call prompt the battery raises, in order, and returns
+// what each one named: `publish: <site> <type> <size>`, `feed: <wants> <name>`,
+// `messaging: <title> <wants> <topic>`, and `feed: unlocked the vault` when
+// the feed prompt met a locked vault and was unlocked with the password.
+function approvePrompts(window, isDone) {
   return (async () => {
-    const screen = window.locator('#sidebar-swarm-publish-approve');
     const seen = [];
+    const text = async (id) =>
+      (
+        (await window
+          .locator(id)
+          .textContent()
+          .catch(() => '')) || ''
+      ).trim();
+    const visible = (id) =>
+      window
+        .locator(id)
+        .isVisible()
+        .catch(() => false);
+    const click = (id) =>
+      window
+        .locator(id)
+        .click({ timeout: 5_000 })
+        .catch(() => {});
+    const unlockWith = async (link, input, submit) => {
+      if (await visible(link)) await click(link);
+      await window
+        .locator(input)
+        .fill(VAULT_PASSWORD)
+        .catch(() => {});
+      await click(submit);
+    };
     while (!isDone()) {
-      if (await screen.isVisible().catch(() => false)) {
-        const text = async (id) =>
-          (
-            (await window
-              .locator(id)
-              .textContent()
-              .catch(() => '')) || ''
-          ).trim();
+      if (await visible('#sidebar-swarm-publish-approve')) {
         seen.push(
-          `${await text('#swarm-publish-site')} ${await text('#swarm-publish-type')} ${await text('#swarm-publish-size')}`
+          `publish: ${await text('#swarm-publish-site')} ${await text('#swarm-publish-type')} ${await text('#swarm-publish-size')}`
         );
-        await window
-          .locator('#swarm-publish-confirm')
-          .click()
-          .catch(() => {});
-        await window.waitForTimeout(300);
+        await click('#swarm-publish-confirm');
+        await window.waitForTimeout(500);
+      } else if (await visible('#sidebar-swarm-feed-approve')) {
+        // The feed screen shows its unlock section until its vault status
+        // check answers; give that a moment so an unlocked vault is not
+        // "unlocked" again.
+        await window.waitForTimeout(400);
+        if (await visible('#swarm-feed-unlock')) {
+          await unlockWith(
+            '#swarm-feed-password-link',
+            '#swarm-feed-password-input',
+            '#swarm-feed-password-submit'
+          );
+          seen.push('feed: unlocked the vault');
+          await window.waitForTimeout(800);
+        } else if (
+          await window
+            .locator('#swarm-feed-approve')
+            .isEnabled()
+            .catch(() => false)
+        ) {
+          seen.push(`feed: ${await text('#swarm-feed-wants')} ${await text('#swarm-feed-name')}`);
+          await click('#swarm-feed-approve');
+          await window.waitForTimeout(500);
+        } else {
+          await window.waitForTimeout(200);
+        }
+      } else if (await visible('#sidebar-swarm-messaging-approve')) {
+        seen.push(
+          `messaging: ${await text('#swarm-messaging-title')} ${await text('#swarm-messaging-wants')} ${await text('#swarm-messaging-topic')}`
+        );
+        await click('#swarm-messaging-confirm');
+        await window.waitForTimeout(500);
+      } else if (await visible('#sidebar-vault-unlock')) {
+        await unlockWith(
+          '#vault-unlock-password-link',
+          '#vault-unlock-password-input',
+          '#vault-unlock-password-submit'
+        );
+        seen.push('vault: unlocked');
+        await window.waitForTimeout(800);
       } else {
         await window.waitForTimeout(200);
       }
@@ -220,10 +291,10 @@ test.describe('live window.dapp on bzz://', () => {
       .toMatchObject([{ result: 'pass' }]);
 
     // Run the fixture's battery; its last check is always the 4100 one. The
-    // per-call publish prompt (always-allow is off) is approved as it appears.
+    // per-call prompts (always-allow is off) are approved as they appear.
     await evalInActiveWebview(window, 'document.querySelector("#run").click(); "clicked"');
     let finished = false;
-    const prompts = approvePublishPrompts(window, () => finished);
+    const prompts = approvePrompts(window, () => finished);
     try {
       await expect
         .poll(
@@ -248,10 +319,30 @@ test.describe('live window.dapp on bzz://', () => {
       console.log(`[dapps-swarm live] ${r.result.padEnd(4)} ${r.name} — ${r.detail}`);
 
     const byName = (prefix) => rows.find((r) => r.name.startsWith(prefix));
-    // The only failure the dev node is allowed: its refusal of the direct upload.
-    const allowedFailure = (r) =>
-      LOCAL_NODE && r.name.startsWith('publish hook') && /dev mode/.test(r.detail);
+    // The only failure the dev node is allowed: its refusal of the direct
+    // upload. On a funded node, a GSOC message the network did not deliver
+    // back within the fixture's budget is tolerated: the subscribe, the
+    // per-send prompts and the sends themselves are asserted below, but
+    // delivery to a light node's own subscription is the network's to make.
+    const gsocUndelivered = (r) =>
+      FUNDED_NODE && r.name.startsWith('swarm_subscribe (gsoc)') && /no message within/.test(r.detail);
+    const devModeRefusal = (r) =>
+      LOCAL_NODE &&
+      (r.name.startsWith('publish hook') || r.name.startsWith('swarm_readData')) &&
+      /dev mode/.test(r.detail);
+    const allowedFailure = (r) => devModeRefusal(r) || gsocUndelivered(r);
     expect(rows.filter((r) => r.result === 'fail' && !allowedFailure(r))).toEqual([]);
+    if (FUNDED_NODE) {
+      // What the details page records after the run (providers/swarm.md §9.2):
+      // the app-scoped publisher identity, the feed and the publish history.
+      const details = await window.evaluate((k) => window.dapps.get(k), `bzz://${FIXTURE_REF}`);
+      testInfo.annotations.push({ type: 'details', description: JSON.stringify(details?.swarm) });
+      console.log(`[dapps-swarm live] details.swarm: ${JSON.stringify(details?.swarm)}`);
+      expect(details.swarm).toMatchObject({ connected: true });
+      expect(details.swarm.feeds.map((f) => f.name)).toContain('spec-check');
+      expect(details.swarm.publishHistory.length).toBeGreaterThan(0);
+      expect(details.activity.some((e) => e.provider === 'swarm')).toBe(true);
+    }
     expect(byName('dapp_getProviders lists swarm')).toMatchObject({ result: 'pass' });
     expect(byName('swarm_requestAccess resolves at once')).not.toMatchObject({ result: 'fail' });
     // The shipped Swarm prompt never appeared: the unified grant covers it.
@@ -264,10 +355,13 @@ test.describe('live window.dapp on bzz://', () => {
       // signing and messaging were not held, so the fixture skipped their
       // checks and its last check saw the 4100 refusal for messaging.
       expect(caps).toMatchObject({ result: 'pass' });
-      expect(seen).toHaveLength(1);
-      expect(byName('publish hook')).toMatchObject({ result: 'fail' });
-      expect(byName('publish hook').detail).toMatch(/operation not supported in dev mode/);
-      expect(byName('swarm_readData')).toMatchObject({ result: 'skip' });
+      // publishData and publishChunk each prompted and each met the refusal.
+      expect(seen.filter((s) => s.startsWith('publish:'))).toHaveLength(2);
+      for (const prefix of ['publish hook', 'swarm_readData']) {
+        expect(byName(prefix)).toMatchObject({ result: 'fail' });
+        expect(byName(prefix).detail).toMatch(/operation not supported in dev mode/);
+      }
+      expect(byName('the published reference serves')).toMatchObject({ result: 'skip' });
       expect(byName(LAST_CHECK)).toMatchObject({ result: 'pass' });
       for (const prefix of [
         'swarm_createFeed',
@@ -276,16 +370,31 @@ test.describe('live window.dapp on bzz://', () => {
       ]) {
         expect(byName(prefix)).toBeUndefined();
       }
-    } else if (caps.result === 'pass') {
-      // A funded node: every write check ran and passed.
+    } else if (FUNDED_NODE || caps.result === 'pass') {
+      // A funded node: every write check ran and passed, each behind its
+      // per-call prompt; messaging is held, so the 4100 check is skipped.
+      expect(caps).toMatchObject({ result: 'pass' });
       for (const prefix of [
         'publish hook',
+        'the published reference serves',
         'swarm_readData',
         'swarm_createFeed',
-        'swarm_subscribe (gsoc)',
+        'swarm_getSigningIdentity',
       ]) {
         expect(byName(prefix)).toMatchObject({ result: 'pass' });
       }
+      const gsoc = byName('swarm_subscribe (gsoc)');
+      if (gsoc.result !== 'pass') {
+        expect(gsocUndelivered(gsoc)).toBe(true);
+        console.log(`[dapps-swarm live] GSOC delivery not observed: ${gsoc.detail.split('\n')[0]}`);
+        testInfo.annotations.push({ type: 'gsoc', description: 'delivery not observed' });
+      }
+      expect(byName(LAST_CHECK)).toMatchObject({ result: 'skip' });
+      // publishData and publishChunk: one per-call prompt each.
+      expect(seen.filter((s) => s.startsWith('publish:'))).toHaveLength(2);
+      expect(seen.some((s) => s.startsWith('feed: '))).toBe(true);
+      // Every GSOC send prompted (always-allow is off).
+      expect(seen.filter((s) => s.startsWith('messaging:')).length).toBeGreaterThanOrEqual(1);
     } else {
       console.log(`[dapps-swarm live] write checks skipped: ${caps.detail}`);
     }

@@ -197,19 +197,63 @@ Two cases:
 
 What the dev node cannot do: Bee's dev mode refuses direct (non-deferred)
 uploads, which is how Freedom's publish, feed and GSOC paths upload, so the
-fixture's publish check reaches the node and fails there; the spec asserts
-that exact failure as the known limit, and `swarm_readData` is skipped.
-Feeds and signing need the publisher identity in the vault, which the fresh
-test profile has no vault for, so those rows are left unticked. The publish
-hook, feeds and messaging checks therefore still need a Freedom with postage
-and a vault: open the fixture there (from `serve.js` under the development
-realm, or published), add it with every row, and run; the page's manual
-checklist covers the prompts.
+fixture's publish check and its `publishChunk` → `readData` check reach the
+node and fail there; the spec asserts that exact failure as the known limit,
+and the read-back of the published reference is skipped. Feeds and signing need the publisher identity in the
+vault, which the fresh test profile has no vault for, so those rows are left
+unticked.
 
 Live result, 2026-11-12: both cases pass (Bee 2.7.0 dev mode, Freedom v0.8.8
 fork). The run exposed one gap, now fixed: a connected dapp calling a
 messaging or feed method without that row got the shipped grant prompt
 instead of `4100 *_not_granted` (providers/swarm.md §7).
+
+#### The full write battery, on a funded node
+
+The publish hook, feeds, signing and messaging checks need a real node with
+a usable postage batch. `--node` runs them against the node another Freedom
+owns (its managed Ant on its profile's API port), with the postage that
+Freedom bought, without touching that Freedom's profile:
+
+```bash
+node test-dapps/_tools/live-swarm.js --node http://127.0.0.1:<port> [--ref <hex>]
+```
+
+A plain TCP proxy on `127.0.0.1:1633` forwards to that API, so the Freedom
+under test adopts "the node on 1633" like any other. `--ref` names the
+fixture as already published from that Freedom; without it the current
+`swarm/` is uploaded through the proxy with the node's usable batch (never
+bought here). The spec then runs with `FREEDOM_LIVE_SWARM_FUNDED=1`: every
+row ticked, a seeded vault (one derived account, locked) for the publisher
+key, and each per-call prompt approved as it comes: the two publish prompts
+(`publishData`, `publishChunk`), the feed prompts with the vault unlock
+inside the first one, the signing-identity prompt and one prompt per GSOC
+send. The port is the `apiPort` of that profile's `bee` record in its
+`profile-registry.json` under the `Freedom Dev` (or `Freedom`) data folder.
+
+Live result, 2026-11-12, against a Freedom v0.8.8 vault fork's node
+(antd 0.5.77, depth-20 batch) over six runs:
+
+- Every write check passes: the publish hook marks the stored file published
+  and verified with the publish's reference; the published reference serves
+  its bytes as `bzz://<reference>/`; a `publishChunk` reads back through
+  `swarm_readData`; create feed, write and read one entry; the app-scoped
+  signing identity; `swarm_subscribe` and `swarm_sendGsoc` accepted by the
+  node with a prompt per send. The details page lists the feed, the
+  publisher identity and the publish history afterwards.
+- GSOC delivery back to the node's own subscription (the fixture waits up to
+  120 s over three sends) was observed in two runs of six: the message is
+  pushed into the network and has to reach a light node's neighbourhood
+  again, which is the network's to make. The spec tolerates that one
+  outcome and says so in the output.
+- Two fixture bugs came out of it: `swarm_readData` of a `publishData`
+  reference returns the single-file manifest that reference is, not the
+  bytes (the raw-bytes read is `publishChunk` → `readData`); and the vault
+  unlock showed on every feed prompt because the identity status call
+  failed on a Radicle data path too long for its control socket in a
+  non-catalog profile (the live fixtures now put that home under `/tmp`;
+  a `--profile-dir` launch of Freedom hits the same upstream fault and
+  shows "Set Up Your Identity" over a vault that is there).
 
 ### Radicle
 

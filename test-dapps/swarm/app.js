@@ -81,11 +81,28 @@
         return `bzz://${r.reference.slice(0, 12)}…`;
       });
 
-      await test('swarm_readData returns the published bytes (public tier, base64 as shipped)', async () => {
+      // swarm_publishData uploads a single-file manifest (so the reference is
+      // browsable as bzz://<reference>/); the bytes behind it come back
+      // through the host's bzz: handler, not through swarm_readData, which is
+      // the raw-bytes counterpart of GET /bytes and would return the manifest.
+      await test('the published reference serves the bytes as bzz://<reference>/ (publishData uploads a manifest)', async () => {
         if (!published) throw skip('nothing published');
-        const r = await swarm.readData({ reference: published.reference });
-        eq(r.encoding, 'base64', 'encoding'); assert(atob(r.data).startsWith('spec-check'), 'bytes');
-        return `${atob(r.data).length} bytes`;
+        let res;
+        try { res = await fetch(`bzz://${published.reference}/`); }
+        catch (e) { throw skip(`cross-origin bzz fetch refused: ${e.message}`); }
+        assert(res.ok, `HTTP ${res.status}`);
+        const text = await res.text();
+        assert(text.startsWith('spec-check'), 'bytes');
+        return `${text.length} bytes, ${res.headers.get('content-type')}`;
+      });
+
+      await test('swarm_readData returns raw bytes (swarm_publishChunk → readData round-trip, public tier, base64 as shipped)', async () => {
+        needsPostage();
+        const data = `raw-check ${Date.now()}`;
+        const { reference } = await swarm.publishChunk({ data });
+        const r = await swarm.readData({ reference });
+        eq(r.encoding, 'base64', 'encoding'); eq(atob(r.data), data, 'bytes');
+        return `${atob(r.data).length} bytes from ${reference.slice(0, 12)}…`;
       });
     }
 
@@ -113,15 +130,26 @@
         needsPostage();
         const topic = 'freedom-dapp-spec/check/' + Math.random().toString(36).slice(2);
         const sub = await swarm.subscribe({ kind: 'gsoc', topic });
-        const ev = new Promise((resolve, reject) => {
-          const t = setTimeout(() => reject(new Error('no message within 60 s')), 60000);
-          swarm.on('message', (m) => { if (m.subscription === sub.subscriptionId) { clearTimeout(t); resolve(m); } });
-        });
-        await swarm.sendGsoc({ topic, data: 'ping' });
-        const m = await ev;
-        eq(atob(m.result.data), 'ping', 'payload');
+        // A GSOC message reaches the subscriber through the network, not the
+        // local node: on a light node one send is not always delivered within
+        // a minute, so send again (each send is its own prompt) up to three
+        // times within 120 s, as a dapp that cares about delivery would.
+        let got = null;
+        const handler = (m) => { if (m.subscription === sub.subscriptionId && !got) got = m; };
+        swarm.on('message', handler);
+        let sends = 0;
+        const deadline = Date.now() + 120000;
+        while (!got && sends < 3 && Date.now() < deadline) {
+          await swarm.sendGsoc({ topic, data: 'ping' });
+          sends++;
+          const until = Math.min(deadline, Date.now() + 40000);
+          while (!got && Date.now() < until) await new Promise((r) => setTimeout(r, 500));
+        }
+        swarm.removeListener?.('message', handler);
+        if (!got) throw new Error(`no message within 120 s (${sends} sends)`);
+        eq(atob(got.result.data), 'ping', 'payload');
         await swarm.unsubscribe({ subscriptionId: sub.subscriptionId });
-        return `key=${sub.key.slice(0, 12)}…`;
+        return `key=${sub.key.slice(0, 12)}… after ${sends} send(s)`;
       });
     }
 
