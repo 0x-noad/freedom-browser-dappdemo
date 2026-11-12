@@ -54,7 +54,9 @@ persistent "not protected by the OS keychain" warning (SPEC.md §8.1).
 ## Not done yet
 
 - Live origin checks all pass: `ipfs://`, `ipns://` and the ipns update
-  notice on the real node (`test-e2e/live/dapps-ipfs.spec.js`), `bzz://` on
+  notice on the real native node, fully locally against a throwaway Kubo
+  (`test-dapps/_tools/live-ipfs-local.js`) or against the pinned builds and
+  the public routers (`test-e2e/live/dapps-ipfs.spec.js`), `bzz://` on
   a local Bee dev node (`test-e2e/live/dapps-swarm.spec.js`, run by
   `test-dapps/_tools/live-swarm.js`), `web3://` on mainnet
   (`test-e2e/live/dapps-web3.spec.js`), Radicle seed and unseed against the

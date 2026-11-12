@@ -50,10 +50,20 @@ const { execFileSync } = require('child_process');
 const PUBLISH_TIMEOUT_MS = 4 * 60_000;
 const UPDATE_SEEN_TIMEOUT_MS = 5 * 60_000;
 
+// FREEDOM_LIVE_DAPP_IPNS_OFFLINE publishes without peers (the throwaway
+// Kubo of test-dapps/_tools/live-ipfs-local.js); the daemon is IPFS_PATH's.
 function publishName(cid) {
   execFileSync(
     'ipfs',
-    ['name', 'publish', `--key=${IPNS_KEY_NAME}`, '--ttl=10s', '--lifetime=48h', `/ipfs/${cid}`],
+    [
+      'name',
+      'publish',
+      `--key=${IPNS_KEY_NAME}`,
+      ...(process.env.FREEDOM_LIVE_DAPP_IPNS_OFFLINE === '1' ? ['--allow-offline'] : []),
+      '--ttl=10s',
+      '--lifetime=48h',
+      `/ipfs/${cid}`,
+    ],
     { stdio: 'inherit', timeout: PUBLISH_TIMEOUT_MS }
   );
 }

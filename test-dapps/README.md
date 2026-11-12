@@ -32,7 +32,39 @@ header, an Ethereum name):
 npx playwright test --project=harness test-e2e/dapps.spec.js test-e2e/dapps-ipfs.spec.js
 ```
 
+## Live run on IPFS, fully local
+
+```bash
+node test-dapps/_tools/live-ipfs-local.js
+```
+
+needs only the `ipfs` CLI (Kubo) and the native addon. It starts a throwaway
+Kubo (`ipfs init --profile=test`: no bootstrap peers, no mDNS, private
+ports), adds `ipfs/` and a copy with the manifest version bumped, publishes an
+IPNS name offline, and serves a small delegated-routing index
+(`routing/v1`) whose answer for every block is the Kubo gateway over plain
+HTTP and whose IPNS records are proxied from Kubo. Freedom's native node is
+pointed at that index alone (`FREEDOM_IPFS_DELEGATED_ROUTERS`, read by
+`src/main/ipfs/freedom-ipfs-native-node.js`), so it fetches blocks and
+resolves the name exactly as it does on the network, from this machine
+only. The spec's update case republishes the name offline mid-test
+(`FREEDOM_LIVE_DAPP_IPNS_OFFLINE`). About 30 s for all three cases.
+
+Kubo's own routing API (`Gateway.ExposeRoutingAPI`) is not enough on its
+own: it lists the node as a provider only for the roots it recorded on add,
+and it cannot provide the other blocks without peers, so the native node
+found the directory but not the files in it. The index sidesteps that.
+
+Live result, 2026-11-12 (Kubo 0.39, freedom-ipfs 0.4.6): raw CID, ipns name
+(reference `ipfs:<base cid>` from the native ETag) and the update notice all
+pass, in 31 s.
+
 ## Live run on the real IPFS node
+
+The run below is the network check: the same spec against the pinned builds
+and the public delegated routers. The local run above is the one to reach
+for day to day.
+
 
 The harness never touches the network, so the native node's own resolution
 (delegated routing, IPNS records, the gateway's `X-Ipfs-Roots` header) is

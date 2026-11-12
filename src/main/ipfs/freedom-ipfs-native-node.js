@@ -21,7 +21,11 @@ const REQUEST_QUEUE_TIMEOUT_MS = 15_000;
 // /ipns/<key> load fails as "name not found" instead of as a network error.
 // Diagnostics only (nothing is negatively cached); tracked upstream in
 // https://github.com/solardev-xyz/freedom-ipfs/issues/30.
-const DELEGATED_ROUTERS = 'https://delegated-ipfs.dev/routing/v1,https://cid.contact/routing/v1';
+// FREEDOM_IPFS_DELEGATED_ROUTERS replaces the list for a test run that routes
+// the node at a local index (test-dapps/_tools/live-ipfs-local.js).
+const DELEGATED_ROUTERS =
+  process.env.FREEDOM_IPFS_DELEGATED_ROUTERS ||
+  'https://delegated-ipfs.dev/routing/v1,https://cid.contact/routing/v1';
 // How long stopDispatcher() waits for the worker to acknowledge a stop before
 // resorting to terminate(), and how long it then waits for the thread to end
 // once it has acknowledged. The acknowledgement is what proves no
