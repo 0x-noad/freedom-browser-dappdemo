@@ -133,23 +133,34 @@ function swarmDetails(key) {
       const sp = swarmPermissions();
       const fs = feedStore();
       const permission = sp.getPermission(key);
-      const entry = fs.getOriginEntry(key);
-      const identity = fs.getOriginIdentityState ? fs.getOriginIdentityState(key) : null;
-      const feeds = entry?.feeds ? Object.values(entry.feeds) : [];
+      // Feeds are keyed by name in the origin entry; the active publisher
+      // identity is the entry's activeIdentityId among its identities.
+      const state = fs.getOriginIdentityState(key);
+      const active = state
+        ? (state.identities || []).find((i) => i.id === state.activeIdentityId) || null
+        : null;
+      const feeds = Object.entries(fs.getAllFeeds(key));
       let history;
       try {
         const ph = require('../swarm/publish-history');
-        history = (ph.listEntries ? ph.listEntries({ origin: key }) : []) || [];
+        history = ph.getEntries().filter((e) => e.origin === key);
       } catch {
         history = [];
       }
       return {
         connected: Boolean(permission),
         autoApprove: permission?.autoApprove || null,
-        identity: identity?.active || null,
-        feeds: feeds.map((f) => ({
-          name: f.name,
+        identity: active
+          ? {
+              id: active.id,
+              mode: active.mode || state.identityMode || null,
+              label: active.label || null,
+            }
+          : null,
+        feeds: feeds.map(([name, f]) => ({
+          name,
           topic: f.topic,
+          owner: f.owner || null,
           lastIndex: f.lastIndex ?? null,
           updatedAt: f.updatedAt ?? null,
           reference: f.manifestReference || f.reference || null,

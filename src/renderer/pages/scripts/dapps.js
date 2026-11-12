@@ -247,7 +247,7 @@
         el(
           'li',
           null,
-          `publisher identity: ${d.swarm.identity ? `${d.swarm.identity.mode || d.swarm.identity.identityMode || 'app-scoped'} ${d.swarm.identity.address || d.swarm.identity.owner || ''}` : 'none yet'}`
+          `publisher identity: ${d.swarm.identity ? `${d.swarm.identity.mode || 'app-scoped'}${d.swarm.identity.label ? ` (${d.swarm.identity.label})` : ''}` : 'none yet'}`
         )
       );
       ul.appendChild(
