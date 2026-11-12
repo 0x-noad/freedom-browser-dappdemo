@@ -18,7 +18,8 @@ import { setAddedDappKeys, setDetailsOpener } from './dapps-tab.js';
 const api = () => window.dapps;
 
 let els = {};
-let currentPrompt = null; // { token, kind, tabWebContentsId, model, resolveLocal? }
+let currentPrompt = null; // { token, kind, tabWebContentsId, model } from main
+let localNotice = false; // an update notice or key-change warning drawn from the record
 let lastSiteState = null;
 let settingsCache = {};
 
@@ -35,6 +36,20 @@ const truncateKey = (key) =>
   key && key.length > 42 ? `${key.slice(0, 24)}…${key.slice(-12)}` : key;
 
 const monogram = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?';
+
+/** SPEC §4.2: the host is older than the manifest's minSpecVersion. */
+const needsNewerLine = (minSpecVersion) =>
+  minSpecVersion
+    ? `This dapp needs a newer Freedom (specVersion ${minSpecVersion})`
+    : 'This dapp needs a newer Freedom';
+
+/** A scope in words; `null` or an empty scope is the provider's everything (§6.3). */
+function scopeSummary(scope) {
+  const parts = [];
+  if (scope?.types?.length) parts.push(`types ${scope.types.join(', ')}`);
+  if (scope?.authors?.length) parts.push(`from ${scope.authors.join(', ')}`);
+  return parts.length ? parts.join('; ') : 'everything';
+}
 
 function renderIcon(container, icon, name) {
   container.replaceChildren();
@@ -145,6 +160,11 @@ function renderBanner(state) {
   }
   bannerName.textContent = `${state.name || ''}${state.version ? ` · ${state.version}` : ''}`;
   renderIcon(bannerIcon, state.icon, state.name);
+  if (state.needsNewerHost) {
+    const line = el('li', 'dapps-needs-newer', needsNewerLine(state.minSpecVersion));
+    line.dataset.test = 'dapps-banner-needs-newer';
+    bannerLines.appendChild(line);
+  }
   const tabId = activeTabWebContentsId();
 
   if (state.promptWaiting) {
@@ -214,7 +234,8 @@ function renderBanner(state) {
   };
   const files = el('button', 'dapps-btn', 'Files');
   files.type = 'button';
-  files.onclick = () => openInternal('freedom://files');
+  // The explorer filtered to this dapp's shared files (providers/files.md §9.2).
+  files.onclick = () => openInternal(`freedom://files/author/${encodeURIComponent(state.key)}`);
   bannerActions.append(details, pause, files);
 }
 
@@ -309,6 +330,7 @@ function presentSheet() {
 }
 
 function hideSheet() {
+  localNotice = false;
   if (!els.sheet) return;
   els.sheet.classList.add('hidden');
   if (walletState.viewMode === 'identity') walletState.identityView?.classList.remove('hidden');
@@ -336,7 +358,11 @@ function rowElement(row, { ticked, showAlways }) {
     el(
       'div',
       'dapps-sheet-row-label',
-      row.ungrantable ? `${row.id} (needs a provider this browser does not have)` : row.label
+      row.ungrantable
+        ? `${row.id} (needs a provider this browser does not have)`
+        : row.scopeChange
+          ? `${row.label} — wider scope: ${scopeSummary(row.scope)} (currently ${scopeSummary(row.heldScope)})`
+          : row.label
     )
   );
   wrap.appendChild(label);
@@ -368,9 +394,32 @@ function readRows() {
   }));
 }
 
+let copiedTimer = null;
+
+/** SPEC §6.5: a raw reference is shown truncated, with the full key one click away. */
+function fillKey(key) {
+  els.key.textContent = truncateKey(key);
+  els.key.title = key;
+  if (!els.copy) return;
+  clearTimeout(copiedTimer);
+  els.copy.textContent = 'Copy';
+  els.copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(key);
+      els.copy.textContent = 'Copied';
+      clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => {
+        els.copy.textContent = 'Copy';
+      }, 1000);
+    } catch (err) {
+      pushDebug(`[dapps] copy failed: ${err.message}`);
+    }
+  };
+}
+
 function fillHeader(model, title) {
   els.title.textContent = title;
-  els.key.textContent = model.key;
+  fillKey(model.key);
   els.tags.replaceChildren();
   if (model.realm === 'dev') {
     const t = el('span', 'dapps-tag', 'dev');
@@ -398,6 +447,7 @@ function showConsentSheet(prompt) {
     els.rows.appendChild(rowElement(row, { ticked: model.isFirst || row.held, showAlways: true }));
   }
   els.notes.replaceChildren();
+  if (model.needsNewerHost) appendNeedsNewer(model.minSpecVersion);
   const notes = new Set(model.rows.map((r) => r.sheetNote).filter(Boolean));
   for (const n of notes) els.notes.appendChild(el('p', null, n));
   if (model.unknownProviders?.length) {
@@ -409,11 +459,29 @@ function showConsentSheet(prompt) {
       )
     );
   }
-  els.approve.textContent = model.isFirst ? 'Add' : 'OK';
-  els.reject.textContent = model.isFirst ? "Don't add" : 'Cancel';
+  // SPEC §6.5: every consent sheet, first or later, answers with these verbs.
+  els.approve.textContent = 'Add';
+  els.reject.textContent = "Don't add";
   els.approve.onclick = () => answer({ outcome: 'add', rows: readRows() });
   els.reject.onclick = () => answer({ outcome: 'deny' });
-  presentSheet();
+  if (promptIsForActiveTab(prompt)) presentSheet();
+}
+
+function appendNeedsNewer(minSpecVersion) {
+  const p = el('p', 'dapps-needs-newer', needsNewerLine(minSpecVersion));
+  p.dataset.test = 'dapp-sheet-needs-newer';
+  els.notes.appendChild(p);
+}
+
+/** §6.7: a sheet is bound to its tab; a prompt from another tab waits in the indicator. */
+function promptIsForActiveTab(prompt) {
+  if (!prompt || prompt.tabWebContentsId === undefined || prompt.tabWebContentsId === null)
+    return true;
+  return prompt.tabWebContentsId === activeTabWebContentsId();
+}
+
+function sheetVisible() {
+  return Boolean(els.sheet) && !els.sheet.classList.contains('hidden');
 }
 
 function answer(value) {
@@ -432,7 +500,10 @@ function answer(value) {
 }
 
 function showCurrentSheet() {
-  if (currentPrompt) presentSheet();
+  if (!currentPrompt) return;
+  // Re-render rather than re-show: a notice may have reused the sheet's markup.
+  if (currentPrompt.kind === 'consent' && currentPrompt.token) showConsentSheet(currentPrompt);
+  else presentSheet();
 }
 
 /** Update notice or signing-key warning for an added dapp, driven by the record (§5.3, §5.7). */
@@ -465,7 +536,7 @@ async function showPendingNotice(key) {
     els.reject.textContent = 'Remove';
     els.approve.onclick = async () => {
       await api().resolvePending(key, 'readd');
-      currentPrompt = null;
+      localNotice = false;
       hideSheet();
       const id = activeTabWebContentsId();
       if (id !== null)
@@ -474,12 +545,13 @@ async function showPendingNotice(key) {
           .catch(() => {});
       refreshSiteState();
     };
-    els.reject.onclick = async () => {
-      await api().resolvePending(key, 'remove');
-      currentPrompt = null;
+    // SPEC §8.4: removal always goes through the details page's confirm,
+    // which names the dapp and its bytes, offers an export and asks about
+    // its shared files. The page opens with that confirm already up.
+    els.reject.onclick = () => {
+      localNotice = false;
       hideSheet();
-      refreshSiteState();
-      refreshSummary();
+      openInternal(`${dappsPageUrl(key)}/remove`);
     };
   } else if (isMissing) {
     els.intro.textContent =
@@ -494,16 +566,18 @@ async function showPendingNotice(key) {
     els.reject.textContent = 'Later';
     els.approve.onclick = async () => {
       await api().resolvePending(key, 'approve');
-      currentPrompt = null;
+      localNotice = false;
       hideSheet();
       refreshSiteState();
     };
     els.reject.onclick = () => {
-      currentPrompt = null;
+      localNotice = false;
       hideSheet();
     };
   } else {
     els.intro.textContent = `Version ${model.fromVersion || '?'} → ${model.toVersion || '?'}. Tick any new access you allow; nothing new is granted silently.`;
+    if (model.needsNewerHost) appendNeedsNewer(model.minSpecVersion);
+    // Added rows and widened scopes alike: unticked until the user ticks them (§5.3).
     for (const row of model.addedRows)
       els.rows.appendChild(rowElement(row, { ticked: false, showAlways: true }));
     if (model.removed.length) {
@@ -515,32 +589,36 @@ async function showPendingNotice(key) {
     }
     if (model.changedScope.length)
       els.notes.appendChild(
-        el('p', null, `Scope changed (always-allow reset): ${model.changedScope.join(', ')}`)
+        el(
+          'p',
+          null,
+          `Scope changed in the manifest: ${model.changedScope.join(', ')}. A wider scope is a row above to tick; a narrower one bounds the grant on OK. Always-allow is reset either way.`
+        )
       );
     els.notes.appendChild(el('p', null, `Signing: ${model.signing.to ? 'signed' : 'unsigned'}`));
     const refs = el(
       'p',
       'dapps-diff-refs',
-      `${model.fromReference || '?'} → ${model.toReference || '?'}`
+      `${model.fromReference || 'reference unavailable'} → ${model.toReference || 'reference unavailable'}`
     );
     els.notes.appendChild(refs);
     els.approve.textContent = 'OK';
     els.reject.textContent = 'Decline';
     els.approve.onclick = async () => {
       await api().resolvePending(key, 'approve', readRows());
-      currentPrompt = null;
+      localNotice = false;
       hideSheet();
       refreshSiteState();
       refreshSummary();
     };
     els.reject.onclick = async () => {
       await api().resolvePending(key, 'decline');
-      currentPrompt = null;
+      localNotice = false;
       hideSheet();
       refreshSiteState();
     };
   }
-  currentPrompt = { local: true, kind: 'pending' };
+  localNotice = true;
   presentSheet();
 }
 
@@ -576,6 +654,7 @@ export function initDappsUi() {
     sheet: document.getElementById('sidebar-dapp-sheet'),
     title: document.getElementById('dapp-sheet-title'),
     key: document.getElementById('dapp-sheet-key'),
+    copy: document.getElementById('dapp-sheet-copy'),
     tags: document.getElementById('dapp-sheet-tags'),
     icon: document.getElementById('dapp-sheet-icon'),
     name: document.getElementById('dapp-sheet-name'),
@@ -594,13 +673,19 @@ export function initDappsUi() {
   // The sheet is a modal sub-screen: hidden by hideAllSubscreens like its
   // siblings, but a pending prompt stays pending and recallable from the
   // indicator (§6.7).
-  registerScreenHider(() => els.sheet.classList.add('hidden'));
+  registerScreenHider(() => {
+    localNotice = false;
+    els.sheet.classList.add('hidden');
+  });
   // Back on the sheet header dismisses the view only; the request waits.
   document.getElementById('dapp-sheet-back')?.addEventListener('click', () => {
     hideSheet();
     refreshSiteState();
   });
 
+  // §6.7: the sheet is bound to its tab. A prompt from a background tab is
+  // kept, and that tab's banner and indicator say a request is waiting; the
+  // sheet itself is drawn when the tab is looked at.
   api().onPrompt((payload) => {
     if (!payload || !payload.token) return;
     currentPrompt = payload;
@@ -610,7 +695,7 @@ export function initDappsUi() {
   api().onPromptWithdrawn(({ token }) => {
     if (currentPrompt && currentPrompt.token === token) {
       currentPrompt = null;
-      hideSheet();
+      if (!localNotice) hideSheet();
       refreshSiteState();
     }
   });
@@ -656,7 +741,17 @@ export function initDappsUi() {
   });
 
   document.addEventListener('navigation-completed', () => refreshSiteState());
-  document.addEventListener('active-tab-changed', () => refreshSiteState());
+  document.addEventListener('active-tab-changed', () => {
+    // §6.7: switching tabs hides a sheet bound to another tab (the request
+    // keeps waiting) and brings back the one bound to the tab switched to.
+    if (currentPrompt && currentPrompt.token && !localNotice) {
+      const forThisTab = promptIsForActiveTab(currentPrompt);
+      if (sheetVisible() && !forThisTab) hideSheet();
+      else if (!sheetVisible() && forThisTab && currentPrompt.kind === 'consent')
+        showConsentSheet(currentPrompt);
+    }
+    refreshSiteState();
+  });
   document.addEventListener('sidebar-opened', () => {
     refreshSiteState();
     refreshSummary();

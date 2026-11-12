@@ -326,11 +326,27 @@ async function handleFeedSigningRequest(method, params, permissionKey, autoAppro
         showSwarmFeedApproval(permissionKey, params, resolve, reject, { method, autoApproveType });
       });
     } else if (vaultLocked) {
-      await showVaultUnlock(permissionKey);
+      try {
+        await showVaultUnlock(permissionKey);
+      } catch (err) {
+        // SPEC §6.11: for a dapp added through window.dapp a dismissed unlock
+        // is "the vault is locked", 4100 with data.reason 'locked'; a shipped
+        // origin keeps the unlock prompt's own 4001.
+        if (isAddedDapp(permissionKey)) throw vaultLockedError();
+        throw err;
+      }
     }
   }
 
   return executeWithPermission(method, params, permissionKey, approvalMeta(webview, autoApproved));
+}
+
+function vaultLockedError() {
+  return {
+    ...ERRORS.UNAUTHORIZED,
+    message: 'The identity vault is locked',
+    data: { reason: 'locked' },
+  };
 }
 
 function rowNotHeld(reason, row) {

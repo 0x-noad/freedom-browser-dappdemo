@@ -473,6 +473,40 @@ describe('feed writes with a locked vault', () => {
       'swarm_writeFeedEntry', { name: 'blog' }, 'app.eth', { webContentsId: 41, approval: 'auto' }
     );
   });
+
+  // SPEC §6.11: for a dapp added through window.dapp, dismissing the unlock
+  // is "the vault is locked" — 4100 with data.reason 'locked' — while a
+  // shipped origin keeps the unlock prompt's own 4001.
+  describe('a dismissed unlock prompt', () => {
+    const dismissed = { code: 4001, message: 'User dismissed unlock prompt' };
+
+    afterEach(() => {
+      mockIsAddedDapp.mockImplementation(() => false);
+    });
+
+    test('rejects 4100 locked for an added dapp', async () => {
+      window.swarmPermissions.getAutoApprove.mockResolvedValue(true);
+      showVaultUnlock.mockRejectedValue(dismissed);
+      mockIsAddedDapp.mockImplementation(() => true);
+      const webview = await writeEntry();
+      const [[, { error }]] = responsesSentTo(webview);
+      expect(error).toEqual({
+        code: 4100,
+        message: 'The identity vault is locked',
+        data: { reason: 'locked' },
+      });
+      expect(window.swarmProvider.execute).not.toHaveBeenCalled();
+    });
+
+    test('keeps the shipped 4001 for an origin that is not an added dapp', async () => {
+      window.swarmPermissions.getAutoApprove.mockResolvedValue(true);
+      showVaultUnlock.mockRejectedValue(dismissed);
+      const webview = await writeEntry();
+      const [[, { error }]] = responsesSentTo(webview);
+      expect(error).toMatchObject({ code: 4001 });
+      expect(window.swarmProvider.execute).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('rows a unified dapp does not hold (providers/swarm.md §7)', () => {

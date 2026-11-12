@@ -1936,6 +1936,22 @@ describe('tabs ui behavior', () => {
     expect(onLoadTarget).toHaveBeenCalledWith('freedom://settings/chains/1', null, opened.webview);
   });
 
+  // `freedom://dapps/<key>` carries a case-sensitive key (a CIDv0 `ipfs://Qm…`,
+  // percent-encoded); the fragment the singleton tab is opened on must keep it.
+  test('a freedom://dapps link keeps the case of its key', async () => {
+    jest.useFakeTimers();
+    const { mod } = await loadTabsModule({
+      internalPages: { dapps: 'file:///app/pages/dapps.html' },
+    });
+    mod.setLoadTargetHandler(jest.fn());
+    await mod.initTabs();
+
+    const key = encodeURIComponent('ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG');
+    const opened = mod.openInNewTabWithTarget(`freedom://dapps/${key}`, null);
+    expect(opened.url).toBe(`freedom://dapps/${key}`);
+    expect(opened.webview.src).toBe(`file:///app/pages/dapps.html#${key}`);
+  });
+
   // #325: the chrome paths (hamburger menu, address bar, bookmark, same-tab
   // link) reach the internal pages through `loadTarget`, which asks
   // `routeInternalPageNavigation` where the open belongs. Chrome's model:

@@ -2328,7 +2328,8 @@ export const switchTab = (tabId, options = {}) => {
 // one segment made the chrome's own chain-detail URL unroutable (#280). Keep in
 // step with `navigation.js#FREEDOM_PAGE_PATTERN`, the sibling copy the
 // address-bar branch uses. An unrecognised page, or anything outside
-// `[a-z0-9-]` segments, returns null.
+// `[a-z0-9-]` segments, returns null. The sub-path keeps its case: a dapp
+// key (`freedom://dapps/<key>`) is case-sensitive.
 const freedomInternalPageTarget = (url) => {
   const match = /^freedom:\/\/([a-z0-9-]+)(?:\/((?!\.\.?(?:\/|$))[a-z0-9._:%-]+(?:\/(?!\.\.?(?:\/|$))[a-z0-9._:%-]+)*))?\/?$/i.exec(
     url || ''
@@ -2336,7 +2337,7 @@ const freedomInternalPageTarget = (url) => {
   if (!match || !internalPages) return null;
   const pageName = match[1].toLowerCase();
   if (!Object.prototype.hasOwnProperty.call(internalPages, pageName)) return null;
-  return { pageName, subPath: match[2] ? match[2].toLowerCase() : null };
+  return { pageName, subPath: match[2] || null };
 };
 
 export const openInNewTabWithTarget = (url, targetName, options = {}) => {

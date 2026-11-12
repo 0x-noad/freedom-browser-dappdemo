@@ -422,3 +422,36 @@
 .sidebar-tab.hidden {
   display: none;
 }
+
+/* §6.5: the key, truncated for a raw reference, with the full key one click away. */
+.dapps-sheet-key-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dapps-sheet-key-row .dapps-sheet-key {
+  flex: 1;
+  min-width: 0;
+}
+
+.dapps-copy-btn {
+  flex: none;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.dapps-copy-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* §4.2: the manifest asks for a newer host; shown, never blocking. */
+.dapps-needs-newer {
+  color: var(--warning-fg);
+}

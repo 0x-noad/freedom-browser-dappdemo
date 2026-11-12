@@ -188,6 +188,12 @@ code {
   color: var(--text-strong);
   font-size: 22px;
 }
+/* §4.2: the manifest asks for a newer host than this one; shown, never blocking. */
+.needs-newer {
+  font-size: 13px;
+  color: var(--warn);
+  margin-top: 4px;
+}
 .meta {
   font-size: 12px;
   color: var(--text-meta);
@@ -378,6 +384,22 @@ input.num {
 }
 input.num {
   width: 110px;
+}
+input.text {
+  font: inherit;
+  font-size: 13px;
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  width: 280px;
+}
+.scope-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 /* modal */

@@ -218,8 +218,9 @@ test.describe('window.dapp in the development realm', () => {
         )
       )
       .toBe('4100 no_manifest');
+    // Without a valid manifest every call beyond the public tier is no_manifest (§6.4).
     expect(await evalInGuest(window, url, 'document.querySelector("#list").textContent')).toBe(
-      '4100 unauthorized'
+      '4100 no_manifest'
     );
     await expect(window.locator('#dapp-indicator')).toBeHidden();
 
@@ -352,7 +353,11 @@ test.describe('window.dapp in the development realm', () => {
     await navigate(window, 'freedom://files');
     const filesPage = await pageFor(electronApp, '/pages/files.html');
     await filesPage.locator('#realm').selectOption('dev');
-    await expect(filesPage.locator('[data-test="files-private"]')).toContainText('dev:core');
+    // SPEC §3.6, §10.8: a dev folder sits under the Development heading, not among the web ones.
+    await expect(filesPage.locator('[data-test="files-private-dev"]')).toContainText('dev:core');
+    await expect(filesPage.locator('[data-test="files-private"]')).not.toContainText('dev:core');
+    await expect(filesPage.locator('[data-test="files-agent-activity"]')).toBeHidden();
+    await expect(filesPage.locator('#agent-activity-empty')).toBeVisible();
     await filesPage.screenshot({ path: testInfo.outputPath('files.png'), fullPage: true });
   });
   test('signed manifests: an ordinary update keeps grants; a signing-key change withdraws them', async ({
@@ -643,6 +648,76 @@ test.describe('window.dapp in the development realm', () => {
     await filesPage.locator('#realm').selectOption('dev');
     await expect(filesPage.locator('[data-test="files-shared"] tbody')).toContainText('s.txt');
     await expect(filesPage.locator('#private-empty')).toBeVisible();
+  });
+});
+
+// SPEC §6.7: a sheet is bound to its tab. A request from a background tab
+// waits — the indicator and the pane say so — until that tab is looked at,
+// and switching away hides the sheet again without settling the request.
+test.describe('the consent sheet is bound to its tab', () => {
+  test('a background request waits until its tab is active; the remove intent opens the §8.4 confirm', async ({
+    electronApp,
+    window,
+  }) => {
+    test.setTimeout(90000);
+    await allowRealHttp(electronApp);
+    const core = `http://core.localhost:${port}/`;
+    const files = `http://files.localhost:${port}/`;
+
+    // Tab 1: core. Tab 2: files. Back to tab 1, so files sits in the background.
+    await navigate(window, core);
+    await waitForGuest(electronApp, core);
+    await window.locator('[data-test="new-tab-btn"]').click();
+    await navigate(window, files);
+    await waitForGuest(electronApp, files);
+    await window.locator('[data-test="tab"][data-tab-id="1"]').click();
+    await expect(window.locator('[data-test="tab"].active')).toHaveAttribute('data-tab-id', '1');
+
+    // The background tab asks; the sheet does not appear over the active tab.
+    await evalInGuest(
+      window,
+      files,
+      'window.__done = undefined; window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => { window.__done = "ok"; }, (e) => { window.__done = e.code + " " + e.data.reason; }); "sent"'
+    );
+    const sheet = window.locator('#sidebar-dapp-sheet');
+    await window.waitForTimeout(2000);
+    await expect(sheet).toBeHidden();
+    expect(await evalInGuest(window, files, 'window.__done')).toBeUndefined();
+
+    // Looking at the tab shows its sheet, with its key.
+    await window.locator('[data-test="tab"][data-tab-id="2"]').click();
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('#dapp-sheet-key')).toHaveText('dev:files');
+    await expect(window.locator('#dapp-sheet-approve')).toHaveText('Add');
+    await expect(window.locator('#dapp-sheet-reject')).toHaveText("Don't add");
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-waiting', 'true');
+
+    // Switching away hides it; the request still waits.
+    await window.locator('[data-test="tab"][data-tab-id="1"]').click();
+    await expect(sheet).toBeHidden();
+    expect(await evalInGuest(window, files, 'window.__done')).toBeUndefined();
+
+    // Back on the tab the sheet returns, and Add settles the request.
+    await window.locator('[data-test="tab"][data-tab-id="2"]').click();
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await window.locator('#dapp-sheet-approve').click();
+    await expect(sheet).toBeHidden();
+    await expect.poll(() => evalInGuest(window, files, 'window.__done')).toBe('ok');
+
+    // The details page survives a key it does not know, and the remove
+    // intent (what the key-change warning's Remove opens) brings up the
+    // §8.4 confirm with the dapp named.
+    await navigate(window, `freedom://dapps/${encodeURIComponent('dev:nothing')}`);
+    const page = await pageFor(electronApp, '/pages/dapps.html');
+    await expect(page.locator('[data-test="dapp-missing"]')).toBeVisible();
+    await navigate(window, `freedom://dapps/${encodeURIComponent('dev:files')}/remove`);
+    await expect(page.locator('#d-key')).toHaveText('dev:files');
+    await expect(page.locator('#remove-confirm')).toBeVisible();
+    await expect(page.locator('#rc-title')).toContainText('Remove');
+    await expect(page.locator('#d-allowance')).toBeVisible();
+    await page.locator('#rc-cancel').click();
+    await expect(page.locator('#remove-confirm')).toBeHidden();
+    await expect(page.locator('#d-key')).toHaveText('dev:files');
   });
 });
 

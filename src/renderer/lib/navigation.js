@@ -1411,6 +1411,9 @@ const startBzzNavigationWithProbe = (webview, target, navState, displayUrl, opti
 // carries a dapp key (`name.eth`, `dev:game`, or a percent-encoded raw
 // reference such as `bzz%3A%2F%2F…`), which the page decodes from its fragment.
 // A segment of only dots (`.`, `..`) is refused, so a path can never climb.
+// The sub-path keeps its case: a dapp key is case-sensitive (a CIDv0
+// `ipfs://Qm…`, a base58 ipns key), and the pages that route on a hash
+// normalise it themselves (settings.js lower-cases its own).
 const FREEDOM_PAGE_PATTERN =
   /^freedom:\/\/([a-zA-Z0-9-]+)(?:\/((?!\.\.?(?:\/|$))[a-zA-Z0-9._:%-]+(?:\/(?!\.\.?(?:\/|$))[a-zA-Z0-9._:%-]+)*))?\/?$/i;
 
@@ -1423,7 +1426,7 @@ const parseInternalPageTarget = (value) => {
   if (!match) return null;
   const pageName = match[1].toLowerCase();
   if (!Object.prototype.hasOwnProperty.call(internalPages, pageName)) return null;
-  return { pageName, subPath: match[2]?.toLowerCase() || null };
+  return { pageName, subPath: match[2] || null };
 };
 
 // `scheme:rest` with no whitespace — the only shape an external-protocol URL
@@ -1787,7 +1790,7 @@ export const loadTarget = (value, displayOverride = null, targetWebview = null, 
   const fbMatch = value.match(FREEDOM_PAGE_PATTERN);
   if (fbMatch) {
     const pageName = fbMatch[1].toLowerCase();
-    const subPath = fbMatch[2]?.toLowerCase() || null;
+    const subPath = fbMatch[2] || null;
     const pageUrl = internalPages[pageName];
     if (pageUrl) {
       // Every internal page is a singleton, as in Chrome: an open Settings

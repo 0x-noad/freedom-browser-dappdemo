@@ -39,14 +39,22 @@
 
   let currentKey = null;
   let details = null;
+  const MB = 1024 * 1024;
 
+  // `#<encodedKey>` is the details page; `#<encodedKey>/remove` is the same
+  // page with the §8.4 remove confirm already up (the chrome's key-change
+  // warning sends its Remove here). An encoded key never contains a raw '/'.
   function route() {
     const hash = location.hash.replace(/^#/, '');
-    currentKey = hash ? decodeURIComponent(hash) : null;
+    const [encodedKey, intent] = hash.split('/');
+    currentKey = encodedKey ? decodeURIComponent(encodedKey) : null;
     $('launcher').classList.toggle('hidden', Boolean(currentKey));
     $('details').classList.toggle('hidden', !currentKey);
-    if (currentKey) loadDetails();
-    else loadLauncher();
+    if (currentKey) loadDetails({ openRemove: intent === 'remove' });
+    else {
+      $('remove-confirm').classList.add('hidden');
+      loadLauncher();
+    }
   }
 
   function tile(d) {
@@ -148,18 +156,29 @@
     return r;
   }
 
-  async function loadDetails() {
-    details = await api().dappsGet(currentKey);
+  /** Opens an app URL (`bzz://…`, `rad:…`, `freedom://…`) in a new tab. */
+  function openLink(label, url, cls) {
+    const a = el('a', cls || 'back-link', label);
+    a.href = '#';
+    a.title = url;
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      api().openInNewTab(url);
+    });
+    return a;
+  }
+
+  async function loadDetails({ openRemove = false } = {}) {
+    const key = currentKey;
+    details = await api().dappsGet(key);
+    if (key !== currentKey) return;
     const d = details;
+    // The not-found state toggles its own element and leaves the details
+    // markup in place: the page is routed again on every dapps:changed.
+    $('d-missing').classList.toggle('hidden', Boolean(d));
+    $('d-body').classList.toggle('hidden', !d);
     if (!d) {
-      $('details').replaceChildren(
-        el('p', 'subtitle', 'No such dapp. '),
-        (() => {
-          const a = el('a', 'back-link', '← All dapps');
-          a.href = '#';
-          return a;
-        })()
-      );
+      $('remove-confirm').classList.add('hidden');
       return;
     }
     paintIcon($('d-icon'), d.icon, d.name);
@@ -173,6 +192,11 @@
       el('span', d.publicKey ? 'tag tag-signed' : 'tag', d.publicKey ? 'signed' : 'unsigned')
     );
     if (!d.enabled) meta.appendChild(el('span', 'tag', 'paused'));
+    // SPEC §4.2: shown, never blocking.
+    $('d-needs-newer').classList.toggle('hidden', !d.needsNewerHost);
+    $('d-needs-newer').textContent = d.needsNewerHost
+      ? `This dapp needs a newer Freedom (specVersion ${d.minSpecVersion})`
+      : '';
     $('d-description').textContent = d.description || '';
     $('d-pause').textContent = d.enabled ? 'Pause' : 'Resume';
 
@@ -193,7 +217,14 @@
     fact(facts, 'Root reference', d.reference || 'reference unavailable', true);
     fact(facts, 'Signing key', d.publicKey || 'unsigned', true);
     if (d.homepage) fact(facts, 'Homepage', d.homepage);
-    if (d.source) fact(facts, 'Source', d.source);
+    if (d.source) {
+      facts.appendChild(el('dt', null, 'Source'));
+      const dd = el('dd');
+      // providers/radicle.md §9.2: a `rad:` source links to the repository page.
+      if (/^rad:/i.test(d.source)) dd.appendChild(openLink(d.source, d.source));
+      else dd.textContent = d.source;
+      facts.appendChild(dd);
+    }
     if (d.author)
       fact(facts, 'Author', d.author.url ? `${d.author.name} (${d.author.url})` : d.author.name);
     if (d.minSpecVersion) fact(facts, 'Needs specVersion', d.minSpecVersion);
@@ -226,40 +257,35 @@
       'Shared files',
       `${fmtBytes(d.usage.sharedUsed)} of ${fmtBytes(d.usage.sharedAllowance)} allowance · ${d.usage.sharedCount} files`
     );
-    const link = el('dd');
-    const a = el('a', 'back-link', 'Open in freedom://files');
-    a.href = '#';
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      api().openInNewTab('freedom://files');
+    // providers/files.md §9.2: the shared allowance is set here as in freedom://files.
+    data.appendChild(el('dt', null, 'Shared allowance'));
+    const allowance = el('dd');
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.className = 'num';
+    input.min = '0';
+    input.step = '1';
+    input.id = 'd-allowance';
+    input.value = Math.round(d.usage.sharedAllowance / MB);
+    const save = el('button', 'btn small', 'Save');
+    save.type = 'button';
+    save.id = 'd-allowance-save';
+    save.addEventListener('click', async () => {
+      await api().filesSetAllowance(d.key, Number(input.value) * MB);
+      loadDetails();
     });
+    allowance.append(input, document.createTextNode(' MiB '), save);
+    data.appendChild(allowance);
+    const link = el('dd');
+    link.appendChild(
+      openLink('Open in freedom://files', `freedom://files/author/${encodeURIComponent(d.key)}`)
+    );
     data.appendChild(el('dt', null, 'Explorer'));
-    link.appendChild(a);
     data.appendChild(link);
 
     const sw = $('d-swarm');
     sw.replaceChildren();
-    if (d.swarm) {
-      sw.appendChild(el('h3', null, 'Swarm'));
-      const ul = el('ul');
-      ul.appendChild(el('li', null, `connection: ${d.swarm.connected ? 'connected' : 'none'}`));
-      ul.appendChild(
-        el(
-          'li',
-          null,
-          `publisher identity: ${d.swarm.identity ? `${d.swarm.identity.mode || 'app-scoped'}${d.swarm.identity.label ? ` (${d.swarm.identity.label})` : ''}` : 'none yet'}`
-        )
-      );
-      ul.appendChild(
-        el(
-          'li',
-          null,
-          `feeds: ${d.swarm.feeds.length ? d.swarm.feeds.map((f) => `${f.name} (index ${f.lastIndex ?? '–'})`).join(', ') : 'none'}`
-        )
-      );
-      ul.appendChild(el('li', null, `publish history: ${d.swarm.publishHistory.length} entries`));
-      sw.appendChild(ul);
-    }
+    if (d.swarm) renderSwarm(sw, d.swarm);
     const rad = $('d-radicle');
     rad.replaceChildren();
     if (d.radicle) {
@@ -323,6 +349,59 @@
       tr.appendChild(el('td', 'muted', 'No activity yet'));
       tb.appendChild(tr);
     }
+    if (openRemove) openRemoveConfirm();
+  }
+
+  // providers/swarm.md §9.2: identity, feeds and the publish history.
+  function renderSwarm(sw, swarm) {
+    sw.appendChild(el('h3', null, 'Swarm'));
+    const ul = el('ul');
+    ul.appendChild(el('li', null, `connection: ${swarm.connected ? 'connected' : 'none'}`));
+    const id = swarm.identity;
+    const idLi = el('li', null, 'publisher identity: ');
+    if (id) {
+      idLi.appendChild(
+        document.createTextNode(`${id.mode || 'app-scoped'}${id.label ? ` (${id.label})` : ''} · `)
+      );
+      idLi.appendChild(el('code', null, id.address || 'no address'));
+    } else idLi.appendChild(document.createTextNode('none yet'));
+    ul.appendChild(idLi);
+    const feeds = swarm.feeds || [];
+    if (!feeds.length) ul.appendChild(el('li', null, 'feeds: none'));
+    for (const f of feeds) {
+      const li = el('li', null, `feed ${f.name}: `);
+      li.appendChild(el('code', null, `topic ${f.topic || '–'}`));
+      li.appendChild(
+        document.createTextNode(
+          ` · last index ${f.lastIndex ?? '–'} · ${f.updatedAt ? `updated ${fmtTime(f.updatedAt)}` : 'never updated'}`
+        )
+      );
+      if (f.reference) {
+        li.appendChild(document.createTextNode(' · '));
+        li.appendChild(openLink(`bzz://${f.reference}/`, `bzz://${f.reference}/`));
+      }
+      ul.appendChild(li);
+    }
+    const history = swarm.publishHistory || [];
+    if (!history.length) ul.appendChild(el('li', null, 'publish history: none'));
+    else {
+      const li = el('li', null, 'publish history:');
+      const inner = el('ul');
+      for (const e of history) {
+        const row = el('li');
+        if (e.reference) row.appendChild(openLink(e.reference, `bzz://${e.reference}/`));
+        else row.appendChild(el('code', null, 'reference unavailable'));
+        row.appendChild(
+          document.createTextNode(
+            ` · ${Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '–'} · ${fmtTime(e.completedAt || e.timestamp)}${e.status && e.status !== 'completed' ? ` · ${e.status}` : ''}`
+          )
+        );
+        inner.appendChild(row);
+      }
+      li.appendChild(inner);
+      ul.appendChild(li);
+    }
+    sw.appendChild(ul);
   }
 
   function wire() {
@@ -342,32 +421,44 @@
       await api().dappsClearActivity(currentKey);
       loadDetails();
     });
-    $('d-remove').addEventListener('click', () => {
-      const d = details;
-      $('rc-title').textContent = `Remove ${d.name}?`;
-      $('rc-body').textContent =
-        `${d.key} holds ${fmtBytes(d.usage.privateUsed)} in its private folder (${d.usage.privateCount} files) and authored ${d.usage.sharedCount} shared files (${fmtBytes(d.usage.sharedUsed)}). Its grants, wallet connection, record and activity log are removed. This cannot be undone.`;
-      $('rc-shared').checked = false;
-      $('rc-shared-label').textContent =
-        `Also remove its ${d.usage.sharedCount} shared files (${fmtBytes(d.usage.sharedUsed)}); other dapps may be reading them`;
-      const seeds = d.radicle?.seeds || [];
-      $('rc-unseed-row').classList.toggle('hidden', seeds.length === 0);
-      $('rc-unseed').checked = false;
-      $('rc-unseed-label').textContent =
-        `Also stop seeding the ${seeds.length} Radicle repositories it asked for (kept by default)`;
-      $('remove-confirm').classList.remove('hidden');
+    $('d-remove').addEventListener('click', () => openRemoveConfirm());
+    $('rc-cancel').addEventListener('click', () => {
+      $('remove-confirm').classList.add('hidden');
+      if (location.hash.endsWith('/remove')) location.hash = encodeURIComponent(currentKey);
     });
-    $('rc-cancel').addEventListener('click', () => $('remove-confirm').classList.add('hidden'));
     $('rc-export').addEventListener('click', async () => {
       await api().dappsExportPrivate(currentKey);
     });
     $('rc-ok').addEventListener('click', async () => {
-      await api().dappsRemove(currentKey, $('rc-shared').checked, $('rc-unseed').checked);
+      const key = currentKey;
+      const removeShared = $('rc-shared').checked;
+      const unseed = $('rc-unseed').checked;
       $('remove-confirm').classList.add('hidden');
+      // Back to the launcher first: main broadcasts dapps:changed before the
+      // removal resolves, and the re-route must not land on a removed key.
       location.hash = '';
+      await api().dappsRemove(key, removeShared, unseed);
     });
     window.addEventListener('hashchange', route);
     if (api().onDappsChanged) api().onDappsChanged(() => route());
+  }
+
+  /** The §8.4 confirm: names the dapp and its bytes, offers an export, asks about shared files. */
+  function openRemoveConfirm() {
+    const d = details;
+    if (!d) return;
+    $('rc-title').textContent = `Remove ${d.name}?`;
+    $('rc-body').textContent =
+      `${d.key} holds ${fmtBytes(d.usage.privateUsed)} in its private folder (${d.usage.privateCount} files) and authored ${d.usage.sharedCount} shared files (${fmtBytes(d.usage.sharedUsed)}). Its grants, wallet connection, record and activity log are removed. This cannot be undone.`;
+    $('rc-shared').checked = false;
+    $('rc-shared-label').textContent =
+      `Also remove its ${d.usage.sharedCount} shared files (${fmtBytes(d.usage.sharedUsed)}); other dapps may be reading them`;
+    const seeds = d.radicle?.seeds || [];
+    $('rc-unseed-row').classList.toggle('hidden', seeds.length === 0);
+    $('rc-unseed').checked = false;
+    $('rc-unseed-label').textContent =
+      `Also stop seeding the ${seeds.length} Radicle repositories it asked for (kept by default)`;
+    $('remove-confirm').classList.remove('hidden');
   }
 
   if (!api()) {

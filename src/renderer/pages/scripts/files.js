@@ -31,8 +31,42 @@
   let selected = new Set();
   let realm = 'web';
   let privateKey = null;
+  let authorFilter = '';
+  const isDevKey = (key) => typeof key === 'string' && key.startsWith('dev:');
 
   const keyOf = (f) => `${f.author}\u0000${f.name}`;
+
+  // `freedom://files/author/<encodedKey>` (the details page's Files link)
+  // opens the explorer filtered to that author, in that key's realm.
+  function readHashFilter() {
+    const [kind, encoded] = location.hash.replace(/^#/, '').split('/');
+    if (kind !== 'author' || !encoded) return;
+    try {
+      authorFilter = decodeURIComponent(encoded);
+    } catch {
+      return;
+    }
+    realm = isDevKey(authorFilter) ? 'dev' : 'web';
+    $('realm').value = realm;
+  }
+
+  function renderAuthorOptions() {
+    const sel = $('author');
+    const authors = [...new Set(shared.map((f) => f.author))].sort();
+    if (authorFilter && !authors.includes(authorFilter)) authors.push(authorFilter);
+    sel.replaceChildren();
+    const all = document.createElement('option');
+    all.value = '';
+    all.textContent = 'all';
+    sel.appendChild(all);
+    for (const a of authors) {
+      const o = document.createElement('option');
+      o.value = a;
+      o.textContent = a;
+      sel.appendChild(o);
+    }
+    sel.value = authorFilter;
+  }
 
   function sortItems(items) {
     const by = $('sort').value;
@@ -48,7 +82,8 @@
   function renderShared() {
     const tb = $('shared-table').querySelector('tbody');
     tb.replaceChildren();
-    for (const f of sortItems(shared)) {
+    const visible = authorFilter ? shared.filter((f) => f.author === authorFilter) : shared;
+    for (const f of sortItems(visible)) {
       const tr = el('tr');
       const k = keyOf(f);
       tr.classList.toggle('selected', selected.has(k));
@@ -79,7 +114,7 @@
       );
       tb.appendChild(tr);
     }
-    $('shared-empty').classList.toggle('hidden', shared.length > 0);
+    $('shared-empty').classList.toggle('hidden', visible.length > 0);
     $('export-selected').disabled = selected.size === 0;
     $('delete-selected').disabled = selected.size === 0;
   }
@@ -100,6 +135,7 @@
     $('realm-tag').hidden = realm !== 'dev';
     $('realm-tag').textContent = 'dev';
     $('realm-tag').className = 'tag tag-dev';
+    renderAuthorOptions();
     renderShared();
   }
 
@@ -142,19 +178,71 @@
     const s = await api().dappsSummary();
     $('agent-read').checked = s.agent.read.enabled;
     $('agent-add').checked = s.agent.add.enabled;
+    const scope = s.agent.read.scope || {};
+    $('agent-read-types').value = (scope.types || []).join(', ');
+    $('agent-read-authors').value = (scope.authors || []).join(', ');
+    await loadAgentActivity();
+  }
+
+  // providers/files.md §9.4: the read scope has the files:read-shared shape;
+  // a blank list is left out and two blank lists are no scope at all.
+  function readScopeFromInputs() {
+    const list = (id) =>
+      $(id)
+        .value.split(',')
+        .map((v) => v.trim())
+        .filter(Boolean);
+    const types = list('agent-read-types');
+    const authors = list('agent-read-authors');
+    if (!types.length && !authors.length) return null;
+    const scope = {};
+    if (types.length) scope.types = types;
+    if (authors.length) scope.authors = authors;
+    return scope;
+  }
+
+  function saveAgentRead() {
+    return api().dappsSetAgentAccess({
+      read: { enabled: $('agent-read').checked, scope: readScopeFromInputs() },
+    });
+  }
+
+  const AGENT_ACTIONS = { agent_list: 'listed', agent_read: 'read', agent_add: 'added' };
+
+  async function loadAgentActivity() {
+    const entries = (await api().dappsAgentActivity()) || [];
+    const tb = $('agent-activity').querySelector('tbody');
+    tb.replaceChildren();
+    for (const e of entries) {
+      const tr = el('tr');
+      tr.appendChild(el('td', 'mono', fmtTime(e.t)));
+      tr.appendChild(el('td', null, AGENT_ACTIONS[e.action] || e.action));
+      tr.appendChild(el('td', 'mono', e.target || ''));
+      tr.appendChild(el('td', null, Number.isFinite(e.size) ? fmtBytes(e.size) : ''));
+      tr.appendChild(el('td', 'mono', e.conversation || ''));
+      tb.appendChild(tr);
+    }
+    $('agent-activity').classList.toggle('hidden', entries.length === 0);
+    $('agent-activity-empty').classList.toggle('hidden', entries.length > 0);
   }
 
   async function loadPrivate() {
     const r = await api().filesPrivate();
     const box = $('private-folders');
+    const devBox = $('private-dev-folders');
     box.replaceChildren();
+    devBox.replaceChildren();
     if (!r.ok) return;
+    // SPEC §3.6, §10.8: development-realm folders go under their own heading.
+    const dev = r.folders.filter((f) => f.realm === 'dev');
+    $('private-dev-section').classList.toggle('hidden', dev.length === 0);
     for (const f of r.folders) {
       const row = el('div', 'row');
       const main = el('div', 'row-main');
       const title = el('div', 'row-title', `${f.name || '(removed dapp)'} · ${f.key}`);
       if (f.realm === 'dev') title.appendChild(el('span', 'tag tag-dev', ' dev'));
-      if (f.orphan) title.appendChild(el('span', 'tag', ' previous build'));
+      // The record is gone or a signing-key warning is pending: a previous build's folder.
+      if (f.previousBuild) title.appendChild(el('span', 'tag', ' previous build'));
       main.appendChild(title);
       main.appendChild(
         el('div', 'row-help', `${fmtBytes(f.used)} of ${fmtBytes(f.limit)} · ${f.count} files`)
@@ -181,7 +269,7 @@
       });
       ctl.append(open, exp, del);
       row.appendChild(ctl);
-      box.appendChild(row);
+      (f.realm === 'dev' ? devBox : box).appendChild(row);
     }
     $('private-empty').classList.toggle('hidden', r.folders.length > 0);
   }
@@ -239,6 +327,11 @@
       selected = new Set();
       loadShared();
     });
+    $('author').addEventListener('change', () => {
+      authorFilter = $('author').value;
+      selected = new Set();
+      renderShared();
+    });
     $('add-files').addEventListener('click', async () => {
       const r = await api().filesAdd(realm);
       if (r.errors?.length)
@@ -269,9 +362,11 @@
       await api().filesSetPoolCap(Number($('pool-cap').value) * MB);
       loadShared();
     });
-    $('agent-read').addEventListener('change', () =>
-      api().dappsSetAgentAccess({ read: { enabled: $('agent-read').checked } })
-    );
+    $('agent-read').addEventListener('change', saveAgentRead);
+    $('agent-read-scope-save').addEventListener('click', async () => {
+      await saveAgentRead();
+      loadAgent();
+    });
     $('agent-add').addEventListener('change', () =>
       api().dappsSetAgentAccess({ add: { enabled: $('agent-add').checked } })
     );
@@ -282,6 +377,7 @@
     document.body.textContent = 'freedomAPI is unavailable on this page.';
     return;
   }
+  readHashFilter();
   wire();
   refresh();
 })();

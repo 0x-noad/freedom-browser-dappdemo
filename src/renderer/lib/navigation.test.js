@@ -340,6 +340,7 @@ const loadNavigationModule = async (options = {}) => {
       history: historyUrl,
       settings: 'file:///app/pages/settings.html',
       private: privateUrl,
+      dapps: 'file:///app/pages/dapps.html',
     },
     detectProtocol: jest.fn(() => 'https'),
     isHistoryRecordable: jest.fn((displayUrl, internalUrl) => {
@@ -1872,6 +1873,28 @@ describe('navigation', () => {
       );
       expect(ctx.activeRef.tab.webview.loadURL).toHaveBeenCalledWith(
         'file:///app/pages/settings.html#chains/1'
+      );
+    });
+
+    // `freedom://dapps/<key>` carries a case-sensitive key (a CIDv0
+    // `ipfs://Qm…`, percent-encoded): lower-casing the sub-path sent the
+    // details page looking for a dapp that does not exist. The page name is
+    // still normalised; the pages that route on a hash normalise their own.
+    test('keeps the case of the sub-path, which a dapp key depends on', async () => {
+      const ctx = await loadNavigationModule();
+      await ctx.mod.initNavigation();
+      await flushMicrotasks();
+
+      const key = encodeURIComponent('ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG');
+      ctx.mod.loadTarget(`freedom://Dapps/${key}`);
+
+      expect(ctx.tabsMocks.routeInternalPageNavigation).toHaveBeenCalledWith(
+        'dapps',
+        key,
+        ctx.activeRef.tab.webview
+      );
+      expect(ctx.activeRef.tab.webview.loadURL).toHaveBeenCalledWith(
+        `file:///app/pages/dapps.html#${key}`
       );
     });
 
