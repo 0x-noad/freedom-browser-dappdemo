@@ -13,6 +13,7 @@
 import { getPermissionKey } from './dapp-provider.js';
 import { getDisplayUrlForWebview, getNavigationKeyForWebview, isTabAgentOwned } from './tabs.js';
 import { trackGuestMainFrame, isFromGuestMainFrame } from './guest-main-frame.js';
+import { isAddedDapp } from './dapps-tab.js';
 import { showSwarmConnect, updateSwarmConnectionBanner, showSwarmPublishApproval, showSwarmFeedApproval, showSwarmMessagingApproval, showVaultUnlock, showPermissionManifest, routeToPublishSetup } from './wallet-ui.js';
 
 const ERRORS = {
@@ -275,6 +276,10 @@ async function handleMessagingRequest(method, params, permissionKey, webview) {
     ]);
     autoApproved = hasGrant && Boolean(sendAutoApproved) && !isAgentHeld(webview);
     if (!hasGrant) {
+      // A dapp added through window.dapp holds its rows from the unified
+      // sheet: a tier it does not hold is refused, not prompted for
+      // (providers/swarm.md §7); the user grants it on the details page.
+      if (isAddedDapp(permissionKey)) throw rowNotHeld('messaging_not_granted', 'swarm:messaging');
       await new Promise((resolve, reject) => {
         showSwarmMessagingApproval(permissionKey, params, resolve, reject, { method, grantMode: true });
       });
@@ -303,6 +308,7 @@ async function handleFeedSigningRequest(method, params, permissionKey, autoAppro
   let autoApproved = false;
 
   if (!hasFeedAccess) {
+    if (isAddedDapp(permissionKey)) throw rowNotHeld('feed_not_granted', `swarm:${autoApproveType}`);
     await new Promise((resolve, reject) => {
       showSwarmFeedApproval(permissionKey, params, resolve, reject, { method, autoApproveType });
     });
@@ -325,6 +331,14 @@ async function handleFeedSigningRequest(method, params, permissionKey, autoAppro
   }
 
   return executeWithPermission(method, params, permissionKey, approvalMeta(webview, autoApproved));
+}
+
+function rowNotHeld(reason, row) {
+  return {
+    ...ERRORS.UNAUTHORIZED,
+    message: `This dapp does not hold ${row}`,
+    data: { reason },
+  };
 }
 
 /**

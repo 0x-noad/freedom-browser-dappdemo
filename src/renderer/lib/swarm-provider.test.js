@@ -12,6 +12,11 @@ jest.mock('./tabs.js', () => ({
   isTabAgentOwned: (...args) => mockIsTabAgentOwned(...args),
 }));
 
+const mockIsAddedDapp = jest.fn(() => false);
+jest.mock('./dapps-tab.js', () => ({
+  isAddedDapp: (...args) => mockIsAddedDapp(...args),
+}));
+
 jest.mock('./wallet-ui.js', () => ({
   showSwarmConnect: jest.fn(),
   updateSwarmConnectionBanner: jest.fn(),
@@ -467,5 +472,67 @@ describe('feed writes with a locked vault', () => {
     expect(window.swarmProvider.execute).toHaveBeenCalledWith(
       'swarm_writeFeedEntry', { name: 'blog' }, 'app.eth', { webContentsId: 41, approval: 'auto' }
     );
+  });
+});
+
+describe('rows a unified dapp does not hold (providers/swarm.md §7)', () => {
+  let setupSwarmProvider;
+  let showSwarmFeedApproval;
+  let showSwarmMessagingApproval;
+
+  beforeAll(async () => {
+    ({ setupSwarmProvider } = require('./swarm-provider.js'));
+    ({ showSwarmFeedApproval, showSwarmMessagingApproval } = require('./wallet-ui.js'));
+    await flush();
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.swarmManifest.check.mockResolvedValue({ kind: 'fresh' });
+    window.swarmPermissions.getPermission.mockResolvedValue({ origin: 'app.eth', autoApprove: {} });
+    window.swarmPermissions.getAutoApprove = jest.fn().mockResolvedValue(false);
+    window.swarmPermissions.hasMessagingGrant = jest.fn().mockResolvedValue(false);
+    window.swarmPermissions.grantMessaging = jest.fn().mockResolvedValue(undefined);
+    window.swarmFeedStore = { hasFeedGrant: jest.fn().mockResolvedValue(false) };
+    window.identity = { getStatus: jest.fn().mockResolvedValue({ isUnlocked: true }) };
+    window.swarmProvider.execute.mockResolvedValue({ result: { ok: true } });
+    showSwarmFeedApproval.mockImplementation((_key, _params, resolve) => resolve());
+    showSwarmMessagingApproval.mockImplementation((_key, _params, resolve) => resolve());
+  });
+
+  afterAll(() => {
+    delete window.swarmFeedStore;
+    delete window.identity;
+    mockIsAddedDapp.mockImplementation(() => false);
+  });
+
+  const send = async (method, params = {}) => {
+    const webview = setUp(setupSwarmProvider);
+    sendRequest(webview, { id: 1, method, params });
+    for (let i = 0; i < 4; i += 1) await flush();
+    return responsesSentTo(webview).map(([, payload]) => payload);
+  };
+
+  test('a messaging method without swarm:messaging is 4100 messaging_not_granted, no prompt', async () => {
+    mockIsAddedDapp.mockImplementation(() => true);
+    const [{ error }] = await send('swarm_getMessagingIdentity');
+    expect(error).toMatchObject({ code: 4100, data: { reason: 'messaging_not_granted' } });
+    expect(showSwarmMessagingApproval).not.toHaveBeenCalled();
+    expect(window.swarmProvider.execute).not.toHaveBeenCalled();
+  });
+
+  test('a feed write without swarm:feeds is 4100 feed_not_granted, no prompt', async () => {
+    mockIsAddedDapp.mockImplementation(() => true);
+    const [{ error }] = await send('swarm_writeFeedEntry', { name: 'blog' });
+    expect(error).toMatchObject({ code: 4100, data: { reason: 'feed_not_granted' } });
+    expect(showSwarmFeedApproval).not.toHaveBeenCalled();
+  });
+
+  test('a shipped (non-dapp) origin is still prompted for the grant', async () => {
+    mockIsAddedDapp.mockImplementation(() => false);
+    const [{ error }] = await send('swarm_getMessagingIdentity');
+    expect(error).toBeNull();
+    expect(showSwarmMessagingApproval).toHaveBeenCalledTimes(1);
+    expect(window.swarmPermissions.grantMessaging).toHaveBeenCalledWith('app.eth');
   });
 });
