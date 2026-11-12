@@ -54,6 +54,40 @@ store at all the key is kept plain in a user-only file (`FDK0` envelope) and
 is wrapped on the first start that has a store; the key itself is unchanged,
 so stored files need no re-encryption.
 
+## Audit (2026-11-12)
+
+Three audits of the branch (conformance with the specification as written,
+functional correctness, security) and what each found and changed are kept
+in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
+
+- Every shipped tier of an added dapp is a row: a paused row refuses its
+  own calls (`4100 disabled`), `swarm:publish` and `radicle:node` are
+  enforced in main like the others, revoking `radicle:signing` drops the
+  shipped signing grant, Radicle writes are rate-limited per key, and a
+  Swarm per-call row that reports no prompt is refused in main
+  (`prompt_required`) as Radicle's already was.
+- An added dapp on a name-hosted, `web3://` or `dev:` origin is re-checked
+  on every load and at most every 30 s otherwise; the recorded build is
+  recognised by its reference before anything is parsed or the icon is
+  fetched (§4.7). Redirects are followed within the origin only.
+- The main process's own fetches of a `web3://` document (the inline
+  manifest, `dapp_fetch`) are announced to the onchain request guard
+  (`src/main/dapps/main-fetches.js`), which would otherwise cancel them.
+- The Files index keeps every map as a null-prototype object: `constructor`
+  and `__proto__` are ordinary file names. The index is saved before a blob
+  is unlinked, so a crash leaves an orphan blob and never a dangling entry.
+  The activity log is kept under the data key (`dapp-activity.enc`): a
+  private file's name appears nowhere on disk in clear. I/O errors reach the
+  page with a fixed message.
+- A write's size is judged before its bytes are copied, both in the page
+  shim (512 MiB) and in main, and writes have a per-key byte budget like
+  reads. `dapp_fetch` of a `web3:` target is limited to 30 per minute and a
+  451 gate response is never handed to a page.
+- `*.localhost` is the development realm's spelling, so a top-level load of
+  the bundled node's API under such a host is refused (it would run gateway
+  content as the user's dev dapp). The dev key is still port-insensitive by
+  the specification (FEEDBACK.md round 3).
+
 ## Not done yet
 
 - Live origin checks all pass: `ipfs://`, `ipns://` and the ipns update
@@ -73,6 +107,12 @@ so stored files need no re-encryption.
   subscription (the send, its prompt and the subscription are covered; the
   message came back in two runs of six). Radicle signed writes are covered
   on the isolated node.
+- `swarm_requestAccess` from an added dapp whose Swarm rows were all revoked
+  shows the shipped connect prompt, as the provider table says; accepting it
+  connects the key with no unified row (FEEDBACK.md round 3).
+- The shipped Radicle seed and unseed prompts name the RID only, not the
+  repository's name (providers/radicle.md §9.1); the Agent's `dapp_files_read`
+  returns text inline only up to 256 KiB and attaches larger text files.
 - Upstream, not this branch: a `--profile-dir` launch (and any profile
   outside the catalog) puts Radicle's home under the profile, and when its
   control-socket path passes the Unix limit the identity status call fails,

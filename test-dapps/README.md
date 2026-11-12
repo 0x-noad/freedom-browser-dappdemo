@@ -257,6 +257,10 @@ Live result, 2026-11-12, against a Freedom v0.8.8 vault fork's node
 
 ### Radicle
 
+The fixture helper runs `git init -b main`, which needs git 2.28 or newer
+first on `PATH` (an old Homebrew git in `/usr/local/bin` fails with
+`unknown switch 'b'`; `PATH=/usr/bin:$PATH` picks Apple's).
+
 `test-e2e/live/dapps-radicle.spec.js` serves `radicle/` under the development
 realm (`http://radicle.localhost:<port>/`, dapp `dev:radicle`) against the
 isolated, pre-baked Radicle node `test-e2e/radicle-fixtures.js` builds (fresh
