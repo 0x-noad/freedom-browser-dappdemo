@@ -32,6 +32,36 @@ function resolveName(host) {
   return contentNameResolver(host);
 }
 
+/**
+ * Reads a response body up to `cap` bytes and returns it as a Buffer, or
+ * null once the body proves larger: a declared Content-Length over the cap
+ * is refused before any read, and a stream is cancelled at the first chunk
+ * past it, so an oversized body is never held in memory.
+ */
+async function readCapped(res, cap) {
+  const declared =
+    typeof res.headers?.get === 'function' ? Number(res.headers.get('content-length')) : NaN;
+  if (Number.isFinite(declared) && declared > cap) return null;
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const ab = await res.arrayBuffer();
+    return ab.byteLength > cap ? null : Buffer.from(ab);
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > cap) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+  }
+  return Buffer.concat(chunks, total);
+}
+
 async function fetchBytes(ses, url, cap, extraHeaders = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -49,9 +79,8 @@ async function fetchBytes(ses, url, cap, extraHeaders = {}) {
     });
     let bytes = null;
     if (res.ok) {
-      const ab = await res.arrayBuffer();
-      bytes = Buffer.from(ab);
-      if (bytes.length > cap) return { status: res.status, headers, bytes: null, oversized: true };
+      bytes = await readCapped(res, cap);
+      if (!bytes) return { status: res.status, headers, bytes: null, oversized: true };
     }
     return { status: res.status, headers, bytes };
   } finally {
@@ -206,4 +235,10 @@ async function fetchManifest(ses, desc) {
   };
 }
 
-module.exports = { fetchManifest, resolveReference, rootFromNativeEtag, FETCH_TIMEOUT_MS };
+module.exports = {
+  fetchManifest,
+  resolveReference,
+  rootFromNativeEtag,
+  readCapped,
+  FETCH_TIMEOUT_MS,
+};

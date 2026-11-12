@@ -12,6 +12,7 @@ import {
 } from './sidebar.js';
 import { walletState, registerScreenHider, hideAllSubscreens } from './wallet/wallet-state.js';
 import { pushDebug } from './debug.js';
+import { formatBytes } from './wallet/wallet-utils.js';
 import { setAddedDappKeys, setDetailsOpener } from './dapps-tab.js';
 
 const api = () => window.dapps;
@@ -21,17 +22,7 @@ let currentPrompt = null; // { token, kind, tabWebContentsId, model, resolveLoca
 let lastSiteState = null;
 let settingsCache = {};
 
-const fmtBytes = (n) => {
-  if (!Number.isFinite(n)) return '–';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let v = n;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${i === 0 ? v : v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
-};
+const fmtBytes = (n) => (Number.isFinite(n) ? formatBytes(n) : '–');
 
 const el = (tag, cls, text) => {
   const node = document.createElement(tag);
@@ -496,7 +487,9 @@ async function showPendingNotice(key) {
         ? 'The current build serves a manifest that does not validate. Every always-allow was withdrawn and the dapp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.'
         : 'The current build serves no manifest. Every always-allow was withdrawn and the dapp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.';
     if (model.errors?.length)
-      els.notes.appendChild(el('p', 'dapps-note-warning', `Validation: ${model.errors.join('; ')}`));
+      els.notes.appendChild(
+        el('p', 'dapps-note-warning', `Validation: ${model.errors.join('; ')}`)
+      );
     els.approve.textContent = 'OK';
     els.reject.textContent = 'Later';
     els.approve.onclick = async () => {
@@ -625,8 +618,8 @@ export function initDappsUi() {
     refreshSiteState();
     refreshSummary();
     refreshAddedKeys();
-  setDetailsOpener((url) => openInNewTabWithTarget(url, null));
   });
+  setDetailsOpener((url) => openInNewTabWithTarget(url, null));
   refreshAddedKeys();
 
   els.indicator?.addEventListener('click', () => {

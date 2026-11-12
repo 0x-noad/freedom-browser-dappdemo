@@ -87,6 +87,7 @@ jest.mock('./cob-service', () => {
 jest.mock('../dapps/core', () => ({
   isUnifiedDapp: jest.fn(() => false),
   shippedCallRefusal: jest.fn(() => null),
+  shippedPromptRequired: jest.fn(() => false),
   recordShippedActivity: jest.fn(),
 }));
 
@@ -189,6 +190,42 @@ test('provider IPC refuses an auto-approved seed or unseed from a tab in Agent c
   }
   expect(manager.seedRepository).toHaveBeenCalledTimes(1);
   expect(manager.unseedRepository).toHaveBeenCalledTimes(1);
+});
+
+test('provider IPC refuses a grant-answered signed write from an added dapp that must prompt per call', async () => {
+  permissions.hasSigningGrant.mockReturnValue(true);
+  dappsCore.shippedPromptRequired.mockReturnValue(true);
+  registerRadicleProviderIpc();
+  const executeHandler = mockIpcHandle.mock.calls.find(
+    ([channel]) => channel === 'radicle:provider-execute'
+  )[1];
+  // A guest of the sending window, so the custody rule has nothing to refuse.
+  const chrome = { id: 1 };
+  const guest = { isDestroyed: () => false, hostWebContents: chrome };
+  mockWebContentsFromId.mockImplementation((id) => (id === 9 ? guest : undefined));
+  const params = { rid: RID, title: 'Bug', description: 'Steps' };
+  const call = (meta) =>
+    executeHandler({ sender: chrome }, { method: 'radicle_createIssue', params, origin: ORIGIN, meta });
+  try {
+    for (const meta of [{ webContentsId: 9, approval: 'auto' }, { webContentsId: 9 }]) {
+      expect((await call(meta)).error).toMatchObject({
+        code: 4100,
+        data: { reason: 'prompt_required' },
+      });
+    }
+    expect(cob.createIssue).not.toHaveBeenCalled();
+    expect(dappsCore.shippedPromptRequired).toHaveBeenCalledWith(ORIGIN, 'radicle', 'signing');
+    expect((await call({ webContentsId: 9, approval: 'user' })).result).toBeDefined();
+    expect(cob.createIssue).toHaveBeenCalledTimes(1);
+    // A seed is not a signed write: the rule does not apply.
+    const seed = await executeHandler(
+      { sender: chrome },
+      { method: 'radicle_seed', params: { rid: RID }, origin: ORIGIN, meta: { webContentsId: 9, approval: 'auto' } }
+    );
+    expect(seed.error?.data?.reason).not.toBe('prompt_required');
+  } finally {
+    dappsCore.shippedPromptRequired.mockReturnValue(false);
+  }
 });
 
 test('provider IPC holds signed writes from a tab in Agent custody to a per-write prompt', async () => {

@@ -146,6 +146,22 @@ const PUBLIC_READ_METHODS = new Set([
   'swarm_listFeeds',
 ]);
 
+// The unified-sheet row each non-public method needs from an added dapp
+// (providers/swarm.md §7): main refuses a tier the dapp does not hold even
+// when the shipped store was granted it some other way.
+const METHOD_TIER = {
+  swarm_createFeed: 'feeds',
+  swarm_updateFeed: 'feeds',
+  swarm_writeFeedEntry: 'feeds',
+  swarm_writeSingleOwnerChunk: 'signing',
+  swarm_getSigningIdentity: 'signing',
+  swarm_getMessagingIdentity: 'messaging',
+  swarm_subscribe: 'messaging',
+  swarm_unsubscribe: 'messaging',
+  swarm_sendPss: 'messaging',
+  swarm_sendGsoc: 'messaging',
+};
+
 // Required lazily: the dapp core requires this module's store through
 // shipped-providers.js, and the hook here must not load it at require time.
 function dappsCore() {
@@ -425,7 +441,11 @@ async function executeSwarmMethod(method, params, origin, meta) {
     // or has an update notice pending gets no non-public Swarm call
     // (SPEC.md §5.4, §6.9; providers/swarm.md §10.9).
     if (!PUBLIC_READ_METHODS.has(method)) {
-      const refusal = dappsCore().shippedCallRefusal(normalizedOrigin, 'swarm');
+      const refusal = dappsCore().shippedCallRefusal(
+        normalizedOrigin,
+        'swarm',
+        METHOD_TIER[method] || null
+      );
       if (refusal) return { error: refusal };
     }
 

@@ -188,12 +188,19 @@ function listKeys() {
   return Object.keys(store.load().grants);
 }
 
+// A recorded 0 is a real choice (no shared writes); only an unset or
+// malformed value falls back to the default.
+function bytesOr(value, fallback) {
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
 function getSharedAllowance(key) {
   const entry = rawEntry(key);
-  return entry?.sharedAllowanceBytes || DEFAULT_ALLOWANCE;
+  return bytesOr(entry?.sharedAllowanceBytes, DEFAULT_ALLOWANCE);
 }
 
 function setSharedAllowance(key, bytes) {
+  if (!Number.isFinite(bytes)) return;
   store.update((data) => {
     const entry = data.grants[key];
     if (entry) entry.sharedAllowanceBytes = Math.max(0, Math.floor(bytes));
@@ -202,10 +209,11 @@ function setSharedAllowance(key, bytes) {
 }
 
 function getPoolCap() {
-  return store.load().pool?.capBytes || DEFAULT_POOL_CAP;
+  return bytesOr(store.load().pool?.capBytes, DEFAULT_POOL_CAP);
 }
 
 function setPoolCap(bytes) {
+  if (!Number.isFinite(bytes)) return;
   store.update((data) => {
     data.pool = { capBytes: Math.max(0, Math.floor(bytes)) };
   });

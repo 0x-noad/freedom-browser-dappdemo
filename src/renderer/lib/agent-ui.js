@@ -17,6 +17,7 @@ import { homeUrl } from './page-urls.js';
 import { matchesShortcut } from './shortcuts.js';
 import { close as closeWalletSidebar, isVisible as isWalletSidebarVisible } from './sidebar.js';
 import { isSignatureInFlight, onSignatureFlightChange } from './wallet/signature-flight.js';
+import { formatBytes } from './wallet/wallet-utils.js';
 
 let aiEnabled = false;
 let openAiSettings = () => {};
@@ -2930,13 +2931,6 @@ function setApprovalControlsDisabled(disabled) {
   elements.approvalStop.disabled = disabled;
 }
 
-function formatApprovalBytes(n) {
-  if (!Number.isFinite(n)) return '';
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function describeApprovalOrigin(value) {
   if (typeof value !== 'string' || !value) return null;
   try {
@@ -3123,7 +3117,7 @@ function renderApproval(request) {
   elements.approvalOrigin.textContent = mcp
     ? `${approvalOriginSummary(request)} · This sends the arguments below to the connected service. Its claimed behavior is not verified.`
     : dappFile
-    ? `${dappFile.type} · ${formatApprovalBytes(dappFile.bytes)}. Added as author “agent” to the shared folder in freedom://files; every dapp you granted shared read can see it.${dappFile.overwrite ? ' This replaces a file Agent added earlier.' : ''}`
+    ? `${dappFile.type} · ${Number.isFinite(dappFile.bytes) ? formatBytes(dappFile.bytes) : ''}. Added as author “agent” to the shared folder in freedom://files; every dapp you granted shared read can see it.${dappFile.overwrite ? ' This replaces a file Agent added earlier.' : ''}`
     : projectAccess
     ? `Agent can modify files and create local Git commits in this project. Access lasts for this conversation until you revoke it or restart Freedom. Change it anytime in the project menu.${request.label ? `\n\nAgent request: ${request.label}` : ''}`
     : pageTool

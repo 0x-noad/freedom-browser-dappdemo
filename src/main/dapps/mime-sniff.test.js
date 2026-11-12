@@ -19,6 +19,26 @@ describe('sniff', () => {
     expect(sniff(Buffer.from('{"a":1}'))).toBeNull();
     expect(sniff(Buffer.alloc(0))).toBeNull();
   });
+  test('text that starts like a BMP, EXE or TrueType header is still text', () => {
+    expect(sniff(Buffer.from('true'))).toBeNull();
+    expect(sniff(Buffer.from('true story, no font here'))).toBeNull();
+    expect(sniff(Buffer.from('BMW review'))).toBeNull();
+    expect(sniff(Buffer.from('MZ is a text prefix'))).toBeNull();
+    // The real headers carry NUL bytes within the first 16.
+    expect(
+      sniff(Buffer.concat([Buffer.from('true'), Buffer.from([0, 4, 0, 64, 0, 2, 0, 0])]))
+    ).toBe('font/ttf');
+    expect(sniff(Buffer.concat([Buffer.from('BM'), Buffer.from([54, 0, 0, 0, 0, 0, 0, 0])]))).toBe(
+      'image/bmp'
+    );
+    expect(
+      sniff(Buffer.concat([Buffer.from('MZ'), Buffer.from([0x90, 0, 3, 0, 0, 0, 4, 0])]))
+    ).toBe('application/x-msdownload');
+    expect(checkDeclaredType('application/json', Buffer.from('true'))).toEqual({
+      ok: true,
+      type: 'application/json',
+    });
+  });
 });
 
 describe('checkDeclaredType', () => {

@@ -19,6 +19,12 @@ function ascii(b, text, offset = 0) {
   if (b.length < offset + text.length) return false;
   return b.subarray(offset, offset + text.length).toString('latin1') === text;
 }
+// Signatures that are ordinary text (`BM`, `MZ`, `true`) only count when the
+// header behind them has the NUL bytes a real BMP, DOS/PE or TrueType header
+// always carries in its first 16 bytes; a text or JSON document never does.
+function binaryHeader(b) {
+  return b.subarray(0, 16).includes(0);
+}
 
 /**
  * Returns the recognised MIME type of `bytes`, or null when the bytes carry
@@ -32,7 +38,7 @@ function sniff(bytes) {
   if (startsWith(b, 'ffd8ff')) return 'image/jpeg';
   if (ascii(b, 'GIF87a') || ascii(b, 'GIF89a')) return 'image/gif';
   if (ascii(b, 'RIFF') && ascii(b, 'WEBP', 8)) return 'image/webp';
-  if (startsWith(b, '424d')) return 'image/bmp';
+  if (startsWith(b, '424d') && binaryHeader(b)) return 'image/bmp';
   if (startsWith(b, '49492a00') || startsWith(b, '4d4d002a')) return 'image/tiff';
   if (startsWith(b, '00000100')) return 'image/x-icon';
   if (b.length >= 12 && ascii(b, 'ftyp', 4)) {
@@ -69,11 +75,11 @@ function sniff(bytes) {
   // Fonts
   if (ascii(b, 'wOFF')) return 'font/woff';
   if (ascii(b, 'wOF2')) return 'font/woff2';
-  if (startsWith(b, '00010000') || ascii(b, 'true')) return 'font/ttf';
+  if (startsWith(b, '00010000') || (ascii(b, 'true') && binaryHeader(b))) return 'font/ttf';
   if (ascii(b, 'OTTO')) return 'font/otf';
   // Executables (recognised so they cannot masquerade as something else)
   if (startsWith(b, '7f454c46')) return 'application/x-elf';
-  if (startsWith(b, '4d5a')) return 'application/x-msdownload';
+  if (startsWith(b, '4d5a') && binaryHeader(b)) return 'application/x-msdownload';
   if (startsWith(b, '00asm'.replace('asm', '61736d'))) return 'application/wasm';
   if (startsWith(b, 'cafebabe') || startsWith(b, 'feedface') || startsWith(b, 'feedfacf'))
     return 'application/x-mach-binary';

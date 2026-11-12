@@ -213,8 +213,8 @@
     if (weak) {
       storeWarn.textContent =
         d.storeProtection === 'none'
-          ? 'Not protected by the OS keychain: this system has no credential store, so this dapp\'s files are guarded only by file permissions and any disk encryption you run.'
-          : 'Not protected by the OS keychain: the credential store on this system offers no real protection, so this dapp\'s files are guarded only by file permissions and any disk encryption you run.';
+          ? "Not protected by the OS keychain: this system has no credential store, so this dapp's files are guarded only by file permissions and any disk encryption you run."
+          : "Not protected by the OS keychain: the credential store on this system offers no real protection, so this dapp's files are guarded only by file permissions and any disk encryption you run.";
     }
     fact(
       data,

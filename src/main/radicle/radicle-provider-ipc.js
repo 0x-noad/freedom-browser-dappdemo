@@ -439,6 +439,19 @@ function agentCustodyRefusal(sender, method, meta) {
   return null;
 }
 
+// A dapp added through window.dapp holds radicle:signing per call
+// (providers/radicle.md §3): each signed write is shown to the user unless
+// the row's always-allow is on. The renderer draws that prompt, so main
+// refuses a write that reports no prompt, whatever the renderer's view of
+// the dapp was when it decided.
+function unifiedPromptRefusal(method, origin, meta) {
+  if (!SIGNED_WRITE_METHODS.has(method) || meta?.approval === 'user') return null;
+  if (!dappsCore().shippedPromptRequired(origin, 'radicle', 'signing')) return null;
+  return providerError(ERRORS.UNAUTHORIZED, 'This dapp needs approval for each signed write', {
+    reason: 'prompt_required',
+  });
+}
+
 function registerRadicleProviderIpc() {
   // Chrome-facing alias management (sidebar Nodes tab). Registered here —
   // not in radicle-manager — because the alias write must also invalidate
@@ -452,7 +465,7 @@ function registerRadicleProviderIpc() {
   });
 
   ipcMain.handle(IPC.RADICLE_PROVIDER_EXECUTE, async (event, { method, params, origin, meta } = {}) => {
-    const refusal = agentCustodyRefusal(event?.sender, method, meta);
+    const refusal = agentCustodyRefusal(event?.sender, method, meta) || unifiedPromptRefusal(method, origin, meta);
     if (refusal) return { error: refusal };
     const hadBroadcaster = seedStatusBroadcasters.has(origin);
     const onSeedStatus = PUSH_METHODS.has(method)

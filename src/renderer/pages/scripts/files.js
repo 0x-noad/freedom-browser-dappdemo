@@ -108,7 +108,8 @@
     const box = $('allowances');
     box.replaceChildren();
     for (const d of list) {
-      const details = await api().dappsGet(d.key);
+      // The tiles carry each dapp's usage, so no per-dapp details call is needed.
+      const usage = d.usage || { sharedUsed: 0, sharedAllowance: 0, sharedCount: 0 };
       const row = el('div', 'row');
       const main = el('div', 'row-main');
       main.appendChild(el('div', 'row-title', `${d.name} · ${d.key}`));
@@ -116,7 +117,7 @@
         el(
           'div',
           'row-help',
-          `shared: ${fmtBytes(details.usage.sharedUsed)} of ${fmtBytes(details.usage.sharedAllowance)} · ${details.usage.sharedCount} files`
+          `shared: ${fmtBytes(usage.sharedUsed)} of ${fmtBytes(usage.sharedAllowance)} · ${usage.sharedCount} files`
         )
       );
       row.appendChild(main);
@@ -125,7 +126,7 @@
       input.type = 'number';
       input.className = 'num';
       input.min = '0';
-      input.value = Math.round(details.usage.sharedAllowance / MB);
+      input.value = Math.round(usage.sharedAllowance / MB);
       input.addEventListener('change', async () => {
         await api().filesSetAllowance(d.key, Number(input.value) * MB);
         loadAllowances();

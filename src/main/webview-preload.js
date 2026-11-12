@@ -2312,9 +2312,20 @@ const DAPP_INJECT_SOURCE = `
 `;
 
 // Main decides whether this document is a dapp (§3.4–§3.6, §7.1). The answer
-// is for this frame's committed URL; a page cannot influence it.
+// is for this frame's committed URL; a page cannot influence it. Only a dapp
+// scheme or an http://<label>.localhost document can ever be one
+// (src/main/dapps/dapp-key.js), so every other frame skips the sync round
+// trip: an https page and each of its iframes never ask.
+const mayBeDappDocument = () => {
+  const loc = globalThis.location;
+  if (!loc) return false;
+  if (['bzz:', 'ipfs:', 'ipns:', 'web3:'].includes(loc.protocol)) return true;
+  return loc.protocol === 'http:' && /\.localhost$/i.test(loc.hostname || '');
+};
 const DAPP_INJECT_INFO =
-  PROVIDERS_ENABLED && !isInternalPage() ? ipcRenderer.sendSync('dapp:inject-info') : null;
+  PROVIDERS_ENABLED && !isInternalPage() && mayBeDappDocument()
+    ? ipcRenderer.sendSync('dapp:inject-info')
+    : null;
 
 if (DAPP_INJECT_INFO && DAPP_INJECT_INFO.inject === true) {
   injectPageProvider(

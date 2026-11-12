@@ -592,7 +592,7 @@ class FilesService extends EventEmitter {
           realm,
           root: h.root,
           owner: key,
-          author: h.root === 'shared' ? key : key,
+          author: key,
           name: h.entry.name,
           kind: 'published',
           cid: h.entry.cid,

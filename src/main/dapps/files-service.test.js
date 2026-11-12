@@ -332,6 +332,23 @@ describe('FilesService', () => {
         data: expect.objectContaining({ reason: 'dapp_quota', limit: 10, actual: 11 }),
       })
     );
+    // An allowance of 0 is a real limit, not a fallback to the default.
+    grants.setSharedAllowance('name.eth', 0);
+    expect(grants.getSharedAllowance('name.eth')).toBe(0);
+    expect(() =>
+      filesService.write(ctx, {
+        root: 'shared',
+        name: 'x.txt',
+        data: Buffer.alloc(1, 0x61),
+        type: 'text/plain',
+      })
+    ).toThrow(
+      expect.objectContaining({
+        data: expect.objectContaining({ reason: 'dapp_quota', limit: 0, actual: 1 }),
+      })
+    );
+    grants.setPoolCap(0);
+    expect(grants.getPoolCap()).toBe(0);
     grants.setSharedAllowance('name.eth', 1000);
     grants.setPoolCap(5);
     expect(() =>

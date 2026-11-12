@@ -449,6 +449,46 @@ describe('window.dapp core', () => {
     });
   });
 
+  test('main refuses a shipped tier the added dapp does not hold, and knows which writes must prompt', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await request(guest, 'dapp_getManifest');
+    const pending = request(guest, 'dapp_requestCapabilities', {
+      capabilities: [{ id: 'swarm:publish' }],
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    await handlers['dapps:prompt-answer'](
+      {},
+      {
+        token: chromeSent[0][1].token,
+        answer: { outcome: 'add', rows: [{ id: 'swarm:publish', ticked: true }] },
+      }
+    );
+    await pending;
+    // A site that is not added is governed by the shipped stores alone.
+    expect(core.shippedCallRefusal('bzz://other', 'swarm', 'messaging')).toBeNull();
+    // The held tier passes; an unheld one is refused with the spec's reason.
+    expect(core.shippedCallRefusal('dev:core', 'swarm', 'publish')).toBeNull();
+    expect(core.shippedCallRefusal('dev:core', 'swarm', 'messaging')).toMatchObject({
+      code: 4100,
+      data: { reason: 'messaging_not_granted' },
+    });
+    expect(core.shippedCallRefusal('dev:core', 'swarm', 'feeds')).toMatchObject({
+      code: 4100,
+      data: { reason: 'feed_not_granted' },
+    });
+    expect(core.shippedCallRefusal('dev:core', 'swarm', 'signing')).toMatchObject({
+      code: 4100,
+      data: { reason: 'feed_not_granted' },
+    });
+    // A per-call row without always-allow must have been prompted for.
+    expect(core.shippedPromptRequired('dev:core', 'radicle', 'signing')).toBe(false);
+    grants.setCapabilities('dev:core', [{ id: 'radicle:signing', alwaysAllow: false }]);
+    expect(core.shippedPromptRequired('dev:core', 'radicle', 'signing')).toBe(true);
+    grants.setAlwaysAllow('dev:core', 'radicle:signing', true);
+    expect(core.shippedPromptRequired('dev:core', 'radicle', 'signing')).toBe(false);
+    expect(core.shippedPromptRequired('bzz://other', 'radicle', 'signing')).toBe(false);
+  });
+
   test('removal unlinks data, grants, record and activity', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     await request(guest, 'dapp_getManifest');

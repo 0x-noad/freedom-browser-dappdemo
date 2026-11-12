@@ -1,4 +1,29 @@
-const { resolveReference, rootFromNativeEtag } = require('./manifest-fetcher');
+const { resolveReference, rootFromNativeEtag, readCapped } = require('./manifest-fetcher');
+
+describe('readCapped', () => {
+  test('returns a body within the cap and refuses one past it without buffering it', async () => {
+    const small = new Response(Buffer.alloc(100, 0x61));
+    expect((await readCapped(small, 100)).length).toBe(100);
+    // Streamed past the cap: the reader is cancelled at the first chunk over.
+    let pulled = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        pulled++;
+        if (pulled > 10) controller.close();
+        else controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    expect(await readCapped(new Response(stream), 2048)).toBeNull();
+    expect(pulled).toBeLessThan(10);
+    // A declared length over the cap is refused before any read.
+    const declared = new Response(Buffer.alloc(10), { headers: { 'content-length': '5000' } });
+    expect(await readCapped(declared, 1000)).toBeNull();
+    // A response without a stream (test doubles) falls back to arrayBuffer.
+    const plain = { headers: {}, arrayBuffer: async () => new Uint8Array(3).buffer };
+    expect((await readCapped(plain, 3)).length).toBe(3);
+    expect(await readCapped(plain, 2)).toBeNull();
+  });
+});
 
 const CID = 'bafybeihw76npioufgxqelcbdub6dmucs6jqj6dp2izy4ufsfpmnademqia';
 const KEY = 'k51qzi5uqu5dlgsh7j1d3xsjtht8mbn5drrl3man1k6eypsmcxvhuzz6qyk79c';

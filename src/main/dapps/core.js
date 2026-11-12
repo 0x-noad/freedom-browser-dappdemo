@@ -22,7 +22,7 @@ const dappsStore = require('./dapps-store');
 const grants = require('./grants-store');
 const activity = require('./activity-log');
 const registry = require('./capability-registry');
-const { fetchManifest } = require('./manifest-fetcher');
+const { fetchManifest, readCapped } = require('./manifest-fetcher');
 const { filesService } = require('./files-service');
 const { PromptBroker } = require('./prompt-broker');
 const { RateLimiter } = require('./rate-limiter');
@@ -35,6 +35,7 @@ const SPEC_VERSION = registry.SPEC_VERSION;
 const HOST = 'freedom';
 const READ_TIMEOUT_MS = 60000;
 const WRITE_TIMEOUT_MS = 300000;
+const FETCH_MAX_BYTES = 50 * 1024 * 1024;
 const MAX_SUBSCRIPTIONS = 60;
 const FILES_WRITE_METHODS = new Set([
   'files_write',
@@ -55,9 +56,17 @@ const byteBudget = new RateLimiter({ maxCalls: Infinity, maxBytes: 512 * 1024 * 
 // Per-document state, reset on navigation.
 const docStates = new WeakMap();
 const watchedGuests = new WeakSet();
-// Manifest fetch results for sites that are not (yet) added, keyed by dapp key.
+// Manifest fetch results for sites that are not (yet) added, keyed by dapp
+// key. Bounded: the oldest entry goes once the map holds SITE_CACHE_MAX.
+const SITE_CACHE_MAX = 200;
 const siteCache = new Map();
 const inflight = new Map();
+
+function cacheSite(key, entry) {
+  siteCache.delete(key);
+  siteCache.set(key, entry);
+  while (siteCache.size > SITE_CACHE_MAX) siteCache.delete(siteCache.keys().next().value);
+}
 
 function settings() {
   if (!settingsStore) return {};
@@ -154,7 +163,7 @@ async function checkSite(desc, ses, { force = false } = {}) {
       result = { status: 'unresolved', reference: null, errors: [String(err?.message || err)] };
     }
     if (!rec) {
-      siteCache.set(key, { at: Date.now(), result, desc });
+      cacheSite(key, { at: Date.now(), result, desc });
       broadcastChanged(key);
       return result;
     }
@@ -846,9 +855,9 @@ async function handleCore(guest, desc, method, p) {
         res.headers.forEach((v, k) => {
           headers[k] = v;
         });
-        const ab = await res.arrayBuffer();
-        if (ab.byteLength > 50 * 1024 * 1024) throw E.invalidParams('payload_too_large');
-        return { status: res.status, headers, bytes: new Uint8Array(ab) };
+        const body = await readCapped(res, FETCH_MAX_BYTES);
+        if (!body) throw E.invalidParams('payload_too_large');
+        return { status: res.status, headers, bytes: new Uint8Array(body) };
       } catch (err) {
         if (err instanceof DappError) throw err;
         if (controller.signal.aborted) throw E.internal('timeout', 'The fetch timed out');
@@ -964,12 +973,16 @@ async function handleFiles(guest, desc, method, p) {
       return out;
     }
     case 'files_copy': {
+      // The byte budget is charged on the source's size before anything is
+      // written, so an over-budget call changes nothing.
+      if (!p.from || typeof p.from !== 'object' || !p.to) throw E.invalidParams('invalid_params');
+      const src = filesService.locate(ctx, p.from.root, p.from.author, p.from.name);
+      const retry = byteBudget.charge(key, src.entry.size);
+      if (retry !== null) throw E.rateLimited(retry);
       const out = await withTimeout(
         Promise.resolve().then(() => filesService.copy(ctx, p)),
         WRITE_TIMEOUT_MS
       );
-      const retry = byteBudget.charge(key, out.size);
-      if (retry !== null) throw E.rateLimited(retry);
       activity.record(key, {
         provider: 'files',
         action: 'copy',
@@ -988,9 +1001,10 @@ async function handleFiles(guest, desc, method, p) {
       return out;
     }
     case 'files_read': {
-      const out = filesService.read(ctx, p);
-      const retry = byteBudget.charge(key, out.size);
+      const src = filesService.locate(ctx, p.root, p.author, p.name);
+      const retry = byteBudget.charge(key, src.entry.size);
       if (retry !== null) throw E.rateLimited(retry);
+      const out = filesService.read(ctx, p);
       return {
         ...out,
         bytes: new Uint8Array(out.bytes.buffer, out.bytes.byteOffset, out.bytes.byteLength),
@@ -1052,6 +1066,7 @@ function tileFor(rec) {
     pending: rec.pending ? rec.pending.kind : null,
     addedAt: rec.addedAt,
     capabilityCount: grant.capabilities.length,
+    usage: usageFor(rec.key),
   };
 }
 
@@ -1502,8 +1517,22 @@ function isUnifiedDapp(originKey) {
   return Boolean(cached && cached.result.status === 'ok');
 }
 
-/** For the Swarm and Radicle paths: a core rule that blocks a shipped call, or null. */
-function shippedCallRefusal(origin, provider) {
+// The `data.reason` a shipped provider gives for a tier an added dapp does
+// not hold (providers/swarm.md §7); other tiers are governed by the shipped
+// connection grant alone.
+const TIER_NOT_GRANTED = {
+  'swarm:feeds': 'feed_not_granted',
+  'swarm:signing': 'feed_not_granted',
+  'swarm:messaging': 'messaging_not_granted',
+};
+
+/**
+ * For the Swarm and Radicle paths: a core rule that blocks a shipped call, or
+ * null. With `tier`, the call also needs the row `<provider>:<tier>` from the
+ * unified sheet (§6.14): an added dapp's rows come from that sheet alone, so
+ * a tier it does not hold is refused here whatever the shipped store says.
+ */
+function shippedCallRefusal(origin, provider, tier = null) {
   const key = origin;
   const rec = key ? dappsStore.get(key) : null;
   if (!rec) return null;
@@ -1517,7 +1546,27 @@ function shippedCallRefusal(origin, provider) {
   const anyEnabled = grant.capabilities.some((c) => c.id.startsWith(`${provider}:`) && c.enabled);
   if (row && !anyEnabled)
     return { code: 4100, message: 'Not authorized', data: { reason: 'disabled' } };
+  const id = tier ? `${provider}:${tier}` : null;
+  if (id && TIER_NOT_GRANTED[id] && !grant.capabilities.some((c) => c.id === id)) {
+    return {
+      code: 4100,
+      message: `This dapp does not hold ${id}`,
+      data: { reason: TIER_NOT_GRANTED[id] },
+    };
+  }
   return null;
+}
+
+/**
+ * True when `origin` is an added dapp that holds `<provider>:<tier>` without
+ * always-allow, so a per-call action must have been shown to the user
+ * (SPEC.md §6.2). The shipped paths refuse an action that reports no prompt.
+ */
+function shippedPromptRequired(origin, provider, tier) {
+  const key = origin;
+  if (!key || !dappsStore.get(key)) return false;
+  const row = grants.heldRow(key, `${provider}:${tier}`);
+  return Boolean(row) && !row.alwaysAllow;
 }
 
 /** Publish hook (providers/files.md §8.6): called by the Swarm publish path with the bytes' CID. */
@@ -1541,6 +1590,7 @@ module.exports = {
   registerDappsIpc,
   isUnifiedDapp,
   shippedCallRefusal,
+  shippedPromptRequired,
   onSwarmPublished,
   recordShippedActivity,
   removeDapp,
