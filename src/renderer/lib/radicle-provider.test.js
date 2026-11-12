@@ -88,6 +88,10 @@ const loadProvider = async (options = {}) => {
     isTabAgentOwned: jest.fn((tabId) => options.agentOwnedTabId === tabId),
   }));
   jest.doMock('./radicle-consent.js', () => consentMocks);
+  // Whether the origin is a dapp added through window.dapp (dapps-tab.js).
+  jest.doMock('./dapps-tab.js', () => ({
+    isAddedDapp: jest.fn(() => options.addedDapp === true),
+  }));
 
   const mod = await import('./radicle-provider.js');
   // Let the async settings read land so the feature gate opens.
@@ -185,6 +189,50 @@ describe('radicle-provider', () => {
         result: 'ok',
         error: null,
       });
+    });
+
+    test('a dapp added through window.dapp is prompted per write with the content', async () => {
+      const { webview, sendRequest, consentMocks, execute } = await loadProvider({
+        permission: { origin: 'https://app.example' },
+        signingGrant: true,
+        addedDapp: true,
+      });
+      const params = { rid: 'rad:zExample', title: 'Bug', description: 'Steps' };
+
+      sendRequest({ id: 14, method: 'radicle_createIssue', params });
+      await flushMicrotasks();
+
+      expect(consentMocks.showRadicleSigningApproval).not.toHaveBeenCalled();
+      expect(consentMocks.showRadicleSignedWriteApproval).toHaveBeenCalledWith(
+        'https://app.example',
+        'radicle_createIssue',
+        params,
+        webview
+      );
+      expect(execute).toHaveBeenCalledWith('radicle_createIssue', params, 'https://app.example', {
+        webContentsId: 41,
+        approval: 'user',
+      });
+    });
+
+    test("an added dapp's signing always-allow answers the write without a prompt", async () => {
+      const { sendRequest, consentMocks, execute } = await loadProvider({
+        permission: { origin: 'https://app.example' },
+        signingGrant: true,
+        addedDapp: true,
+        autoApprove: true,
+      });
+
+      sendRequest({ id: 15, method: 'radicle_commentIssue', params: { body: 'Same here' } });
+      await flushMicrotasks();
+
+      expect(consentMocks.showRadicleSignedWriteApproval).not.toHaveBeenCalled();
+      expect(execute).toHaveBeenCalledWith(
+        'radicle_commentIssue',
+        { body: 'Same here' },
+        'https://app.example',
+        { webContentsId: 41, approval: 'auto' }
+      );
     });
 
     test('the signing grant answers writes from a user tab without a prompt', async () => {

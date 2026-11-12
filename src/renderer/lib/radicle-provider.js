@@ -10,6 +10,7 @@
 
 import { getPermissionKey } from './dapp-provider.js';
 import { getDisplayUrlForWebview, isTabAgentOwned } from './tabs.js';
+import { isAddedDapp } from './dapps-tab.js';
 import { trackGuestMainFrame, isFromGuestMainFrame } from './guest-main-frame.js';
 import {
   showRadicleConnect,
@@ -160,7 +161,14 @@ async function handleRadicleRequest(webview, request) {
         // The grant answers a write without a prompt, except on a tab in
         // Agent custody: there the user approves each write's content
         // (main refuses a grant-answered write on its own custody reading).
-        const prompted = isTabAgentOwned?.(Number(webview.dataset?.tabId)) === true;
+        // A dapp added through window.dapp holds radicle:signing per call
+        // (providers/radicle.md §3): each write prompts with its content
+        // unless the row's always-allow is on.
+        const agentHeld = isTabAgentOwned?.(Number(webview.dataset?.tabId)) === true;
+        const prompted =
+          agentHeld ||
+          (isAddedDapp(permissionKey) &&
+            !(await window.radiclePermissions.getAutoApprove(permissionKey, 'signing')));
         if (prompted) {
           await showRadicleSignedWriteApproval(permissionKey, method, params, webview);
           assertSameDocument();
