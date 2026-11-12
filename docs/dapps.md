@@ -49,7 +49,10 @@ removes all of it. Fixtures: `test-dapps/README.md`.
 The Files data key is wrapped by Electron's `safeStorage` and kept as
 `dapp-files/key.enc`. On a weak (`basic_text`) or absent credential store the
 provider still works and the pane summary and every details page show a
-persistent "not protected by the OS keychain" warning (SPEC.md §8.1).
+persistent "not protected by the OS keychain" warning (SPEC.md §8.1). With no
+store at all the key is kept plain in a user-only file (`FDK0` envelope) and
+is wrapped on the first start that has a store; the key itself is unchanged,
+so stored files need no re-encryption.
 
 ## Not done yet
 

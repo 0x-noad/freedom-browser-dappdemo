@@ -82,6 +82,32 @@ test('no credential store at all still stores, reporting no protection, and relo
   }
 });
 
+test('a plain key is wrapped the first time a credential store is available', () => {
+  const { safeStorage } = require('electron');
+  const orig = safeStorage.isEncryptionAvailable;
+  safeStorage.isEncryptionAvailable = () => false;
+  let k1;
+  try {
+    k1 = cs.getProfileKey();
+    expect(cs.keyProtection()).toBe('none');
+  } finally {
+    safeStorage.isEncryptionAvailable = orig;
+  }
+  const keyPath = path.join(tmpDir, 'dapp-files', 'key.enc');
+  expect(fs.readFileSync(keyPath).subarray(0, 4).toString('latin1')).toBe('FDK0');
+  // Files written under the plain key stay readable: the key is unchanged.
+  const blob = cs.encrypt(k1, Buffer.from('kept'), 'name-hash');
+  cs._reset();
+  const k2 = cs.getProfileKey();
+  expect(k2.equals(k1)).toBe(true);
+  expect(cs.keyProtection()).toBe('os');
+  expect(fs.readFileSync(keyPath).subarray(0, 4).toString('latin1')).toBe('FDK1');
+  expect(cs.decrypt(k2, blob, 'name-hash').toString()).toBe('kept');
+  cs._reset();
+  expect(cs.getProfileKey().equals(k1)).toBe(true);
+  expect(cs.keyProtection()).toBe('os');
+});
+
 test('reads a wrapped key written without an envelope', () => {
   const { safeStorage } = require('electron');
   const dir = path.join(tmpDir, 'dapp-files');

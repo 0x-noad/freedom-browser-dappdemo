@@ -26,8 +26,9 @@ let unavailableReason = null;
 
 // Key-file envelopes: 'FDK1' + a safeStorage blob (the credential store wraps
 // the key); 'FDK0' + the key in hex when the host has no credential store at
-// all (SPEC.md §8.1: store anyway, warn persistently). A file with neither
-// prefix is an early wrapped key written without an envelope.
+// all (SPEC.md §8.1: store anyway, warn persistently; wrapped on the first
+// start with a store). A file with neither prefix is an early wrapped key
+// written without an envelope.
 const ENVELOPE_WRAPPED = Buffer.from('FDK1', 'latin1');
 const ENVELOPE_PLAIN = Buffer.from('FDK0', 'latin1');
 
@@ -42,7 +43,11 @@ function filesRoot() {
  * the surfaces warn on 'weak' and 'none'.
  */
 function keyProtection() {
-  if (cachedProtection) return cachedProtection;
+  return cachedProtection || storeProtection();
+}
+
+/** The credential store's protection right now, ignoring what the key file says. */
+function storeProtection() {
   try {
     if (!safeStorage?.isEncryptionAvailable?.()) return 'none';
     const backend = safeStorage.getSelectedStorageBackend?.();
@@ -61,18 +66,22 @@ function readKeyFile(raw) {
   if (raw.length > 4 && raw.subarray(0, 4).equals(ENVELOPE_PLAIN)) {
     return { key: Buffer.from(raw.subarray(4).toString('latin1'), 'hex'), protection: 'none' };
   }
-  const blob = raw.length > 4 && raw.subarray(0, 4).equals(ENVELOPE_WRAPPED) ? raw.subarray(4) : raw;
+  const blob =
+    raw.length > 4 && raw.subarray(0, 4).equals(ENVELOPE_WRAPPED) ? raw.subarray(4) : raw;
   const hex = safeStorage.decryptString(Buffer.from(blob));
-  return { key: Buffer.from(hex, 'hex'), protection: keyProtection() };
+  return { key: Buffer.from(hex, 'hex'), protection: storeProtection() };
 }
 
 function writeKeyFile(keyPath, key) {
-  const protection = keyProtection();
+  const protection = storeProtection();
   let body;
   if (protection === 'none') {
     body = Buffer.concat([ENVELOPE_PLAIN, Buffer.from(key.toString('hex'), 'latin1')]);
   } else {
-    body = Buffer.concat([ENVELOPE_WRAPPED, Buffer.from(safeStorage.encryptString(key.toString('hex')))]);
+    body = Buffer.concat([
+      ENVELOPE_WRAPPED,
+      Buffer.from(safeStorage.encryptString(key.toString('hex'))),
+    ]);
   }
   const tmp = `${keyPath}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, body, { mode: 0o600 });
@@ -99,6 +108,20 @@ function getProfileKey() {
       if (key.length !== 32) throw new Error('bad key length');
       cachedKey = key;
       cachedProtection = protection;
+      // A key kept plain because no credential store existed (FDK0) is
+      // wrapped the first time one is available (SPEC.md §8.1: the envelope
+      // says which form the key is in so the host can upgrade it). The key
+      // itself does not change, so nothing stored needs re-encrypting.
+      if (protection === 'none' && storeProtection() !== 'none') {
+        try {
+          cachedProtection = writeKeyFile(keyPath, key);
+          console.info(
+            `[dapps] files key now wrapped by the credential store (${cachedProtection})`
+          );
+        } catch (err) {
+          console.warn('[dapps] could not wrap the plain files key:', err?.message || err);
+        }
+      }
       return cachedKey;
     }
     const key = crypto.randomBytes(32);
