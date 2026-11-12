@@ -193,8 +193,27 @@ function requireRidParam(params) {
   return fullRid;
 }
 
+// Whether the node already holds a seeding policy for `rid`; a lookup that
+// fails counts as seeded, so a dapp never gains a repo it cannot be shown to
+// have started seeding.
+async function alreadySeeded(rid) {
+  try {
+    const repos = await embedded.listSeededRepos();
+    return !Array.isArray(repos) || repos.some((repo) => repo?.rid === rid);
+  } catch (err) {
+    log.warn(`[Radicle] Could not read seeding policies for ${rid}:`, err.message);
+    return true;
+  }
+}
+
 async function handleSeed(origin, params, onSeedStatus) {
   const rid = requireRidParam(params);
+  // Seed record (providers/radicle.md §8, §10.3): a dapp added through
+  // window.dapp owns the repos it started seeding. A repo seeded before this
+  // call, by hand or by another dapp, is never attributed to it, so its
+  // unseed keeps prompting as user-seeded.
+  const claim =
+    dappsCore().isUnifiedDapp(origin) && !permissions.seedOwner(rid) && !(await alreadySeeded(rid));
   const result = onSeedStatus
     ? await seedRepository(rid, onSeedStatus)
     : await seedRepository(rid);
@@ -203,11 +222,7 @@ async function handleSeed(origin, params, onSeedStatus) {
       reason: 'seed_failed',
     });
   }
-  // Seed record (providers/radicle.md §8): a dapp added through window.dapp
-  // owns the repos it asked to seed; a repo seeded by hand has no record.
-  if (dappsCore().isUnifiedDapp(origin) && !permissions.seedOwner(rid)) {
-    permissions.recordSeed(origin, rid);
-  }
+  if (claim) permissions.recordSeed(origin, rid);
   return { rid, seeded: true, status: result.status };
 }
 

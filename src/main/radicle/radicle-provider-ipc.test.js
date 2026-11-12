@@ -84,6 +84,12 @@ jest.mock('./cob-service', () => {
   };
 });
 
+jest.mock('../dapps/core', () => ({
+  isUnifiedDapp: jest.fn(() => false),
+  shippedCallRefusal: jest.fn(() => null),
+  recordShippedActivity: jest.fn(),
+}));
+
 jest.mock('./radicle-permissions', () => ({
   getPermission: jest.fn(() => ({ origin: 'test', signing: false })),
   hasSigningGrant: jest.fn(() => false),
@@ -99,6 +105,8 @@ const { executeRadicleMethod, registerRadicleProviderIpc } = require('./radicle-
 const manager = require('../radicle-manager');
 const cob = require('./cob-service');
 const permissions = require('./radicle-permissions');
+const dappsCore = require('../dapps/core');
+const embedded = require('../radicle-embedded');
 
 const ORIGIN = 'bzz://canopyref';
 const RID = 'rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5';
@@ -525,5 +533,40 @@ describe('signing tier', () => {
     const withoutGrant = await executeRadicleMethod('radicle_getNodeStatus', {}, ORIGIN);
     expect(withoutGrant.nid).toBeUndefined();
     expect(withoutGrant.alias).toBe('me');
+  });
+});
+
+describe('seed record (providers/radicle.md §8, §10.3)', () => {
+  const FRESH = 'rad:z2NoSuchRepoHereXyzAbcDefGhJkm';
+
+  beforeEach(() => {
+    // Earlier cases leave a failing seed implementation behind; the dapp
+    // flag is per case.
+    manager.seedRepository.mockResolvedValue({ success: true, status: mockSeedFetchStatus });
+    dappsCore.isUnifiedDapp.mockReturnValue(false);
+  });
+
+  test('a dapp is recorded against a repo it starts seeding', async () => {
+    dappsCore.isUnifiedDapp.mockReturnValue(true);
+    await executeRadicleMethod('radicle_seed', { rid: FRESH }, ORIGIN);
+    expect(permissions.recordSeed).toHaveBeenCalledWith(ORIGIN, FRESH);
+  });
+
+  test('a repo already seeded by the user is never attributed to the dapp', async () => {
+    dappsCore.isUnifiedDapp.mockReturnValue(true);
+    await executeRadicleMethod('radicle_seed', { rid: RID }, ORIGIN);
+    expect(permissions.recordSeed).not.toHaveBeenCalled();
+  });
+
+  test('a seeding-policy lookup that fails records nothing', async () => {
+    dappsCore.isUnifiedDapp.mockReturnValue(true);
+    embedded.listSeededRepos.mockRejectedValueOnce(new Error('node busy'));
+    await executeRadicleMethod('radicle_seed', { rid: FRESH }, ORIGIN);
+    expect(permissions.recordSeed).not.toHaveBeenCalled();
+  });
+
+  test('a shipped (non-dapp) origin never records a seed', async () => {
+    await executeRadicleMethod('radicle_seed', { rid: FRESH }, ORIGIN);
+    expect(permissions.recordSeed).not.toHaveBeenCalled();
   });
 });
