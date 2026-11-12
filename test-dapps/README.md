@@ -196,15 +196,23 @@ The fixtures run `git init -b main`, which needs git 2.28 or newer; a stale
 `/usr/local/bin/git` (2.23) shadowing Apple's git made the first run here
 fail until Apple's came first (`PATH=/usr/bin:$PATH`).
 
-Live result, 2026-11-11: every check passes. The unified sheet carried the
+Live result, 2026-11-12: every check passes. The unified sheet carried the
 two Radicle rows, `radicle_requestAccess` resolved in 2 ms without the shipped
 prompt, the seed prompt named the RID, and the unseed prompt read "you seeded
 this yourself", since the fixture repo was imported by the identity before the
 dapp asked to seed it. That last point exposed a bug the run fixed: a dapp's
 `radicle_seed` of a repo already seeded used to claim the repo for the dapp
 (providers/radicle.md §10.3 forbids it), so the unseed prompted as
-dapp-seeded. The signed-write button (`radicle_createIssue`) is not pressed by
-the spec.
+dapp-seeded.
+
+The spec then presses the fixture's write button: with `radicle:signing` held
+per call (always-allow off) the write prompts on the shipped screen with its
+title and description ("Open this issue as you?"), `radicle_createIssue`
+returns the issue id, and the issue reads back through the `rad:` scheme
+(`fetch("rad:<rid>/issues")` from the dapp page). The isolated node keeps the
+issue on this machine. This exposed a second gap, also fixed: a dapp's signed
+writes used to go through on the tier grant alone, without the per-write
+prompt providers/radicle.md §3 asks for when always-allow is off.
 
 ### web3 (`web3://`)
 

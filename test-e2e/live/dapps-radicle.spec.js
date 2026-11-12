@@ -83,7 +83,12 @@ function approveNodePrompts(window, isDone) {
             .locator('#radicle-consent-wants')
             .textContent()
             .catch(() => '')) || '';
-        titles.push(`${title.trim()} — ${wants.trim()}`);
+        const allows =
+          (await window
+            .locator('#radicle-consent-allows')
+            .textContent()
+            .catch(() => '')) || '';
+        titles.push(`${title.trim()} — ${wants.trim()} — ${allows.trim().replace(/\s+/g, ' ')}`);
         await window
           .locator('#radicle-consent-approve')
           .click()
@@ -187,5 +192,44 @@ test.describe('live window.dapp with the Radicle provider', () => {
     // The fixture repo was imported by this identity, so its unseed prompted
     // as user-seeded (providers/radicle.md §3).
     expect(seen.some((p) => /stop seeding/i.test(p) && /seeded this yourself/i.test(p))).toBe(true);
+
+    // Signed write: radicle:signing is held per call (always-allow off), so
+    // the write prompts with its content, lands on the isolated node, and
+    // reads back through the rad: scheme.
+    const before = rows.length;
+    let writeDone = false;
+    const writePrompts = approveNodePrompts(window, () => writeDone);
+    try {
+      await evalInActiveWebview(window, 'document.querySelector("#write").click(); "clicked"');
+      await expect
+        .poll(async () => ((await evalInActiveWebview(window, READ_ROWS)) || []).length, {
+          message: 'Waiting for the write check to settle',
+          timeout: 60_000,
+        })
+        .toBe(before + 1);
+    } finally {
+      writeDone = true;
+    }
+    const writeSeen = await writePrompts;
+    const writeRow = (await evalInActiveWebview(window, READ_ROWS))[before];
+    console.log(
+      `[dapps-radicle live] ${writeRow.result.padEnd(4)} ${writeRow.name} — ${writeRow.detail}`
+    );
+    for (const p of writeSeen) console.log(`[dapps-radicle live] prompt: ${p}`);
+    expect(writeRow).toMatchObject({ result: 'pass' });
+    expect(writeRow.detail).toMatch(/^issue id=[0-9a-f]{40}$/);
+    expect(writeSeen).toHaveLength(1);
+    expect(writeSeen[0]).toMatch(/Open this issue as you\?/);
+    expect(writeSeen[0]).toMatch(/Title: FreedomBrowserDappSpec conformance check/);
+
+    const issueId = writeRow.detail.slice('issue id='.length);
+    // rid is already `rad:z…`; the scheme's URN form is rad:<rid-without-prefix>/<path>.
+    const issues = await evalInActiveWebview(
+      window,
+      `fetch("rad:${rid.replace(/^rad:/, '')}/issues").then((r) => r.text())`
+    );
+    testInfo.annotations.push({ type: 'issues', description: String(issues).slice(0, 2000) });
+    expect(String(issues)).toContain(issueId);
+    expect(String(issues)).toContain('FreedomBrowserDappSpec conformance check');
   });
 });

@@ -64,7 +64,8 @@ persistent "not protected by the OS keychain" warning (SPEC.md §8.1).
   (`test-e2e/dapps-ipfs.spec.js`).
 - Not exercised live: Swarm publish, feeds and messaging through a dapp
   (Bee's dev mode refuses direct uploads and the test profile has no vault;
-  they need a Freedom with postage and a vault) and Radicle signed writes.
+  they need a Freedom with postage and a vault). Radicle signed writes are
+  covered on the isolated node.
 - Upstream has no Settings-page list of Swarm or Radicle grants; the per-site
   Swarm permission screen (Wallet tab → Manage) is where SPEC.md §10.6's
   hand-off to the details page lives.
