@@ -130,5 +130,75 @@ pinned on Pinata, name published from a local Kubo 0.39):
   freshly pinned build took about nine minutes to become fetchable through
   delegated routing.
 
+## Live runs on Swarm, Radicle and web3
+
+### Swarm (`bzz://`)
+
+`swarm/` is published to Swarm as a folder from a Freedom instance with
+postage (upload the folder itself as the root, so `freedom-manifest.json` sits
+at `/`); the result is a 64-hex reference. The live spec opens
+`bzz://<reference>/` on the managed Ant node, adds the dapp from the unified
+sheet (files:private and the four Swarm rows), runs the fixture's battery and
+checks the recorded reference `bzz:<reference>`:
+
+```bash
+FREEDOM_LIVE_DAPP_BZZ=<reference> npx playwright test --project=live test-e2e/live/dapps-swarm.spec.js
+```
+
+It needs the Ant binary (`npm run ant:download`). The run starts a fresh Ant
+with an empty data dir and therefore no postage batch, so the fixture's
+publish, feed and GSOC checks report **skipped** (the fixture skips every
+postage-spending check when `swarm_getCapabilities` says the node cannot
+publish) and the read-side checks are what the spec asserts. A Bee/Ant node
+already serving on `127.0.0.1:1633` is adopted instead (the live fixtures seed
+that decision); with a usable batch on it the write checks run and are
+asserted too.
+
+**Published for the suite:** pending; the default reference goes into
+`test-e2e/live/dapps-swarm.spec.js` once the folder is published.
+
+### Radicle
+
+`test-e2e/live/dapps-radicle.spec.js` serves `radicle/` under the development
+realm (`http://radicle.localhost:<port>/`, dapp `dev:radicle`) against the
+isolated, pre-baked Radicle node `test-e2e/radicle-fixtures.js` builds (fresh
+identity, no peers, a two-commit fixture repo), so seeding and unseeding never
+reach the public network. It needs the libradicle addon (`npm run
+radicle:download`); the canopy build those fixtures also look for is not used.
+
+```bash
+npx playwright test --project=live test-e2e/live/dapps-radicle.spec.js
+```
+
+The fixtures run `git init -b main`, which needs git 2.28 or newer; a stale
+`/usr/local/bin/git` (2.23) shadowing Apple's git made the first run here
+fail until Apple's came first (`PATH=/usr/bin:$PATH`).
+
+Live result, 2026-11-11: every check passes. The unified sheet carried the
+two Radicle rows, `radicle_requestAccess` resolved in 2 ms without the shipped
+prompt, the seed prompt named the RID, and the unseed prompt read "you seeded
+this yourself", since the fixture repo was imported by the identity before the
+dapp asked to seed it. That last point exposed a bug the run fixed: a dapp's
+`radicle_seed` of a repo already seeded used to claim the repo for the dapp
+(providers/radicle.md §10.3 forbids it), so the unseed prompted as
+dapp-seeded. The signed-write button (`radicle_createIssue`) is not pressed by
+the spec.
+
+### web3 (`web3://`)
+
+`test-e2e/live/dapps-web3.spec.js` opens the ERC-8244 example app
+`docs/protocols/onchain-apps.md` names, read from Ethereum mainnet through the
+chain-data router, and checks the dapp surface of a site with no manifest on a
+dapp scheme (`FREEDOM_LIVE_WEB3_APP` picks another contract):
+
+```bash
+npx playwright test --project=live test-e2e/live/dapps-web3.spec.js
+```
+
+Live result, 2026-11-11 (4 s): `window.dapp` is an object with `dapp_fetch`
+(web3 only, SPEC.md §7.14); `dapp_getManifest` and `dapp_requestCapabilities`
+reject `4100 no_manifest`; `dapp_getProviders` lists files, radicle and swarm;
+no battery indicator in the chrome.
+
 `_tools/sign-manifest.js <manifest.json> <seed-hex|->` signs a manifest
 (SPEC.md §4.6) with the host's own canonicaliser and verifier.

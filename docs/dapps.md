@@ -53,13 +53,18 @@ persistent "not protected by the OS keychain" warning (SPEC.md §8.1).
 
 ## Not done yet
 
-- Live checks on `bzz://` and `web3://` origins. `ipfs://`, `ipns://` and the
-  ipns update notice are verified on the real node
-  (`test-e2e/live/dapps-ipfs.spec.js`, results in `test-dapps/README.md`); the
-  harness covers the key forms, the root reference, the reference-driven
-  notice and the manifest-hash fallback (`test-e2e/dapps-ipfs.spec.js`).
-- Swarm publish, feeds and Radicle seed/write flows against real nodes
-  (providers/swarm.md and providers/radicle.md conformance checklists).
+- Live `bzz://` check: the spec is in place (`test-e2e/live/dapps-swarm.spec.js`)
+  and waits for the published reference of `test-dapps/swarm`. `ipfs://`,
+  `ipns://` and the ipns update notice are verified on the real node
+  (`test-e2e/live/dapps-ipfs.spec.js`), `web3://` on mainnet
+  (`test-e2e/live/dapps-web3.spec.js`), Radicle seed and unseed against the
+  isolated native node (`test-e2e/live/dapps-radicle.spec.js`); results in
+  `test-dapps/README.md`. The harness covers the key forms, the root
+  reference, the reference-driven notice and the manifest-hash fallback
+  (`test-e2e/dapps-ipfs.spec.js`).
+- Swarm publish, feeds and messaging through a dapp need a node with postage;
+  the live run adopts a Bee/Ant on `127.0.0.1:1633` for that. Radicle signed
+  writes (`radicle_createIssue` and friends) are not exercised live.
 - Upstream has no Settings-page list of Swarm or Radicle grants; the per-site
   Swarm permission screen (Wallet tab → Manage) is where SPEC.md §10.6's
   hand-off to the details page lives.

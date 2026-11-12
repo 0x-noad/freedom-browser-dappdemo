@@ -52,15 +52,21 @@
       return `connected in ${ms} ms; origin=${r.origin}`;
     });
 
+    let canPublish = false;
     await test('swarm_getCapabilities reports canPublish or a node reason', async () => {
       const c = await swarm.getCapabilities();
-      if (!c.canPublish) throw skip(`node not ready to publish: ${c.reason}`);
+      canPublish = c.canPublish === true;
+      if (!canPublish) throw skip(`node not ready to publish: ${c.reason}`);
       return `canPublish; limits.maxDataBytes=${c.limits.maxDataBytes}`;
     });
+    // Publishing, feed writes and GSOC sends all spend postage: on a node
+    // without a usable batch they are skipped rather than failed.
+    const needsPostage = () => { if (!canPublish) throw skip('node cannot publish: no usable postage batch'); };
 
     let published = null;
     if (has('swarm:publish') && has('files:private')) {
       await test('publish hook: swarm_publishData of a stored file’s bytes marks the file published (verified: true)', async () => {
+        needsPostage();
         const data = `spec-check ${Date.now()}`;
         const w = await dapp.files.write({ root: 'private', name: 'published.txt', data, type: 'text/plain' });
         await dapp.files.subscribe({ root: 'private' });
@@ -85,6 +91,7 @@
 
     if (has('swarm:feeds')) {
       await test('swarm_createFeed + writeFeedEntry + readFeedEntry round-trip', async () => {
+        needsPostage();
         const f = await swarm.createFeed({ name: 'spec-check' });
         const { index } = await swarm.writeFeedEntry({ name: 'spec-check', data: 'entry ' + Date.now() });
         const e = await swarm.readFeedEntry({ name: 'spec-check' });
@@ -103,6 +110,7 @@
 
     if (has('swarm:messaging')) {
       await test('swarm_subscribe (gsoc) then swarm_sendGsoc delivers a message event', async () => {
+        needsPostage();
         const topic = 'freedom-dapp-spec/check/' + Math.random().toString(36).slice(2);
         const sub = await swarm.subscribe({ kind: 'gsoc', topic });
         const ev = new Promise((resolve, reject) => {
