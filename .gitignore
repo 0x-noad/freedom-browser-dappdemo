@@ -42,3 +42,6 @@ test-results/
 /states_[0-9]*
 /sync_[0-9]*_[0-9]*
 /tx_cache_[0-9]*
+
+# Bee binary for the live Swarm dapp run (test-dapps/_tools/fetch-bee.js)
+bee-bin/

@@ -533,9 +533,13 @@ test.describe('window.dapp in the development realm', () => {
     await evalInGuest(
       window,
       url,
-      'window.__a = window.swarm.requestAccess().then(() => "connected", (e) => e.code); "sent"'
+      'window.__a = undefined; window.swarm.requestAccess().then(() => { window.__a = "connected"; }, (e) => { window.__a = e.code; }); "sent"'
     );
     await expect(window.locator('#sidebar-swarm-connect')).toBeVisible({ timeout: 10000 });
+    // The prompt waits for the user: nothing else settles it.
+    await window.waitForTimeout(6000);
+    expect(await evalInGuest(window, url, 'window.__a')).toBeUndefined();
+    await expect(window.locator('#sidebar-swarm-connect')).toBeVisible();
     await window.locator('#swarm-connect-reject').click();
     expect(await evalInGuest(window, url, 'window.__a')).toBe(4001);
   });

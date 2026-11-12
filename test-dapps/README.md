@@ -16,7 +16,7 @@ Bare `http://localhost:8768/` lists the fixtures.
 | `core/`       | SPEC.md core: detection, `dapp_*` methods, error shape, consent, decline cache, events, update notice (bump the version in its manifest and reload)                                                                                                               | nothing                                                                 |
 | `files/`      | every `files_*` method, scopes, conditional writes, type sniffing, quota and rate-limit errors, change events (copied from `FreedomBrowserDappSpec/examples/files`)                                                                                               | nothing                                                                 |
 | `signed/`     | a signed manifest; re-sign with `_tools/sign-manifest.js` under another seed to raise the signing-key warning                                                                                                                                                     | nothing                                                                 |
-| `swarm/`      | the four Swarm rows on the unified sheet, `swarm_requestAccess` without a second prompt, publish and the publish hook, feeds, messaging (copied from the spec's examples)                                                                                         | a running Bee/Ant node with a usable postage batch for the write checks |
+| `swarm/`      | the four Swarm rows on the unified sheet, `swarm_requestAccess` without a second prompt, publish and the publish hook, feeds, messaging (copied from the spec's examples; write checks skip on a node without postage)                                        | a running Bee/Ant node with a usable postage batch for the write checks |
 | `radicle/`    | the two Radicle rows, seed records, the unseed rule (copied from the spec's examples)                                                                                                                                                                             | the Radicle integration enabled; a public RID                           |
 | `ipfs/`       | a dapp on a content-addressed origin: key form (`ipfs://<cid>`, `ipns://<key>`, bare name), the root reference from `X-Ipfs-Roots`, the reference-driven update notice on ipns and the manifest-hash fallback without a roots header; also the live fixture below | nothing in the harness; a pinned copy for the live run                  |
 | `nomanifest/` | a site with no manifest: `window.dapp` exists, public tier only, `4100 no_manifest` on a request                                                                                                                                                                  | nothing                                                                 |
@@ -134,28 +134,50 @@ pinned on Pinata, name published from a local Kubo 0.39):
 
 ### Swarm (`bzz://`)
 
-`swarm/` is published to Swarm as a folder from a Freedom instance with
-postage (upload the folder itself as the root, so `freedom-manifest.json` sits
-at `/`); the result is a 64-hex reference. The live spec opens
-`bzz://<reference>/` on the managed Ant node, adds the dapp from the unified
-sheet (files:private and the four Swarm rows), runs the fixture's battery and
-checks the recorded reference `bzz:<reference>`:
+Nothing is published anywhere: `_tools/live-swarm.js` runs the whole thing
+against a local Bee in dev mode (an in-memory node with no network and a free
+postage batch; `_tools/fetch-bee.js` installs the pinned release, Bee 2.7.0,
+the last with `bee dev`, into the gitignored `bee-bin/`):
 
 ```bash
-FREEDOM_LIVE_DAPP_BZZ=<reference> npx playwright test --project=live test-e2e/live/dapps-swarm.spec.js
+node test-dapps/_tools/live-swarm.js
 ```
 
-It needs the Ant binary (`npm run ant:download`). The run starts a fresh Ant
-with an empty data dir and therefore no postage batch, so the fixture's
-publish, feed and GSOC checks report **skipped** (the fixture skips every
-postage-spending check when `swarm_getCapabilities` says the node cannot
-publish) and the read-side checks are what the spec asserts. A Bee/Ant node
-already serving on `127.0.0.1:1633` is adopted instead (the live fixtures seed
-that decision); with a usable batch on it the write checks run and are
-asserted too.
+It starts `bee dev` on `127.0.0.1:1633`, buys a batch, uploads `swarm/` as a
+collection with `index.html` as the index document (the reference is
+content-addressed, so it is the one a mainnet publish would give and changes
+with any edit), and runs `test-e2e/live/dapps-swarm.spec.js` with it. Freedom
+adopts the node on 1633 (the live fixtures seed that decision) and serves
+`bzz://<reference>/` from it. A node already on 1633 is used as it is;
+`--keep` leaves the dev node running. About 10 s end to end.
 
-**Published for the suite:** pending; the default reference goes into
-`test-e2e/live/dapps-swarm.spec.js` once the folder is published.
+Two cases:
+
+1. Added with `files:private` and `swarm:publish`: the unified sheet carries
+   the four Swarm rows, `swarm_requestAccess` resolves at once with no
+   shipped prompt, `swarm_getCapabilities` says the node can publish, the
+   per-call publish prompt in the Dapps pane names the site, type and size,
+   a messaging call without its row is `4100 messaging_not_granted`, and the
+   recorded reference is `bzz:<reference>`.
+2. Added with no Swarm row: the key stays unconnected and
+   `swarm_requestAccess` shows the shipped connect prompt, which waits for
+   the user (reject gives 4001).
+
+What the dev node cannot do: Bee's dev mode refuses direct (non-deferred)
+uploads, which is how Freedom's publish, feed and GSOC paths upload, so the
+fixture's publish check reaches the node and fails there; the spec asserts
+that exact failure as the known limit, and `swarm_readData` is skipped.
+Feeds and signing need the publisher identity in the vault, which the fresh
+test profile has no vault for, so those rows are left unticked. The publish
+hook, feeds and messaging checks therefore still need a Freedom with postage
+and a vault: open the fixture there (from `serve.js` under the development
+realm, or published), add it with every row, and run; the page's manual
+checklist covers the prompts.
+
+Live result, 2026-11-12: both cases pass (Bee 2.7.0 dev mode, Freedom v0.8.8
+fork). The run exposed one gap, now fixed: a connected dapp calling a
+messaging or feed method without that row got the shipped grant prompt
+instead of `4100 *_not_granted` (providers/swarm.md §7).
 
 ### Radicle
 
