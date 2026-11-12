@@ -150,6 +150,9 @@ const PUBLIC_READ_METHODS = new Set([
 // (providers/swarm.md §7): main refuses a tier the dapp does not hold even
 // when the shipped store was granted it some other way.
 const METHOD_TIER = {
+  swarm_publishData: 'publish',
+  swarm_publishFiles: 'publish',
+  swarm_publishChunk: 'publish',
   swarm_createFeed: 'feeds',
   swarm_updateFeed: 'feeds',
   swarm_writeFeedEntry: 'feeds',
@@ -257,6 +260,38 @@ const AUTO_APPROVABLE_METHODS = new Set([
   'swarm_sendPss',
   'swarm_sendGsoc',
 ]);
+
+// A dapp added through window.dapp holds its per-call rows per call
+// (providers/swarm.md §4): each publish, feed write, SOC write and send is
+// shown to the user unless the row's always-allow is on. The renderer draws
+// that prompt and reports the path it took; main refuses a call that reports
+// no prompt for a row that needs one.
+const PROMPTED_METHODS = new Set([
+  'swarm_publishData',
+  'swarm_publishFiles',
+  'swarm_publishChunk',
+  'swarm_createFeed',
+  'swarm_updateFeed',
+  'swarm_writeFeedEntry',
+  'swarm_writeSingleOwnerChunk',
+  'swarm_getSigningIdentity',
+  'swarm_sendPss',
+  'swarm_sendGsoc',
+]);
+
+function unifiedPromptRefusal(method, origin, meta) {
+  if (!PROMPTED_METHODS.has(method) || meta?.approval === 'user') return null;
+  const tier = METHOD_TIER[method];
+  if (!tier || !dappsCore().shippedPromptRequired(normalizeOrigin(origin), 'swarm', tier))
+    return null;
+  return {
+    error: {
+      ...ERRORS.UNAUTHORIZED,
+      message: 'This dapp needs approval for each call of this kind',
+      data: { reason: 'prompt_required' },
+    },
+  };
+}
 
 function agentCustodyRefusal(sender, method, meta) {
   if (!AUTO_APPROVABLE_METHODS.has(method) || meta?.approval === 'user') return null;
@@ -2269,6 +2304,7 @@ function registerSwarmProviderIpc() {
     const { method, params, origin, meta } = args || {};
     const outcome =
       agentCustodyRefusal(event?.sender, method, meta) ||
+      unifiedPromptRefusal(method, origin, meta) ||
       (await executeSwarmMethod(method, params, origin, meta));
     if (outcome?.result && LOGGED_METHODS.has(method)) {
       // Dapp activity log (SPEC.md §6.12): every write and every action that

@@ -88,6 +88,35 @@ const METHOD_TIERS = {
   radicle_commentPatch: 'signing',
 };
 
+// The unified-sheet row each method needs from a dapp added through
+// window.dapp (providers/radicle.md §4): main refuses a row the dapp does not
+// hold, or holds paused, whatever the shipped store says.
+const UNIFIED_TIER = {
+  radicle_seed: 'node',
+  radicle_unseed: 'node',
+  radicle_sync: 'node',
+  radicle_getIdentity: 'signing',
+  radicle_createIssue: 'signing',
+  radicle_commentIssue: 'signing',
+  radicle_editIssueState: 'signing',
+  radicle_commentPatch: 'signing',
+};
+
+// Write methods are rate-limited per dapp key (providers/radicle.md §10.10):
+// this host allows 60 per fixed minute, reported as `-32602 rate_limited`.
+const WRITE_METHODS = new Set([
+  'radicle_seed',
+  'radicle_unseed',
+  'radicle_sync',
+  'radicle_createIssue',
+  'radicle_commentIssue',
+  'radicle_editIssueState',
+  'radicle_commentPatch',
+]);
+const WRITES_PER_MINUTE = 60;
+const { RateLimiter } = require('../dapps/rate-limiter');
+const writeBudget = new RateLimiter({ maxCalls: WRITES_PER_MINUTE });
+
 const KNOWN_METHODS = new Set(Object.keys(METHOD_TIERS));
 const PUSH_METHODS = new Set(['radicle_seed', 'radicle_sync', 'radicle_getSeedStatus']);
 const seedStatusBroadcasters = new Map();
@@ -317,7 +346,12 @@ const LOGGED_METHODS = new Set([
   'radicle_commentPatch',
 ]);
 
-async function executeRadicleMethod(method, params = {}, origin, { onSeedStatus } = {}) {
+async function executeRadicleMethod(
+  method,
+  params = {},
+  origin,
+  { onSeedStatus, userDriven = false } = {}
+) {
   if (!KNOWN_METHODS.has(method)) {
     throw providerError(ERRORS.UNSUPPORTED_METHOD, `Unknown method: ${method}`);
   }
@@ -332,10 +366,24 @@ async function executeRadicleMethod(method, params = {}, origin, { onSeedStatus 
 
   const tier = METHOD_TIERS[method];
   if (tier !== 'none') {
-    // A dapp added through window.dapp that is paused or has an update
-    // pending gets no non-public Radicle call (providers/radicle.md §10.9).
-    const refusal = dappsCore().shippedCallRefusal(origin, 'radicle');
+    // A dapp added through window.dapp that is paused, has an update pending
+    // or does not hold the row this method needs gets no such call
+    // (providers/radicle.md §10.9). The user's own action from the details
+    // page (undoing a seed) is not the dapp's call.
+    const core = dappsCore();
+    const refusal = userDriven
+      ? null
+      : core.shippedCallRefusal(origin, 'radicle', UNIFIED_TIER[method] || null);
     if (refusal) throw providerError({ code: refusal.code, message: refusal.message }, refusal.message, refusal.data);
+    if (!userDriven && WRITE_METHODS.has(method) && core.isUnifiedDapp(origin)) {
+      const retryAfterMs = writeBudget.charge(origin);
+      if (retryAfterMs !== null) {
+        throw providerError(ERRORS.INVALID_PARAMS, 'Rate limited', {
+          reason: 'rate_limited',
+          retryAfterMs,
+        });
+      }
+    }
     if (!permissions.getPermission(origin)) {
       throw providerError(ERRORS.UNAUTHORIZED, 'Origin not connected', {
         reason: 'not_connected',
@@ -379,9 +427,11 @@ async function executeRadicleMethod(method, params = {}, origin, { onSeedStatus 
       return handleGetSeedStatus(origin, params, onSeedStatus);
     case 'radicle_disconnect':
       // An origin may relinquish its own grant (connection AND signing) —
-      // the inverse of requestAccess, no consent needed.
+      // the inverse of requestAccess, no consent needed. An added dapp's
+      // Radicle rows live on the unified record: they go with it.
       permissions.revokePermission(origin);
       removeSeedStatusBroadcaster(origin);
+      dappsCore().relinquishProvider(origin, 'radicle');
       return { connected: false };
     case 'radicle_getIdentity':
       return handleCobWrite(() => cob.getIdentity(), params);

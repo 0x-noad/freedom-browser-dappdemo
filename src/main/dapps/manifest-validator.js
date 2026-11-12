@@ -144,12 +144,15 @@ function validateCapabilities(errors, caps) {
     }
     const known = KNOWN_PROVIDERS[provider];
     if (!known) unknownProviders.push(provider);
-    if (known && Object.keys(block).length === 0 && provider !== 'files') {
+    // Each known provider's schema requires at least one row; an unknown
+    // provider's block is an object of rows that each carry `why`, and may
+    // carry fields a future revision defines (the published schema's shape).
+    if (known && Object.keys(block).length === 0) {
       errors.push(`capabilities.${provider}: must name at least one capability`);
     }
     for (const name of Object.keys(block)) {
       const where = `capabilities.${provider}.${name}`;
-      if (!CAP_NAME_RE.test(name)) {
+      if (known && !CAP_NAME_RE.test(name)) {
         errors.push(`${where}: not a capability name`);
         continue;
       }
@@ -162,8 +165,10 @@ function validateCapabilities(errors, caps) {
         errors.push(`${where}: must be an object`);
         continue;
       }
-      for (const k of Object.keys(row)) {
-        if (k !== 'why' && k !== 'scope') errors.push(`${where}.${k}: unknown field`);
+      if (known) {
+        for (const k of Object.keys(row)) {
+          if (k !== 'why' && k !== 'scope') errors.push(`${where}.${k}: unknown field`);
+        }
       }
       str(errors, row, 'why', LIMITS.why, true);
       if (known) validateScope(errors, where, row.scope, known[name].scope);
@@ -283,6 +288,7 @@ module.exports = {
   LIMITS,
   KNOWN_PROVIDERS,
   validateManifest,
+  validateScope,
   parseManifest,
   extractInlineManifest,
 };

@@ -74,6 +74,17 @@ async function signAndRecord(params, signer, context) {
     log.error('[TxRecorder] failed to record pending row:', err.message);
     return { ...response, recorded: false, recordError: err.message };
   }
+  // A transaction a dapp sent appears in its activity log (SPEC.md §6.12,
+  // §6.14); the core ignores origins that are not added dapps.
+  if (context.origin) {
+    try {
+      require('../dapps/core').recordShippedActivity(context.origin, 'wallet', 'wallet_sendTransaction', {
+        target: `${params.chainId ?? ''}:${context.toAddress ?? params.to ?? ''} ${response.hash}`,
+      });
+    } catch (err) {
+      log.warn(`[TxRecorder] dapp activity log skipped: ${err.message}`);
+    }
+  }
 
   waitForTransaction(response.hash, params.chainId)
     .then((receipt) => {

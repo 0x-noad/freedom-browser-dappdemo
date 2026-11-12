@@ -62,6 +62,22 @@ describe('validateManifest', () => {
     expect(r.capabilityIds).toContain('chain:read-state');
   });
 
+  test('an unknown provider is validated as the published schema does: rows need why, may carry more', () => {
+    const m = base();
+    m.capabilities.chain = { 'read-state': { why: 'Reads a contract.', contracts: ['0xabc'] } };
+    expect(validateManifest(m).ok).toBe(true);
+    m.capabilities.chain = { 'read-state': { contracts: ['0xabc'] } };
+    expect(validateManifest(m).ok).toBe(false);
+    m.capabilities.chain = { 'read-state': 'yes' };
+    expect(validateManifest(m).ok).toBe(false);
+  });
+
+  test('a known provider block must name at least one capability', () => {
+    const m = base();
+    m.capabilities.files = {};
+    expect(validateManifest(m).ok).toBe(false);
+  });
+
   test('the dapp prefix is refused as a provider', () => {
     const m = base();
     m.capabilities.dapp = { x: { why: 'no' } };

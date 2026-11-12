@@ -143,6 +143,19 @@ function grantSigning(origin) {
   return true;
 }
 
+/** Drops the signing grant and keeps the connection (a `radicle:signing` row revoked on its own). */
+function revokeSigning(origin) {
+  const permissions = loadPermissions();
+  const key = normalizeOrigin(origin);
+  if (!permissions[key] || !permissions[key].signing) return false;
+
+  permissions[key].signing = false;
+  permissionsCache = permissions;
+  savePermissions();
+  console.log('[RadiclePermissions] Signing grant revoked for:', key);
+  return true;
+}
+
 function getAutoApprove(origin, type) {
   if (!VALID_AUTO_APPROVE_TYPES.has(type)) return false;
   return getPermission(origin)?.autoApprove?.[type] === true;
@@ -248,6 +261,7 @@ module.exports = {
   updateLastUsed,
   hasSigningGrant,
   grantSigning,
+  revokeSigning,
   getAutoApprove,
   setAutoApprove,
   recordSeed,

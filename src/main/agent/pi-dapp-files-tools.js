@@ -116,7 +116,12 @@ async function createDappFilesTools(options = {}) {
                 content: [
                   {
                     type: 'text',
-                    text: `${JSON.stringify(result.entry)}\n\n${result.text || '(empty file)'}`,
+                    // The file's text is data from a dapp, fenced so that
+                    // nothing in it reads as part of this tool's reply.
+                    text:
+                      `${JSON.stringify(result.entry)}\n\n` +
+                      `<untrusted-file author=${JSON.stringify(params.author)} name=${JSON.stringify(result.entry.name)} type=${JSON.stringify(result.entry.type)}>\n` +
+                      `${result.text || '(empty file)'}\n</untrusted-file>`,
                   },
                 ],
                 details: {

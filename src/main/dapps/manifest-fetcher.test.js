@@ -74,3 +74,82 @@ describe('resolveReference (§5.1)', () => {
     ).toBeNull();
   });
 });
+
+describe('fetchManifest', () => {
+  const { fetchManifest } = require('./manifest-fetcher');
+  const manifest = {
+    schema: 'freedom-manifest/2',
+    name: 'Fixture',
+    description: 'A fixture.',
+    icon: './icon.png',
+    version: '1.0.0',
+    capabilities: { files: { private: { why: 'Keeps data.' } } },
+  };
+  const body = Buffer.from(JSON.stringify(manifest));
+  const ipfs = { key: `ipfs://${CID}`, scheme: 'ipfs', realm: 'web', origin: `ipfs://${CID}/` };
+  const ipns = { key: `ipns://${KEY}`, scheme: 'ipns', realm: 'web', origin: `ipns://${KEY}/` };
+
+  function session(routes) {
+    const calls = [];
+    return {
+      calls,
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        const r = routes[url] || { status: 404, body: Buffer.alloc(0) };
+        return {
+          ok: r.status >= 200 && r.status < 300,
+          status: r.status,
+          headers: {
+            get: (k) => (r.headers || {})[k.toLowerCase()] ?? null,
+            forEach: (fn) => Object.entries(r.headers || {}).forEach(([k, v]) => fn(v, k)),
+          },
+          arrayBuffer: async () =>
+            r.body.buffer.slice(r.body.byteOffset, r.body.byteOffset + r.body.byteLength),
+        };
+      },
+    };
+  }
+
+  test('the recorded build is not parsed or re-fetched: one GET, no icon (§4.7, §4.4)', async () => {
+    const ses = session({
+      [`${ipns.origin}freedom-manifest.json`]: {
+        status: 200,
+        body,
+        headers: { 'x-ipfs-roots': CID },
+      },
+    });
+    const r = await fetchManifest(ses, ipns, { knownReference: `ipfs:${CID}` });
+    expect(r).toEqual({ status: 'ok', unchanged: true, reference: `ipfs:${CID}` });
+    expect(ses.calls.map((c) => c.url)).toEqual([`${ipns.origin}freedom-manifest.json`]);
+    // A different root is a full fetch, icon included.
+    const r2 = await fetchManifest(ses, ipns, { knownReference: 'ipfs:bafyother' });
+    expect(r2.status).toBe('ok');
+    expect(r2.unchanged).toBeUndefined();
+    expect(ses.calls.map((c) => c.url)).toContain(`${ipns.origin}icon.png`);
+  });
+
+  test('a redirect is followed within the origin only; a cross-origin 3xx is not followed', async () => {
+    const ses = session({
+      [`${ipfs.origin}freedom-manifest.json`]: {
+        status: 301,
+        body: Buffer.alloc(0),
+        headers: { location: 'http://127.0.0.1:5001/api/v0/id' },
+      },
+    });
+    const r = await fetchManifest(ses, ipfs);
+    expect(r.status).toBe('invalid');
+    expect(ses.calls.map((c) => c.url)).toEqual([`${ipfs.origin}freedom-manifest.json`]);
+    expect(ses.calls[0].init.redirect).toBe('manual');
+
+    const same = session({
+      [`${ipfs.origin}freedom-manifest.json`]: {
+        status: 302,
+        body: Buffer.alloc(0),
+        headers: { location: '/manifest-v2.json' },
+      },
+      [`${ipfs.origin}manifest-v2.json`]: { status: 200, body },
+    });
+    const r2 = await fetchManifest(same, ipfs);
+    expect(r2.status).toBe('ok');
+  });
+});

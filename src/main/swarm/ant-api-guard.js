@@ -276,9 +276,25 @@ function isAnnouncedMainProcessDial(details, method) {
   return isMainProcessAntDial(details.url);
 }
 
+/**
+ * `<label>.localhost` is the development realm's spelling (SPEC.md §3.6):
+ * while that realm is on, a document there is keyed `dev:<label>` whatever
+ * its port, so a top-level load of the node's own gateway under such a host
+ * would run attacker-chosen content as the user's dev dapp. The node's pages
+ * open on `localhost`, `127.0.0.1` or the configured host, never there.
+ */
+function isDevRealmHost(rawUrl) {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, '').endsWith('.localhost');
+  } catch {
+    return false;
+  }
+}
+
 function isAllowedInitiator(details) {
   const method = String(details?.method || 'GET').toUpperCase();
-  if (details?.resourceType === 'mainFrame' && method === 'GET') return true;
+  if (details?.resourceType === 'mainFrame' && method === 'GET' && !isDevRealmHost(details.url))
+    return true;
   if (isAnnouncedMainProcessDial(details, method)) return true;
   if (!isTopFrame(details)) return false;
   const frameUrl = frameUrlOf(details);

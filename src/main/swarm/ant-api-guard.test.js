@@ -105,6 +105,20 @@ describe('what stays allowed', () => {
     ).toBeNull();
   });
 
+  test('except under a development-realm host, which is never the node\'s own page', () => {
+    // `foo.localhost:1633/bzz/<ref>/` would run gateway content keyed `dev:foo`.
+    expect(
+      guardAntApiRequest(
+        req({ url: 'http://foo.localhost:1633/bzz/abc/', method: 'GET', resourceType: 'mainFrame' })
+      )
+    ).toEqual({ cancel: true });
+    expect(
+      guardAntApiRequest(
+        req({ url: 'http://localhost:1633/bzz/abc/', method: 'GET', resourceType: 'mainFrame' })
+      )
+    ).toBeNull();
+  });
+
   test.each([settingsUrl, publishUrl])('Freedom internal page %s', (url) => {
     expect(guardAntApiRequest(req({ method: 'GET', frame: topFrame(url) }))).toBeNull();
   });

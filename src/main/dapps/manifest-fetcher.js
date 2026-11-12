@@ -16,8 +16,12 @@ const { parseManifest, extractInlineManifest } = require('./manifest-validator')
 const { verifyManifestSignature } = require('./manifest-signature');
 const { processIcon, decodeDataUri, MAX_BYTES: ICON_MAX } = require('./icon');
 const { LIMITS } = require('./manifest-validator');
+const { announceMainProcessFetch } = require('./main-fetches');
 
 const FETCH_TIMEOUT_MS = 15000;
+// A gateway's redirect is followed only within the dapp's own origin, and
+// only this many times: a 3xx must never aim a dweb fetch at an http origin.
+const MAX_SAME_ORIGIN_REDIRECTS = 3;
 const MAX_HTML_BYTES = 4 * 1024 * 1024;
 
 let contentNameResolver = null;
@@ -65,11 +69,12 @@ async function readCapped(res, cap) {
 async function fetchBytes(ses, url, cap, extraHeaders = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const release = announceMainProcessFetch(url);
   try {
-    const res = await ses.fetch(url, {
+    const res = await fetchSameOrigin(ses, url, {
       method: 'GET',
       cache: 'no-store',
-      redirect: 'follow',
+      redirect: 'manual',
       signal: controller.signal,
       headers: { Accept: '*/*', ...extraHeaders },
     });
@@ -84,7 +89,34 @@ async function fetchBytes(ses, url, cap, extraHeaders = {}) {
     }
     return { status: res.status, headers, bytes };
   } finally {
+    release();
     clearTimeout(timer);
+  }
+}
+
+/**
+ * `session.fetch` with redirects followed by hand: only to the same origin
+ * (scheme and host), at most MAX_SAME_ORIGIN_REDIRECTS times. Any other 3xx
+ * is returned as it is, which the callers read as absent or invalid.
+ */
+async function fetchSameOrigin(ses, url, init) {
+  let current = String(url);
+  // `URL.origin` is "null" for the dweb schemes: compare the parts by hand.
+  const sameOrigin = (a, b) => a.protocol === b.protocol && a.host === b.host;
+  const start = new URL(current);
+  for (let hop = 0; ; hop++) {
+    const res = await ses.fetch(current, init);
+    if (res.status < 300 || res.status > 399 || hop >= MAX_SAME_ORIGIN_REDIRECTS) return res;
+    const location = typeof res.headers?.get === 'function' ? res.headers.get('location') : null;
+    if (!location) return res;
+    let next;
+    try {
+      next = new URL(location, current);
+    } catch {
+      return res;
+    }
+    if (!sameOrigin(next, start)) return res;
+    current = next.toString();
   }
 }
 
@@ -168,7 +200,7 @@ async function fetchIcon(ses, desc, manifest) {
  * @param {Electron.Session} ses the dapp's session
  * @param {{ key, scheme, realm, origin }} desc from dapp-key.js
  */
-async function fetchManifest(ses, desc) {
+async function fetchManifest(ses, desc, { knownReference = null } = {}) {
   let bytes;
   let headers;
   let form = 'served';
@@ -183,8 +215,11 @@ async function fetchManifest(ses, desc) {
           status: r.status === 404 ? 'absent' : 'invalid',
           reference: provenanceHash(headers),
         };
-      const inline = extractInlineManifest(r.bytes.toString('utf8'));
       const reference = provenanceHash(headers);
+      // The same build as recorded: the recorded manifest governs (§4.7).
+      if (knownReference && reference === knownReference)
+        return { status: 'ok', unchanged: true, reference };
+      const inline = extractInlineManifest(r.bytes.toString('utf8'));
       if (inline === null) return { status: 'absent', reference };
       bytes = Buffer.from(inline, 'utf8');
     } else {
@@ -205,6 +240,12 @@ async function fetchManifest(ses, desc) {
         return { status: r.status === 404 ? 'absent' : 'invalid', reference };
       }
       bytes = r.bytes;
+      if (knownReference) {
+        const reference = await resolveReference(desc, headers);
+        // The same build as recorded: the recorded manifest and icon govern,
+        // nothing more is fetched (§4.7, §4.4).
+        if (reference === knownReference) return { status: 'ok', unchanged: true, reference };
+      }
     }
   } catch (err) {
     return { status: 'unresolved', reference: null, errors: [String(err?.message || err)] };

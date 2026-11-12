@@ -88,6 +88,7 @@ jest.mock('../dapps/core', () => ({
   isUnifiedDapp: jest.fn(() => false),
   shippedCallRefusal: jest.fn(() => null),
   shippedPromptRequired: jest.fn(() => false),
+  relinquishProvider: jest.fn(),
   recordShippedActivity: jest.fn(),
 }));
 
@@ -605,5 +606,50 @@ describe('seed record (providers/radicle.md §8, §10.3)', () => {
   test('a shipped (non-dapp) origin never records a seed', async () => {
     await executeRadicleMethod('radicle_seed', { rid: FRESH }, ORIGIN);
     expect(permissions.recordSeed).not.toHaveBeenCalled();
+  });
+});
+
+describe('unified-sheet rows of an added dapp', () => {
+  const { RateLimiter } = require('../dapps/rate-limiter');
+
+  beforeEach(() => {
+    dappsCore.isUnifiedDapp.mockReturnValue(false);
+    dappsCore.shippedCallRefusal.mockReturnValue(null);
+  });
+
+  test('each method names the row it needs; the user\'s own unseed from the details page asks nothing of the dapp', async () => {
+    await executeRadicleMethod('radicle_seed', { rid: RID }, ORIGIN);
+    expect(dappsCore.shippedCallRefusal).toHaveBeenLastCalledWith(ORIGIN, 'radicle', 'node');
+    await executeRadicleMethod('radicle_getNodeStatus', {}, ORIGIN);
+    expect(dappsCore.shippedCallRefusal).toHaveBeenLastCalledWith(ORIGIN, 'radicle', null);
+    permissions.hasSigningGrant.mockReturnValue(true);
+    await executeRadicleMethod('radicle_getIdentity', {}, ORIGIN);
+    expect(dappsCore.shippedCallRefusal).toHaveBeenLastCalledWith(ORIGIN, 'radicle', 'signing');
+    permissions.hasSigningGrant.mockReturnValue(false);
+
+    dappsCore.shippedCallRefusal.mockReturnValue({ code: 4100, message: 'Not authorized', data: { reason: 'disabled' } });
+    await expectProviderError(executeRadicleMethod('radicle_unseed', { rid: RID }, ORIGIN), 4100, 'disabled');
+    dappsCore.shippedCallRefusal.mockClear();
+    const r = await executeRadicleMethod('radicle_unseed', { rid: RID }, ORIGIN, { userDriven: true });
+    expect(r).toBeDefined();
+    expect(dappsCore.shippedCallRefusal).not.toHaveBeenCalled();
+  });
+
+  test('write methods are rate-limited per dapp key (-32602 rate_limited with retryAfterMs)', async () => {
+    dappsCore.isUnifiedDapp.mockReturnValue(true);
+    const key = `rl-${Date.now()}`;
+    permissions.getPermission.mockReturnValue({ origin: key, signing: false });
+    for (let i = 0; i < 60; i++) await executeRadicleMethod('radicle_sync', { rid: RID }, key);
+    const err = await expectProviderError(executeRadicleMethod('radicle_sync', { rid: RID }, key), -32602, 'rate_limited');
+    expect(err.data.retryAfterMs).toBeGreaterThan(0);
+    // Reads are not writes; another key has its own budget.
+    await executeRadicleMethod('radicle_getSeedStatus', { rid: RID }, key);
+    await executeRadicleMethod('radicle_sync', { rid: RID }, `${key}-other`);
+    expect(new RateLimiter({ maxCalls: 1 }).charge('x')).toBeNull();
+  });
+
+  test('radicle_disconnect by an added dapp relinquishes its Radicle rows', async () => {
+    await executeRadicleMethod('radicle_disconnect', {}, ORIGIN);
+    expect(dappsCore.relinquishProvider).toHaveBeenCalledWith(ORIGIN, 'radicle');
   });
 });

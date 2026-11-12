@@ -75,10 +75,8 @@ function toWire(err) {
     if (err.data !== undefined) out.data = err.data;
     return out;
   }
-  return {
-    code: CODES.INTERNAL,
-    message: (err && err.message) || String(err),
-  };
+  // Anything else is the host's own failure: its text (paths, stack) stays in the log.
+  return { code: CODES.INTERNAL, message: DEFAULT_MESSAGES['-32603'] };
 }
 
 module.exports = { CODES, DappError, dappError, E, toWire };

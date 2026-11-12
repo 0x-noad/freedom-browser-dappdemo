@@ -2932,3 +2932,35 @@ describe('swarm-provider-ipc', () => {
     });
   });
 });
+
+describe('unified-sheet per-call rows of an added dapp', () => {
+  test('a publish that reports no prompt is refused while the row needs one; a prompted one runs', async () => {
+    const core = require('../dapps/core');
+    const spy = jest.spyOn(core, 'shippedPromptRequired').mockImplementation(
+      (origin, provider, tier) => origin === 'myapp.eth' && provider === 'swarm' && tier === 'publish'
+    );
+    const refusalSpy = jest.spyOn(core, 'shippedCallRefusal').mockReturnValue(null);
+    try {
+      mockGetPermission.mockReturnValue({ origin: 'myapp.eth', autoApprove: { publish: true } });
+      mockPublishData.mockResolvedValue({ reference: 'abc', bzzUrl: 'bzz://abc', tagUid: null, batchIdUsed: 'b' });
+      const chrome = { id: 1 };
+      const guest = { ...fakeWebContents(), hostWebContents: chrome };
+      mockWebContentsFromId.mockImplementation((id) => (id === 9 ? guest : undefined));
+      const handler = ipcHandlers['swarm:provider-execute'];
+      const call = (meta) =>
+        handler({ sender: chrome }, { method: 'swarm_publishData', params: { data: 'x', contentType: 'text/plain' }, origin: 'myapp.eth', meta });
+      const refused = await call({ webContentsId: 9, approval: 'auto' });
+      expect(refused.error).toMatchObject({ code: 4100, data: { reason: 'prompt_required' } });
+      expect(mockPublishData).not.toHaveBeenCalled();
+      mockGetBeeApiUrl.mockReturnValue('http://127.0.0.1:1633');
+      mockGetPublishReadiness.mockResolvedValueOnce({ ok: true });
+      const prompted = await call({ webContentsId: 9, approval: 'user' });
+      expect(prompted.result).toEqual({ reference: 'abc', bzzUrl: 'bzz://abc' });
+      // A public read never asks.
+      expect(spy).toHaveBeenCalledWith('myapp.eth', 'swarm', 'publish');
+    } finally {
+      spy.mockRestore();
+      refusalSpy.mockRestore();
+    }
+  });
+});

@@ -16,4 +16,15 @@ describe('RateLimiter', () => {
     expect(rl.charge('k', 6, 1)).toBe(999);
     expect(rl.charge('k', 4, 1)).toBeNull();
   });
+  test('refund gives back bytes within the window only', () => {
+    const rl = new RateLimiter({ maxCalls: 100, maxBytes: 10, windowMs: 1000 });
+    expect(rl.charge('k', 8, 0)).toBeNull();
+    rl.refund('k', 8, 1);
+    expect(rl.charge('k', 8, 2)).toBeNull();
+    rl.refund('k', 100, 3); // never below zero
+    expect(rl.charge('k', 10, 4)).toBeNull();
+    rl.refund('k', 10, 2000); // a later window: nothing to give back
+    expect(rl.charge('k', 10, 2001)).toBeNull();
+    expect(rl.charge('k', 1, 2002)).toBe(999);
+  });
 });

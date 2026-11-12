@@ -419,3 +419,21 @@ describe('web3: through the registered handler', () => {
     expect((await privateWindow(get({ [APPROVAL_HEADER]: token }))).status).toBe(451);
   });
 });
+
+describe('web3: the request guard and the dapp core', () => {
+  const { guardOnchainAppRequest } = require('./onchain-app-protocol');
+  const { announceMainProcessFetch } = require('../dapps/main-fetches');
+  const url = 'web3://0x1234567890123456789012345678901234567890.eip155-1/';
+
+  test('a frameless web3: request is cancelled unless the dapp core announced it', () => {
+    const frameless = { url, method: 'GET', resourceType: 'other' };
+    expect(guardOnchainAppRequest(frameless)).toEqual({ cancel: true });
+    const release = announceMainProcessFetch(url);
+    expect(guardOnchainAppRequest(frameless)).toBeNull();
+    // A page's own fetch of the same URL is still cancelled.
+    expect(guardOnchainAppRequest({ ...frameless, webContentsId: 7 })).toEqual({ cancel: true });
+    release();
+    expect(guardOnchainAppRequest(frameless)).toEqual({ cancel: true });
+    expect(guardOnchainAppRequest({ url, method: 'GET', resourceType: 'mainFrame' })).toBeNull();
+  });
+});

@@ -23,6 +23,10 @@ const KEY_FILE = 'key.enc';
 let cachedKey = null;
 let cachedProtection = null;
 let unavailableReason = null;
+// When the store last failed: a keychain that was locked or a prompt the
+// user dismissed is tried again after this long, not held for the session.
+let unavailableSince = 0;
+const RETRY_MS = 30000;
 
 // Key-file envelopes: 'FDK1' + a safeStorage blob (the credential store wraps
 // the key); 'FDK0' + the key in hex when the host has no credential store at
@@ -92,7 +96,10 @@ function writeKeyFile(keyPath, key) {
 /** Returns the 32-byte key, creating and wrapping it on first use. Throws when unavailable. */
 function getProfileKey() {
   if (cachedKey) return cachedKey;
-  if (unavailableReason) throw new Error(unavailableReason);
+  if (unavailableReason) {
+    if (Date.now() - unavailableSince < RETRY_MS) throw new Error(unavailableReason);
+    unavailableReason = null;
+  }
   if (process.env.FREEDOM_DAPP_FILES_PLAINTEXT_KEY === '1' && !app.isPackaged) {
     // Test harness only: a deterministic key so the suite needs no keychain.
     cachedKey = crypto.createHash('sha256').update('freedom-dapp-files-test-key').digest();
@@ -133,6 +140,7 @@ function getProfileKey() {
     return cachedKey;
   } catch (err) {
     unavailableReason = 'store_unavailable';
+    unavailableSince = Date.now();
     console.error('[dapps] cannot obtain the files key:', err?.message || err);
     throw new Error(unavailableReason, { cause: err });
   }

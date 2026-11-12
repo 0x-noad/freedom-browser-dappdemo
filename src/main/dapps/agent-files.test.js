@@ -132,3 +132,15 @@ test('add writes as author agent, create-only unless the Agent wrote it, visible
   expect(adds.map((e) => e.conversation)).toEqual(expect.arrayContaining(['conv_2', null]));
   expect(adds.every((e) => e.target === 'agent/memo.txt')).toBe(true);
 });
+
+test('a shared file larger than an attachment may hold is refused before it is read', () => {
+  grants.setAgentAccess({ read: { enabled: true, scope: null } });
+  const ctx = ctxFor('name.eth');
+  filesService.write(ctx, { root: 'shared', name: 'small.bin', data: Buffer.alloc(8), type: 'application/octet-stream' });
+  const files = filesService.sharedAuthor('web', 'name.eth', false);
+  // Pretend the index says the file is huge: the size check runs on the index, not the blob.
+  files['small.bin'].size = 21 * 1024 * 1024;
+  expect(() => agentFiles.read({ author: 'name.eth', name: 'small.bin' })).toThrow(
+    expect.objectContaining({ code: 4300, data: expect.objectContaining({ reason: 'file_too_large' }) })
+  );
+});

@@ -96,7 +96,12 @@ function revokeProjected(key, ids, { remainingIds = [] } = {}) {
   if (radicleIds.length) {
     safe(() => {
       const rp = radiclePermissions();
-      for (const id of radicleIds) rp.setAutoApprove(key, id.slice('radicle:'.length), false);
+      for (const id of radicleIds) {
+        const tier = id.slice('radicle:'.length);
+        rp.setAutoApprove(key, tier, false);
+        // The signing grant goes with its row (providers/radicle.md §8).
+        if (tier === 'signing' && typeof rp.revokeSigning === 'function') rp.revokeSigning(key);
+      }
       if (remainingRadicle.length === 0) rp.revokePermission(key);
     });
   }
@@ -155,6 +160,7 @@ function swarmDetails(key) {
               id: active.id,
               mode: active.mode || state.identityMode || null,
               label: active.label || null,
+              address: active.address || active.owner || null,
             }
           : null,
         feeds: feeds.map(([name, f]) => ({

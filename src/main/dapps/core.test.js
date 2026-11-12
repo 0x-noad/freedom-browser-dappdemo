@@ -28,19 +28,38 @@ jest.mock('electron', () => ({
   },
 }));
 jest.mock('electron-log', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
+const settingsListeners = [];
+let mockSettings = { dappsDeveloperRealm: true, dappsShowIndicator: true };
 jest.mock('../settings-store', () => ({
-  loadSettings: () => ({ dappsDeveloperRealm: true, dappsShowIndicator: true }),
-  onSettingsChanged: () => () => {},
+  loadSettings: () => mockSettings,
+  onSettingsChanged: (fn) => {
+    settingsListeners.push(fn);
+    return () => {};
+  },
+}));
+const mockUnseedCalls = [];
+jest.mock('../radicle/radicle-provider-ipc', () => ({
+  executeRadicleMethod: async (method, params, origin, opts) => {
+    mockUnseedCalls.push({ method, rid: params.rid, origin, opts, connected: mockRadicleConnected });
+    return { rid: params.rid, seeded: false };
+  },
+}));
+let mockRadicleConnected = true;
+jest.mock('../radicle/radicle-permissions', () => ({
+  listSeeds: () => ['rad:z1', 'rad:z2'],
+  removeSeedRecord: jest.fn(),
 }));
 jest.mock('./shipped-providers', () => ({
   projectGrants: jest.fn(),
-  revokeProjected: jest.fn(),
+  revokeProjected: jest.fn(() => {
+    mockRadicleConnected = false;
+  }),
   projectAlwaysAllow: jest.fn(),
   walletConnection: () => null,
   disconnectWallet: jest.fn(),
   swarmDetails: () => ({ connected: false, feeds: [], publishHistory: [] }),
   radicleDetails: () => ({ connected: false, signing: false, seeds: [] }),
-  providerStatuses: () => ({ swarm: { status: 'available' }, radicle: { status: 'available' } }),
+  providerStatuses: jest.fn(() => ({ swarm: { status: 'available' }, radicle: { status: 'available' } })),
 }));
 
 const { app } = require('electron');
@@ -516,5 +535,222 @@ describe('window.dapp core', () => {
     expect(grants.getGrant('dev:core').capabilities).toEqual([]);
     expect(activity.get('dev:core')).toEqual([]);
     expect(filesService.userListPrivate()).toEqual([]);
+  });
+
+  async function addWithRows(guest, rows) {
+    await request(guest, 'dapp_getManifest');
+    const pending = request(guest, 'dapp_requestCapabilities', {
+      capabilities: rows.map((id) => ({ id })),
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    const token = chromeSent.at(-1)[1].token;
+    await handlers['dapps:prompt-answer'](
+      { sender: guest.hostWebContents },
+      { token, answer: { outcome: 'add', rows: rows.map((id) => ({ id, ticked: true })) } }
+    );
+    return (await pending).result;
+  }
+
+  test('removal with "stop seeding" unseeds every repository before the Radicle connection goes', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await addWithRows(guest, ['files:private']);
+    mockUnseedCalls.length = 0;
+    mockRadicleConnected = true;
+    const r = await handlers['dapps:remove']({}, { key: 'dev:core', unseed: true });
+    expect(r.unseeded).toBe(2);
+    expect(mockUnseedCalls.map((c) => [c.rid, c.connected, c.opts.userDriven])).toEqual([
+      ['rad:z1', true, true],
+      ['rad:z2', true, true],
+    ]);
+    expect(dappsStore.get('dev:core')).toBeNull();
+  });
+
+  test('a paused row refuses its own shipped tier; publish and node are rows too', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await addWithRows(guest, ['swarm:publish']);
+    grants.setCapabilities('dev:core', [{ id: 'swarm:feeds', alwaysAllow: true }]);
+    expect(core.shippedCallRefusal('dev:core', 'swarm', 'feeds')).toBeNull();
+    await handlers['dapps:set-capability-enabled']({}, { key: 'dev:core', id: 'swarm:feeds', enabled: false });
+    expect(core.shippedCallRefusal('dev:core', 'swarm', 'feeds')).toMatchObject({
+      code: 4100,
+      data: { reason: 'disabled' },
+    });
+    // The other row and the connection itself are untouched.
+    expect(core.shippedCallRefusal('dev:core', 'swarm', 'publish')).toBeNull();
+    expect(core.shippedCallRefusal('dev:core', 'swarm')).toBeNull();
+    // Every row paused: the connection-level calls are refused too.
+    await handlers['dapps:set-capability-enabled']({}, { key: 'dev:core', id: 'swarm:publish', enabled: false });
+    expect(core.shippedCallRefusal('dev:core', 'swarm')).toMatchObject({ data: { reason: 'disabled' } });
+    // Rows this specification names without a shipped reason refuse as `unauthorized`.
+    expect(core.shippedCallRefusal('dev:core', 'radicle', 'node')).toMatchObject({
+      code: 4100,
+      data: { reason: 'unauthorized' },
+    });
+    grants.setCapabilities('dev:core', [{ id: 'radicle:signing', alwaysAllow: false }]);
+    expect(core.shippedCallRefusal('dev:core', 'swarm', 'publish')).toMatchObject({ data: { reason: 'disabled' } });
+    expect(core.shippedCallRefusal('dev:core', 'radicle', 'signing')).toBeNull();
+    expect(core.shippedCallRefusal('dev:core', 'radicle', 'node')).toMatchObject({ data: { reason: 'unauthorized' } });
+  });
+
+  test('a later sheet: an unticked held row is revoked; a malformed scope is invalid_params', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await addWithRows(guest, ['files:private', 'swarm:publish']);
+    expect(
+      (
+        await request(guest, 'dapp_requestCapabilities', {
+          capabilities: [{ id: 'files:private', scope: { types: 'x' } }],
+        })
+      ).error
+    ).toMatchObject({ code: -32602, data: { reason: 'invalid_params' } });
+    expect(
+      (
+        await request(guest, 'dapp_requestCapabilities', {
+          capabilities: [{ id: 'files:private', scope: { other: [] } }],
+        })
+      ).error
+    ).toMatchObject({ code: -32602 });
+    const pending = request(guest, 'dapp_requestCapabilities', {
+      capabilities: [{ id: 'files:private' }, { id: 'swarm:publish' }, { id: 'files:read-shared' }],
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    const prompt = chromeSent.at(-1)[1];
+    expect(prompt.model.isFirst).toBe(false);
+    expect(prompt.model.rows.map((r) => r.held)).toEqual([true, true, false]);
+    await handlers['dapps:prompt-answer'](
+      { sender: guest.hostWebContents },
+      {
+        token: prompt.token,
+        answer: {
+          outcome: 'add',
+          rows: [
+            { id: 'files:private', ticked: true },
+            { id: 'swarm:publish', ticked: false },
+            { id: 'files:read-shared', ticked: true },
+          ],
+        },
+      }
+    );
+    const grant = (await pending).result;
+    expect(grant.capabilities.map((c) => c.id).sort()).toEqual(['files:private', 'files:read-shared']);
+    expect(shipped.revokeProjected).toHaveBeenCalledWith('dev:core', ['swarm:publish'], {
+      remainingIds: ['files:private'],
+    });
+  });
+
+  test('an answer from a window that did not draw the sheet is ignored', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await request(guest, 'dapp_getManifest');
+    const pending = request(guest, 'dapp_requestCapabilities', { capabilities: [{ id: 'files:private' }] });
+    await new Promise((r) => setTimeout(r, 10));
+    const token = chromeSent.at(-1)[1].token;
+    expect(
+      await handlers['dapps:prompt-answer'](
+        { sender: { id: 999 } },
+        { token, answer: { outcome: 'add', rows: [{ id: 'files:private', ticked: true }] } }
+      )
+    ).toBe(false);
+    expect(grants.isAdded('dev:core')).toBe(false);
+    core._internals.broker.cancelForGuest(guest.id, 'navigated');
+    await expect(pending).resolves.toMatchObject({ error: { data: { reason: 'navigated' } } });
+  });
+
+  test('a never-added site without a manifest is no_manifest; with one it is unauthorized', async () => {
+    const guest = makeGuest('http://none.localhost:8080/');
+    await request(guest, 'dapp_getProviders');
+    expect((await request(guest, 'files_list', { root: 'private' })).error).toMatchObject({
+      code: 4100,
+      data: { reason: 'no_manifest' },
+    });
+    const withManifest = makeGuest('http://core.localhost:8080/');
+    await request(withManifest, 'dapp_getManifest');
+    expect((await request(withManifest, 'files_list', { root: 'private' })).error).toMatchObject({
+      data: { reason: 'unauthorized' },
+    });
+  });
+
+  test('acknowledging a missing manifest keeps the recorded reference and manifest (§5.6)', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await addWithRows(guest, ['files:private']);
+    dappsStore.upsert('dev:core', { reference: 'ipfs:bafyrecorded' });
+    delete fetchResponses['http://core.localhost:8080/freedom-manifest.json'];
+    await core._internals.checkSite(
+      { key: 'dev:core', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
+      makeSession(),
+      { force: true }
+    );
+    expect(dappsStore.get('dev:core').pending.kind).toBe('missing');
+    expect(core.resolvePending('dev:core', 'approve')).toEqual({ ok: true, acknowledged: true });
+    const rec = dappsStore.get('dev:core');
+    expect(rec.reference).toBe('ipfs:bafyrecorded');
+    expect(rec.manifest.version).toBe('1.0.0');
+    expect(rec.pending.acknowledged).toBe(true);
+  });
+
+  test('an update that widens a held scope offers it as a row to tick; unticked keeps the held scope', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await addWithRows(guest, ['files:read-shared']);
+    expect(grants.getGrant('dev:core').capabilities[0].scope).toEqual({ types: ['image/*'] });
+    const wider = JSON.parse(JSON.stringify(manifestV1));
+    wider.version = '1.1.0';
+    delete wider.capabilities.files['read-shared'].scope;
+    fetchResponses['http://core.localhost:8080/freedom-manifest.json'] = {
+      status: 200,
+      body: MANIFEST_BYTES(wider),
+    };
+    await core._internals.checkSite(
+      { key: 'dev:core', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
+      makeSession(),
+      { force: true }
+    );
+    const model = core.pendingModel('dev:core');
+    expect(model.kind).toBe('update');
+    expect(model.addedRows.map((r) => [r.id, r.scopeChange, r.scope])).toEqual([
+      ['files:read-shared', true, null],
+    ]);
+    expect(model.addedRows[0].heldScope).toEqual({ types: ['image/*'] });
+    // A bare OK: the wider scope is not applied.
+    expect(core.resolvePending('dev:core', 'approve', [])).toMatchObject({ applied: true });
+    expect(grants.getGrant('dev:core').capabilities[0].scope).toEqual({ types: ['image/*'] });
+    expect(dappsStore.get('dev:core').manifest.version).toBe('1.1.0');
+    // The same update again, ticked this time: applied as a fresh grant.
+    dappsStore.upsert('dev:core', { manifest: manifestV1, manifestHash: 'old', capabilityIds: ['files:private', 'files:read-shared', 'swarm:publish'] });
+    await core._internals.checkSite(
+      { key: 'dev:core', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
+      makeSession(),
+      { force: true }
+    );
+    expect(core.pendingModel('dev:core').addedRows).toHaveLength(1);
+    core.resolvePending('dev:core', 'approve', [{ id: 'files:read-shared', ticked: true }]);
+    expect(grants.getGrant('dev:core').capabilities[0].scope ?? null).toBeNull();
+  });
+
+  test('providersChanged reaches dapp documents when a provider\'s standing moves', async () => {
+    const { webContents } = require('electron');
+    const guest = makeGuest('http://core.localhost:8080/');
+    const other = makeGuest('https://example.com/');
+    webContents.getAllWebContents = () => [guest, other];
+    try {
+      await request(guest, 'dapp_getProviders');
+      shipped.providerStatuses.mockReturnValue({
+        swarm: { status: 'unavailable', reason: 'disabled' },
+        radicle: { status: 'available' },
+      });
+      for (const fn of settingsListeners) fn(mockSettings, mockSettings);
+      await new Promise((r) => setTimeout(r, 10));
+      const sent = guest.send.mock.calls.filter(([, p]) => p.event === 'providersChanged');
+      expect(sent).toHaveLength(1);
+      expect(sent[0][1].data.providers.find((p) => p.id === 'swarm')).toMatchObject({
+        status: 'unavailable',
+        reason: 'disabled',
+      });
+      expect(other.send).not.toHaveBeenCalled();
+      // Unchanged standing: nothing more is sent.
+      for (const fn of settingsListeners) fn(mockSettings, mockSettings);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(guest.send.mock.calls.filter(([, p]) => p.event === 'providersChanged')).toHaveLength(1);
+    } finally {
+      webContents.getAllWebContents = () => [];
+      shipped.providerStatuses.mockReturnValue({ swarm: { status: 'available' }, radicle: { status: 'available' } });
+    }
   });
 });

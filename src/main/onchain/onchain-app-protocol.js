@@ -17,6 +17,7 @@ const chainData = require('../networks/chain-data-router');
 const networkRegistry = require('../networks/network-registry');
 const { getPermissionKey } = require('../../shared/origin-utils');
 const { registerWebRequestHandler } = require('../webrequest-dispatcher');
+const { isMainProcessFetch } = require('../dapps/main-fetches');
 const { createTaskWorkerHost, TaskWorkerUnavailable } = require('../task-worker-host');
 const {
   MAX_HTML_BYTES,
@@ -597,6 +598,10 @@ function captureOnchainProvenance(details) {
 function guardOnchainAppRequest(details) {
   if (!/^web3:/i.test(details?.url || '')) return null;
   if (details.resourceType === 'mainFrame') return null;
+  // The dapp core's own fetch of an app's document (its inline manifest) or
+  // a `dapp_fetch` on behalf of a page: announced for its lifetime, no
+  // frame, no webContents (src/main/dapps/main-fetches.js).
+  if (isMainProcessFetch(details)) return null;
   log.warn('[onchain-app] Blocked a web3: request that is not a top-level navigation');
   return { cancel: true };
 }

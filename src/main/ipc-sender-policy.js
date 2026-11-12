@@ -105,6 +105,7 @@ const DAPPS_PAGES_CHANNELS = [
   'dapps:remove',
   'dapps:export-private',
   'dapps:activity',
+  'dapps:agent-activity',
   'dapps:clear-activity',
   'dapps:wipe-dev',
   'dapps:set-agent-access',
@@ -346,8 +347,9 @@ function isSenderAllowed(channel, event) {
 const SETTINGS_KEY_WRITERS = new Map([
   ['enableAi', new Set([SETTINGS_FILE])],
   // The development realm admits http://<label>.localhost pages as dapps; it
-  // is a consent step too, taken in Settings or the Dapps pane (chrome).
-  ['dappsDeveloperRealm', new Set([SETTINGS_FILE])],
+  // is a consent step too, taken in the Dapps pane (chrome) and nowhere else
+  // (SPEC.md §3.6: not on the Settings page).
+  ['dappsDeveloperRealm', new Set()],
 ]);
 
 /**

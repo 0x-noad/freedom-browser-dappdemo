@@ -17,6 +17,8 @@ const { filesService, LIMITS } = require('./files-service');
 const AGENT_KEY = 'agent';
 const REALM = 'web';
 const TEXT_LIMIT = 256 * 1024;
+// The largest file the Agent may read: what a conversation attachment may hold.
+const MAX_READ_BYTES = 20 * 1024 * 1024;
 
 function access() {
   return grants.getAgentAccess();
@@ -100,8 +102,13 @@ function read({ author, name } = {}, conversationId = null) {
   const scope = requireRead().scope;
   if (typeof author !== 'string' || !author) throw E.invalidParams('invalid_params');
   if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
+  const stat = filesService.userStatShared(REALM, author, name);
+  if (!stat || !inScope(scope, author, stat.type)) throw E.invalidParams('not_found');
+  // Judged on the index before the blob is decrypted: nothing larger than an
+  // attachment may hold is read into memory.
+  if (stat.size > MAX_READ_BYTES) throw E.quota('file_too_large', MAX_READ_BYTES, stat.size);
   const found = filesService.userReadShared(REALM, author, name);
-  if (!found || !inScope(scope, author, found.entry.type)) throw E.invalidParams('not_found');
+  if (!found) throw E.invalidParams('not_found');
   logEntry('agent_read', `${author}/${name}`, found.entry.size, conversationId);
   return {
     entry: found.entry,

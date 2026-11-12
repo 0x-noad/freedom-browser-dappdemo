@@ -97,8 +97,11 @@ class PromptBroker {
     return true;
   }
 
-  /** The chrome's answer for a token. */
-  answer(token, answer) {
+  /** The chrome's answer for a token; only the window that drew the sheet may answer it. */
+  answer(token, answer, fromHostId) {
+    const entry = this.pending.get(token);
+    if (!entry) return false;
+    if (fromHostId !== undefined && fromHostId !== entry.hostId) return false;
     return this.settle(token, answer, null);
   }
 

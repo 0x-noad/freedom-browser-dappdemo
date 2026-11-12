@@ -427,3 +427,92 @@ describe('FilesService', () => {
     }
   });
 });
+
+describe('FilesService hardening', () => {
+  test('names that are Object.prototype properties are ordinary files, counted and listed', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    grants.ensureEntry('name.eth');
+    grants.setSharedAllowance('name.eth', 5 * 1024 * 1024);
+    for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      const e = filesService.write(ctx, { root: 'private', name, data: Buffer.from('x'), type: 'text/plain' });
+      expect(e.name).toBe(name);
+      expect(e.size).toBe(1);
+    }
+    expect(filesService.getQuota(ctx, { root: 'private' }).used).toBe(4);
+    expect(filesService.list(ctx, { root: 'private' }).items.map((e) => e.name).sort()).toEqual(
+      ['__proto__', 'constructor', 'hasOwnProperty', 'toString']
+    );
+    // A missing name is a missing name, whatever Object.prototype says.
+    expect(() => filesService.stat(ctx, { root: 'private', name: 'valueOf' })).toThrow(
+      expect.objectContaining({ data: { reason: 'not_found' } })
+    );
+    expect(() =>
+      filesService.write(ctx, { root: 'private', name: 'valueOf', data: Buffer.from('x'), type: 'text/plain', ifNoneMatch: '*' })
+    ).not.toThrow();
+    // Quotas apply to them exactly as to any other name.
+    expect(() =>
+      filesService.write(ctx, { root: 'shared', name: 'constructor', data: Buffer.alloc(6 * 1024 * 1024), type: 'application/octet-stream' })
+    ).toThrow(expect.objectContaining({ data: expect.objectContaining({ reason: 'dapp_quota' }) }));
+    // Reload from disk: the index comes back with the same semantics.
+    filesService._reset();
+    expect(filesService.stat(ctx, { root: 'private', name: '__proto__' }).size).toBe(1);
+    expect(filesService.getQuota(ctx, { root: 'private' }).used).toBe(5);
+    expect(filesService.userReadShared('web', '__proto__', 'x')).toBeNull();
+    expect(filesService.userStatShared('web', 'constructor', 'x')).toBeNull();
+  });
+
+  test('rewriting the same bytes keeps the publish record; different bytes drop it', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('same'), type: 'text/plain' });
+    filesService.setPublished(ctx, { root: 'private', name: 'a.txt', bzz: 'a'.repeat(64) });
+    const again = filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('same'), type: 'text/plain' });
+    expect(again.location).toBe('published');
+    const changed = filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('other'), type: 'text/plain' });
+    expect(changed.location).toBe('local');
+  });
+
+  test('the Agent cannot take a name another author holds in the pool', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    filesService.write(ctx, { root: 'shared', name: 'config.json', data: Buffer.from('{}'), type: 'application/json' });
+    expect(() =>
+      filesService.agentAddShared('web', { name: 'config.json', type: 'application/json', data: Buffer.from('{}') })
+    ).toThrow(expect.objectContaining({ code: 4409, data: { reason: 'exists' } }));
+    const own = filesService.agentAddShared('web', { name: 'notes.txt', type: 'text/plain', data: Buffer.from('a') });
+    expect(own.author).toBe('agent');
+    expect(filesService.agentAddShared('web', { name: 'notes.txt', type: 'text/plain', data: Buffer.from('b') }).size).toBe(1);
+  });
+
+  test('removing a private folder raises a deleted event per file', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('a'), type: 'text/plain' });
+    filesService.write(ctx, { root: 'private', name: 'b.txt', data: Buffer.from('b'), type: 'text/plain' });
+    const events = [];
+    filesService.on('changed', (e) => events.push(e));
+    expect(filesService.removePrivateFolder('name.eth')).toBe(2);
+    expect(events.map((e) => [e.root, e.owner, e.name, e.kind]).sort()).toEqual([
+      ['private', 'name.eth', 'a.txt', 'deleted'],
+      ['private', 'name.eth', 'b.txt', 'deleted'],
+    ]);
+  });
+
+  test('an I/O failure never names a path to the page', () => {
+    const ctx = ctxFor('name.eth', ALL);
+    const e = filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('a'), type: 'text/plain' });
+    expect(e.size).toBe(1);
+    // Remove the blob behind the index entry.
+    for (const f of fs.readdirSync(path.join(tmpDir, 'dapp-files', 'private'), { recursive: true })) {
+      const p = path.join(tmpDir, 'dapp-files', 'private', f);
+      if (p.endsWith('.bin')) fs.unlinkSync(p);
+    }
+    let err;
+    try {
+      filesService.read(ctx, { root: 'private', name: 'a.txt' });
+    } catch (x) {
+      err = x;
+    }
+    expect(err.code).toBe(-32603);
+    expect(err.data.reason).toBe('io_error');
+    expect(err.message).not.toContain(tmpDir);
+    expect(err.message).not.toContain('/');
+  });
+});

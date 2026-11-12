@@ -1426,6 +1426,9 @@ contextBridge.exposeInMainWorld('freedomAPI', {
     ipcRenderer.invoke('dapps:export-private', key)
   ),
   dappsActivity: guardDappsPage('dappsActivity', (key) => ipcRenderer.invoke('dapps:activity', key)),
+  dappsAgentActivity: guardDappsPage('dappsAgentActivity', () =>
+    ipcRenderer.invoke('dapps:agent-activity')
+  ),
   dappsClearActivity: guardDappsPage('dappsClearActivity', (key) =>
     ipcRenderer.invoke('dapps:clear-activity', key)
   ),
@@ -2285,7 +2288,9 @@ const DAPP_INJECT_SOURCE = `
     if (isWeb3) {
       dapp.fetch = async (p) => {
         const r = await request({ method: 'dapp_fetch', params: p });
-        return new Response(r.bytes, { status: r.status, headers: r.headers });
+        // A Response may not carry a body for these statuses.
+        const bodiless = r.status === 204 || r.status === 205 || r.status === 304;
+        return new Response(bodiless ? null : r.bytes, { status: r.status, headers: r.headers });
       };
     }
     Object.defineProperty(window, 'dapp', { value: Object.freeze(dapp), writable: false, configurable: false, enumerable: true });
@@ -2334,9 +2339,28 @@ if (DAPP_INJECT_INFO && DAPP_INJECT_INFO.inject === true) {
   );
 
   // Writes accept a Blob or ArrayBuffer (§7.7); IPC carries Uint8Array.
+  // Nothing larger than the largest per-file cap (512 MiB, providers/files.md
+  // §8.1) crosses to the main process: refused here, before any copy.
+  const MAX_PAYLOAD_BYTES = 512 * 1024 * 1024;
+  const payloadBytes = (d) => {
+    if (typeof d === 'string') return d.length * 3;
+    if (d instanceof Blob) return d.size;
+    if (d instanceof ArrayBuffer || ArrayBuffer.isView(d)) return d.byteLength;
+    return 0;
+  };
   const normaliseBinary = async (params) => {
     if (!params || typeof params !== 'object') return params;
     const out = { ...params };
+    const size = payloadBytes(out.data);
+    if (size > MAX_PAYLOAD_BYTES) {
+      const err = new Error('Quota exceeded: file_too_large');
+      err.wire = {
+        code: 4300,
+        message: err.message,
+        data: { reason: 'file_too_large', limit: MAX_PAYLOAD_BYTES, actual: size },
+      };
+      throw err;
+    }
     if (out.data instanceof Blob) out.data = new Uint8Array(await out.data.arrayBuffer());
     else if (out.data instanceof ArrayBuffer) out.data = new Uint8Array(out.data);
     return out;
@@ -2362,7 +2386,7 @@ if (DAPP_INJECT_INFO && DAPP_INJECT_INFO.inject === true) {
           {
             type: 'FREEDOM_DAPP_RESPONSE',
             id,
-            error: { code: -32603, message: (err && err.message) || 'Internal error' },
+            error: err?.wire || { code: -32603, message: 'Internal error' },
           },
           window.location.origin
         );

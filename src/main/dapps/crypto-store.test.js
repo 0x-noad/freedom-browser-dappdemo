@@ -117,3 +117,25 @@ test('reads a wrapped key written without an envelope', () => {
   expect(cs.getProfileKey().equals(key)).toBe(true);
   expect(cs.keyProtection()).toBe('os');
 });
+
+test('a store that failed is tried again after a while, not held unavailable for the session', () => {
+  const { safeStorage } = require('electron');
+  const orig = safeStorage.encryptString;
+  safeStorage.encryptString = () => {
+    throw new Error('keychain locked');
+  };
+  const realNow = Date.now;
+  try {
+    expect(() => cs.getProfileKey()).toThrow('store_unavailable');
+    expect(cs.storageAvailable()).toBe(false);
+    safeStorage.encryptString = orig;
+    // Still within the retry window: the failure stands.
+    expect(() => cs.getProfileKey()).toThrow('store_unavailable');
+    Date.now = () => realNow() + 31000;
+    expect(cs.getProfileKey()).toHaveLength(32);
+    expect(cs.storageAvailable()).toBe(true);
+  } finally {
+    safeStorage.encryptString = orig;
+    Date.now = realNow;
+  }
+});

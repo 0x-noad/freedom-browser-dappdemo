@@ -16,7 +16,8 @@ describe('dapp errors', () => {
     expect(E.rateLimited(5).data).toEqual({ retryAfterMs: 5 });
   });
   test('toWire wraps foreign errors as internal', () => {
-    expect(toWire(new Error('boom'))).toEqual({ code: CODES.INTERNAL, message: 'boom' });
+    // The host's own failure text (paths, stack) never reaches a page.
+    expect(toWire(new Error('boom'))).toEqual({ code: CODES.INTERNAL, message: 'Internal error' });
     expect(toWire(new DappError(4409, undefined, { reason: 'exists' }))).toEqual({
       code: 4409,
       message: 'Conflict',

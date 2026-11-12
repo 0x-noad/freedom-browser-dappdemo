@@ -23,7 +23,9 @@ const grants = require('./grants-store');
 const activity = require('./activity-log');
 const registry = require('./capability-registry');
 const { fetchManifest, readCapped } = require('./manifest-fetcher');
-const { filesService } = require('./files-service');
+const { validateScope } = require('./manifest-validator');
+const { announceMainProcessFetch } = require('./main-fetches');
+const { filesService, LIMITS } = require('./files-service');
 const { PromptBroker } = require('./prompt-broker');
 const { RateLimiter } = require('./rate-limiter');
 const { E, toWire, DappError } = require('./errors');
@@ -36,6 +38,13 @@ const HOST = 'freedom';
 const READ_TIMEOUT_MS = 60000;
 const WRITE_TIMEOUT_MS = 300000;
 const FETCH_MAX_BYTES = 50 * 1024 * 1024;
+// A `web3:` target of dapp_fetch is served by the onchain handler, whose
+// staged-document queue a page must not be able to grind (§7.14): a small
+// per-key budget on top of the call budget.
+const WEB3_FETCH_PER_MINUTE = 30;
+// An added dapp on a name-hosted or dev origin is re-checked at most this
+// often between navigations; every navigation checks (§4.7, §5.2).
+const CHECK_TTL_MS = 30000;
 const MAX_SUBSCRIPTIONS = 60;
 const FILES_WRITE_METHODS = new Set([
   'files_write',
@@ -52,6 +61,12 @@ let isAgentPage = () => false;
 const broker = new PromptBroker();
 const callBudget = new RateLimiter({ maxCalls: 600 });
 const byteBudget = new RateLimiter({ maxCalls: Infinity, maxBytes: 512 * 1024 * 1024 });
+// Bytes a key may hand the store per minute: the same figure as the read
+// budget, so a dapp cannot keep the main process encrypting without pause.
+const writeBudget = new RateLimiter({ maxCalls: Infinity, maxBytes: 512 * 1024 * 1024 });
+const web3FetchBudget = new RateLimiter({ maxCalls: WEB3_FETCH_PER_MINUTE });
+// When each added dapp was last checked against its origin (CHECK_TTL_MS).
+const lastChecked = new Map();
 
 // Per-document state, reset on navigation.
 const docStates = new WeakMap();
@@ -140,7 +155,7 @@ function sameScope(a, b) {
  * Resolves the site: fetches the manifest when needed, reconciles with the
  * record (raising update notices), and returns the current view.
  */
-async function checkSite(desc, ses, { force = false } = {}) {
+async function checkSite(desc, ses, { force = false, navigation = false } = {}) {
   const { key } = desc;
   if (inflight.has(key)) return inflight.get(key);
   const p = (async () => {
@@ -154,11 +169,19 @@ async function checkSite(desc, ses, { force = false } = {}) {
       // A raw-address dapp fetches its manifest once ever (§4.7).
       return rec;
     }
+    const now = Date.now();
+    if (rec && !force && !navigation && now - (lastChecked.get(key) || 0) < CHECK_TTL_MS) {
+      // Between navigations an added dapp's record governs; the origin is
+      // resolved on each load and at most every CHECK_TTL_MS otherwise.
+      return rec;
+    }
     const cached = siteCache.get(key);
-    if (!rec && cached && !force && Date.now() - cached.at < 5000) return cached.result;
+    if (!rec && cached && !force && now - cached.at < 5000) return cached.result;
     let result;
     try {
-      result = await fetchManifest(ses, desc);
+      result = await fetchManifest(ses, desc, {
+        knownReference: rec?.reference || null,
+      });
     } catch (err) {
       result = { status: 'unresolved', reference: null, errors: [String(err?.message || err)] };
     }
@@ -167,6 +190,7 @@ async function checkSite(desc, ses, { force = false } = {}) {
       broadcastChanged(key);
       return result;
     }
+    if (result.status !== 'unresolved') lastChecked.set(key, Date.now());
     reconcile(desc, rec, result);
     return dappsStore.get(key);
   })();
@@ -184,11 +208,21 @@ function reconcile(desc, rec, result) {
   if (result.status === 'unresolved') return;
   if (rec.pending && rec.pending.kind === 'key-change') return;
   const refKnown = Boolean(rec.reference && result.reference);
-  const changed = refKnown
-    ? rec.reference !== result.reference
-    : result.status !== 'ok' || result.manifestHash !== rec.manifestHash;
+  const changed = result.unchanged
+    ? false
+    : refKnown
+      ? rec.reference !== result.reference
+      : result.status !== 'ok' || result.manifestHash !== rec.manifestHash;
   if (!changed) {
-    if (rec.pending) dappsStore.setPending(key, null);
+    const patch = {};
+    if (rec.pending) patch.pending = null;
+    // A record added before its origin reported a root reference learns it
+    // from the first load that carries one (§5.1).
+    if (!rec.reference && result.reference) patch.reference = result.reference;
+    if (Object.keys(patch).length) {
+      dappsStore.upsert(key, patch);
+      broadcastChanged(key);
+    }
     return;
   }
   const pendingSame =
@@ -381,6 +415,33 @@ function manifestRowFor(manifest, id) {
   return manifest?.capabilities?.[provider]?.[name] || null;
 }
 
+/** True when every value `inner` names is allowed by `outer` (an absent list allows everything). */
+function scopeWithin(inner, outer) {
+  for (const field of ['types', 'authors']) {
+    const out = outer?.[field];
+    if (!Array.isArray(out) || out.length === 0) continue;
+    const inn = inner?.[field];
+    if (!Array.isArray(inn) || inn.some((v) => !out.includes(v))) return false;
+  }
+  return true;
+}
+
+/** True when the host's own specVersion is below what the manifest asks for (§4.2). */
+function needsNewerHost(manifest) {
+  const min = manifest?.minSpecVersion;
+  if (typeof min !== 'string' || !/^\d+$/.test(min)) return false;
+  return Number(min) > Number(SPEC_VERSION);
+}
+
+/** A page-supplied scope must have the provider document's shape (§6.3) before it is compared or shown. */
+function requireScopeShape(id, scope) {
+  if (scope === undefined || scope === null) return null;
+  const errors = [];
+  validateScope(errors, id, scope, true);
+  if (errors.length) throw E.invalidParams('invalid_params', undefined, errors[0]);
+  return scope;
+}
+
 /** The effective scope of a request against its manifest row, or throws not_in_manifest. */
 function effectiveScope(id, requested, manifestRow) {
   const m = manifestRow?.scope || null;
@@ -408,7 +469,7 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     ids.add(r.id);
     if (!gov.capabilityIds.includes(r.id)) throw E.unauthorized('not_in_manifest');
     const mrow = manifestRowFor(gov.manifest, r.id);
-    const scope = effectiveScope(r.id, r.scope, mrow);
+    const scope = effectiveScope(r.id, requireScopeShape(r.id, r.scope), mrow);
     rows.push({ id: r.id, scope, mrow });
   }
   const held = grants.getGrant(key);
@@ -436,17 +497,39 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     icon: rec?.icon || fetched?.icon || null,
     signed: Boolean(rec?.publicKey || fetched?.publicKey),
     isFirst: !grants.isAdded(key),
+    needsNewerHost: needsNewerHost(manifest),
     rows: rows.map((r) => consentRowFor(r.id, r.mrow, r.scope, heldById.get(r.id))),
     unknownProviders: rec?.unknownProviders || fetched?.unknownProviders || [],
   };
+  // The manifest check may have taken a while: the document that asked must
+  // still be the one on screen before and after the sheet (§3.2, §6.7).
+  if (!sameDocument(guest, key)) throw E.userRejected('navigated');
   const answer = await broker.request(guest, 'consent', model);
   if (!answer || answer.outcome !== 'add') {
     ds.declined = Math.max(1, ds.declined);
     throw E.userRejected('user_rejected');
   }
-  const ticked = (answer.rows || []).filter((a) => a && a.ticked && ids.has(a.id));
+  if (!sameDocument(guest, key)) throw E.userRejected('navigated');
+  const answered = (answer.rows || []).filter((a) => a && ids.has(a.id));
+  const ticked = answered.filter((a) => a.ticked);
+  // A held row the user unticked on this sheet is refused from now on
+  // (§6.5: the tick is the grant), exactly as a revoke would be.
+  const unticked = answered.filter((a) => !a.ticked && heldById.has(a.id)).map((a) => a.id);
+  if (unticked.length) {
+    const remaining = held.capabilities.map((c) => c.id).filter((id) => !unticked.includes(id));
+    grants.revoke(key, unticked);
+    shipped.revokeProjected(key, unticked, { remainingIds: remaining });
+    endSubscriptionsFor(guest, unticked);
+    activity.record(key, { provider: 'core', action: 'revoked', target: unticked.join(', ') });
+  }
   applyAdd(desc, gov, ticked);
   return grants.getGrant(key);
+}
+
+/** True while `guest`'s top frame is still the document keyed `key`. */
+function sameDocument(guest, key) {
+  const d = describeGuest(guest);
+  return Boolean(d && d.key === key);
 }
 
 /** Records the dapp and the ticked rows after Add (§6.5, §6.8). */
@@ -519,6 +602,9 @@ function pendingModel(key) {
       manifestRowFor(p.manifest, id)?.scope
     );
   });
+  // A held row whose new manifest scope reaches beyond what is held asks for
+  // more (§5.3): it is offered as a row to tick, never applied by a bare OK.
+  const widened = widenedScopes(rec, p, held.capabilities);
   return {
     key,
     kind: p.kind,
@@ -530,14 +616,22 @@ function pendingModel(key) {
     fromReference: rec.reference,
     toReference: p.reference,
     signing: { from: rec.publicKey || null, to: p.publicKey || null },
-    addedRows: added.map((id) =>
-      consentRowFor(
-        id,
-        manifestRowFor(p.manifest, id),
-        manifestRowFor(p.manifest, id)?.scope || null,
-        null
-      )
-    ),
+    needsNewerHost: needsNewerHost(p.manifest),
+    addedRows: [
+      ...added.map((id) =>
+        consentRowFor(
+          id,
+          manifestRowFor(p.manifest, id),
+          manifestRowFor(p.manifest, id)?.scope || null,
+          null
+        )
+      ),
+      ...widened.map(({ id, scope }) => ({
+        ...consentRowFor(id, manifestRowFor(p.manifest, id), scope, null),
+        scopeChange: true,
+        heldScope: heldById.get(id)?.scope || null,
+      })),
+    ],
     removed: removed.map((id) =>
       consentRowFor(id, manifestRowFor(rec.manifest, id), null, heldById.get(id))
     ),
@@ -545,6 +639,21 @@ function pendingModel(key) {
     errors: p.errors || null,
     status: p.status,
   };
+}
+
+/** Held rows whose new manifest scope allows more than the grant does. */
+function widenedScopes(rec, pending, heldCaps) {
+  const out = [];
+  for (const c of heldCaps) {
+    if (!(pending.capabilityIds || []).includes(c.id)) continue;
+    const oldScope = manifestRowFor(rec.manifest, c.id)?.scope || null;
+    const newScope = manifestRowFor(pending.manifest, c.id)?.scope || null;
+    if (sameScope(oldScope, newScope)) continue;
+    if (scopeWithin(c.scope, newScope) && !scopeWithin(newScope, c.scope)) {
+      out.push({ id: c.id, scope: newScope });
+    }
+  }
+  return out;
 }
 
 function resolvePending(key, outcome, answeredRows = []) {
@@ -581,9 +690,9 @@ function resolvePending(key, outcome, answeredRows = []) {
   }
   if (outcome !== 'approve') return { ok: false };
   if (p.kind === 'missing' || p.kind === 'invalid') {
-    // Approving a missing manifest only acknowledges; the grants stay and no
-    // call works until a valid build is approved (§5.6).
-    dappsStore.upsert(key, { reference: p.reference, pending: { ...p, acknowledged: true } });
+    // OK only acknowledges: the grants, the recorded reference and manifest
+    // stay as they were, and no call works until a valid build is approved (§5.6).
+    dappsStore.upsert(key, { pending: { ...p, acknowledged: true } });
     broadcastChanged(key);
     return { ok: true, acknowledged: true };
   }
@@ -598,11 +707,20 @@ function resolvePending(key, outcome, answeredRows = []) {
       remainingIds: held.map((c) => c.id).filter((id) => !heldRemoved.includes(id)),
     });
   }
+  const widened = new Set(widenedScopes(rec, p, held).map((w) => w.id));
   for (const c of held) {
     if (!newIds.includes(c.id)) continue;
-    const oldScope = manifestRowFor(rec.manifest, c.id)?.scope || null;
     const newScope = manifestRowFor(p.manifest, c.id)?.scope || null;
-    if (!sameScope(oldScope, newScope)) {
+    if (widened.has(c.id)) {
+      // Wider than what is held: applied only when its row was ticked, and
+      // then as a fresh grant without always-allow (§5.3, §5.5).
+      const row = answeredRows.find((a) => a && a.id === c.id);
+      if (!row?.ticked) continue;
+      grants.setCapabilities(key, [{ id: c.id, scope: newScope, alwaysAllow: false }]);
+      grants.setAlwaysAllow(key, c.id, false);
+      shipped.projectAlwaysAllow(key, c.id, false);
+    } else if (!scopeWithin(c.scope, newScope)) {
+      // Narrower than what is held: the manifest bounds the grant (§6.4).
       grants.setCapabilities(key, [{ id: c.id, scope: newScope, alwaysAllow: false }]);
       grants.setAlwaysAllow(key, c.id, false);
       shipped.projectAlwaysAllow(key, c.id, false);
@@ -651,7 +769,9 @@ async function unseedRepos(key, rids) {
   for (const rid of rids) {
     try {
       const { executeRadicleMethod } = require('../radicle/radicle-provider-ipc');
-      await executeRadicleMethod('radicle_unseed', { rid }, key);
+      // The user asked from the details page: the dapp's own pause or
+      // pending notice does not stand in the way of undoing its seeding.
+      await executeRadicleMethod('radicle_unseed', { rid }, key, { userDriven: true });
       unseeded++;
     } catch (err) {
       log.warn(`[dapps] unseed ${rid} failed: ${err?.message || err}`);
@@ -660,15 +780,34 @@ async function unseedRepos(key, rids) {
   return unseeded;
 }
 
-function removeDapp(key, { removeShared = false, unseed = false } = {}) {
-  const held = grants.getGrant(key).capabilities.map((c) => c.id);
-  // Radicle seeds (providers/radicle.md §8): unseed them all if asked,
-  // otherwise they lose their attribution and become user-seeded.
+function seedsOf(key) {
   try {
     const rp = require('../radicle/radicle-permissions');
-    const seeds = rp.listSeeds ? rp.listSeeds(key) : [];
-    if (seeds.length && unseed) unseedRepos(key, seeds).catch(() => {});
-    for (const rid of seeds) rp.removeSeedRecord(rid);
+    return rp.listSeeds ? rp.listSeeds(key) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Removal with the user's answers (§8.4): the repositories the dapp asked to
+ * seed are unseeded first, while its Radicle connection still exists, then
+ * the record goes.
+ */
+async function removeDappWithAnswers(key, { removeShared = false, unseed = false } = {}) {
+  let unseeded = 0;
+  const seeds = seedsOf(key);
+  if (unseed && seeds.length) unseeded = await unseedRepos(key, seeds);
+  return { ...removeDapp(key, { removeShared }), unseeded };
+}
+
+function removeDapp(key, { removeShared = false } = {}) {
+  const held = grants.getGrant(key).capabilities.map((c) => c.id);
+  // Radicle seeds (providers/radicle.md §8): a repository still seeded loses
+  // its attribution and becomes user-seeded.
+  try {
+    const rp = require('../radicle/radicle-permissions');
+    for (const rid of seedsOf(key)) rp.removeSeedRecord(rid);
   } catch {
     /* no Radicle store */
   }
@@ -686,6 +825,7 @@ function removeDapp(key, { removeShared = false, unseed = false } = {}) {
   activity.clear(key);
   dappsStore.remove(key);
   siteCache.delete(key);
+  lastChecked.delete(key);
   emitToKey(key, 'capabilitiesChanged', { enabled: true, capabilities: [] });
   broadcastChanged(key);
   return { privateFiles, sharedFiles };
@@ -723,11 +863,21 @@ function toBuffer(data) {
   return null;
 }
 
+/** The Files store's standing, probed rather than assumed: a store that cannot open is reported before a dapp finds out. */
+function filesStoreOpen() {
+  try {
+    filesService.ensureOpen();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function providersResult() {
   const s = settings();
   const statuses = shipped.providerStatuses(s);
   let filesStatus = { status: 'available' };
-  if (!cryptoStore.storageAvailable()) {
+  if (!cryptoStore.storageAvailable() || !filesStoreOpen()) {
     filesStatus = { status: 'unavailable', reason: 'store_unavailable' };
   }
   const info = (id, st) => {
@@ -741,12 +891,11 @@ async function providersResult() {
     };
     if (st.reason) out.reason = st.reason;
     if (id === 'files') {
-      const L = require('./files-service').LIMITS;
       out.limits = {
-        privateBytes: L.PRIVATE_LIMIT,
-        privateFileBytes: L.PRIVATE_FILE,
-        privateCount: L.PRIVATE_COUNT,
-        sharedFileBytes: L.SHARED_FILE,
+        privateBytes: LIMITS.PRIVATE_LIMIT,
+        privateFileBytes: LIMITS.PRIVATE_FILE,
+        privateCount: LIMITS.PRIVATE_COUNT,
+        sharedFileBytes: LIMITS.SHARED_FILE,
         poolBytes: grants.getPoolCap(),
       };
     }
@@ -775,6 +924,10 @@ async function handleRequest(event, { method, params } = {}) {
 
   const retry = callBudget.charge(key);
   if (retry !== null) throw E.rateLimited(retry);
+  // Watch the document from its first call, so a navigation during a slow
+  // manifest check is seen before any sheet is raised for it.
+  docState(guest);
+  broker.watch(guest);
 
   if (method.startsWith('dapp_')) return handleCore(guest, desc, method, p);
   if (method.startsWith('files_')) return handleFiles(guest, desc, method, p);
@@ -844,25 +997,42 @@ async function handleCore(guest, desc, method, p) {
       }
       if (!['bzz:', 'ipfs:', 'ipns:', 'web3:'].includes(target.protocol))
         throw E.invalidParams('invalid_params', undefined, 'scheme not fetchable');
+      if (target.protocol === 'web3:') {
+        const wait = web3FetchBudget.charge(key);
+        if (wait !== null) throw E.rateLimited(wait);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
+      // The request is the main process's own, through the session's
+      // handlers; the onchain guard lets it through because it is announced.
+      const release = announceMainProcessFetch(target.toString());
       try {
+        // Redirects are handed back, never followed: a gateway's 3xx must not
+        // aim a dweb fetch at an http origin with the session's cookies.
         const res = await guest.session.fetch(target.toString(), {
           signal: controller.signal,
           cache: 'no-store',
+          redirect: 'manual',
         });
         const headers = {};
         res.headers.forEach((v, k) => {
+          if (k === 'set-cookie' || k === 'set-cookie2') return;
           headers[k] = v;
         });
+        if (target.protocol === 'web3:' && res.status === 451) {
+          // The onchain handler's approval gate is the interstitial's to answer.
+          return { status: 451, headers: {}, bytes: new Uint8Array(0) };
+        }
         const body = await readCapped(res, FETCH_MAX_BYTES);
         if (!body) throw E.invalidParams('payload_too_large');
         return { status: res.status, headers, bytes: new Uint8Array(body) };
       } catch (err) {
         if (err instanceof DappError) throw err;
         if (controller.signal.aborted) throw E.internal('timeout', 'The fetch timed out');
-        throw E.internal('io_error', err?.message || 'fetch failed');
+        log.warn('[dapps] dapp_fetch failed:', err?.message || err);
+        throw E.internal('io_error', 'The fetch failed');
       } finally {
+        release();
         clearTimeout(timer);
       }
     }
@@ -874,10 +1044,13 @@ async function handleCore(guest, desc, method, p) {
 function gateCapabilityCall(desc) {
   const gov = governingManifest(desc.key);
   if (!gov.manifest) {
-    // An added dapp with a pending update is blocked; a never-added site
-    // without a manifest is simply unauthorized (it holds nothing).
+    // An added dapp with a pending update is blocked (§5.4); a never-added
+    // site is `no_manifest` while it serves none (§6.4) and `unauthorized`
+    // once its manifest is in and it simply holds nothing.
     if (gov.reason === 'update_pending') throw E.unauthorized('update_pending');
     if (gov.rec) throw E.unauthorized('no_manifest');
+    const cached = siteCache.get(desc.key);
+    if (!cached || cached.result.status !== 'ok') throw E.unauthorized('no_manifest');
     if (!grants.isAdded(desc.key)) throw E.unauthorized('unauthorized');
   }
 }
@@ -929,13 +1102,19 @@ async function handleFiles(guest, desc, method, p) {
       s.subscriptions.delete(p.subscriptionId);
       return {};
     case 'files_write': {
-      const data = toBuffer(p.data);
-      if (!data)
+      // Size is judged before the bytes are copied or charged: nothing over
+      // the largest per-file cap is ever handed to the store.
+      const declared = byteLengthOf(p.data);
+      if (declared === null)
         throw E.invalidParams(
           'invalid_params',
           undefined,
           'data must be a string, Uint8Array, ArrayBuffer or Blob'
         );
+      const cap = p.root === 'private' ? LIMITS.PRIVATE_FILE : LIMITS.SHARED_FILE;
+      if (declared > cap) throw E.quota('file_too_large', cap, declared);
+      chargeWrite(key, declared);
+      const data = toBuffer(p.data);
       const out = await withTimeout(
         Promise.resolve().then(() => filesService.write(ctx, { ...p, data })),
         WRITE_TIMEOUT_MS
@@ -946,6 +1125,7 @@ async function handleFiles(guest, desc, method, p) {
         target: `${p.root}/${p.name}`,
         size: out.size,
       });
+      noteFilesChanged(key);
       return out;
     }
     case 'files_writeJson': {
@@ -956,11 +1136,13 @@ async function handleFiles(guest, desc, method, p) {
         target: `${p.root}/${p.name}`,
         size: out.size,
       });
+      noteFilesChanged(key);
       return out;
     }
     case 'files_delete': {
       const out = filesService.delete(ctx, p);
       activity.record(key, { provider: 'files', action: 'delete', target: `${p.root}/${p.name}` });
+      noteFilesChanged(key);
       return out;
     }
     case 'files_rename': {
@@ -970,25 +1152,36 @@ async function handleFiles(guest, desc, method, p) {
         action: 'rename',
         target: `${p.root}/${p.from} → ${p.to}`,
       });
+      noteFilesChanged(key);
       return out;
     }
     case 'files_copy': {
       // The byte budget is charged on the source's size before anything is
-      // written, so an over-budget call changes nothing.
+      // written, so an over-budget call changes nothing; a copy that then
+      // fails gives the charge back.
       if (!p.from || typeof p.from !== 'object' || !p.to) throw E.invalidParams('invalid_params');
       const src = filesService.locate(ctx, p.from.root, p.from.author, p.from.name);
       const retry = byteBudget.charge(key, src.entry.size);
       if (retry !== null) throw E.rateLimited(retry);
-      const out = await withTimeout(
-        Promise.resolve().then(() => filesService.copy(ctx, p)),
-        WRITE_TIMEOUT_MS
-      );
+      chargeWrite(key, src.entry.size, () => byteBudget.refund(key, src.entry.size));
+      let out;
+      try {
+        out = await withTimeout(
+          Promise.resolve().then(() => filesService.copy(ctx, p)),
+          WRITE_TIMEOUT_MS
+        );
+      } catch (err) {
+        byteBudget.refund(key, src.entry.size);
+        writeBudget.refund(key, src.entry.size);
+        throw err;
+      }
       activity.record(key, {
         provider: 'files',
         action: 'copy',
         target: `${p.to?.root}/${p.to?.name}`,
         size: out.size,
       });
+      noteFilesChanged(key);
       return out;
     }
     case 'files_setPublished': {
@@ -998,6 +1191,7 @@ async function handleFiles(guest, desc, method, p) {
         action: 'setPublished',
         target: `${p.root}/${p.name}`,
       });
+      noteFilesChanged(key);
       return out;
     }
     case 'files_read': {
@@ -1011,8 +1205,10 @@ async function handleFiles(guest, desc, method, p) {
       };
     }
     case 'files_readJson': {
-      const out = filesService.readJson(ctx, p);
-      return out;
+      const src = filesService.locate(ctx, p.root, p.author, p.name);
+      const retry = byteBudget.charge(key, src.entry.size);
+      if (retry !== null) throw E.rateLimited(retry);
+      return filesService.readJson(ctx, p);
     }
     case 'files_list':
       return filesService.list(ctx, p);
@@ -1021,6 +1217,37 @@ async function handleFiles(guest, desc, method, p) {
     default:
       throw E.unknownMethod(method);
   }
+}
+
+/** Bytes a write payload will occupy, before any copy is made; null when not a payload. */
+function byteLengthOf(data) {
+  if (typeof data === 'string') return Buffer.byteLength(data, 'utf8');
+  if (Buffer.isBuffer(data) || data instanceof Uint8Array) return data.byteLength;
+  if (data instanceof ArrayBuffer) return data.byteLength;
+  if (data && data.type === 'Buffer' && Array.isArray(data.data)) return data.data.length;
+  return null;
+}
+
+/** Charges the per-key write budget; `undo` runs when the charge is refused. */
+function chargeWrite(key, bytes, undo) {
+  const retry = writeBudget.charge(key, bytes);
+  if (retry !== null) {
+    if (undo) undo();
+    throw E.rateLimited(retry);
+  }
+}
+
+// The explorer and the pane show live figures: a dapp's writes reach them
+// through one broadcast per key per half second at most.
+const filesChangedTimers = new Map();
+function noteFilesChanged(key) {
+  if (filesChangedTimers.has(key)) return;
+  const t = setTimeout(() => {
+    filesChangedTimers.delete(key);
+    broadcastChanged(key);
+  }, 500);
+  t.unref?.();
+  filesChangedTimers.set(key, t);
 }
 
 function endSubscriptionsFor(guest, revokedIds) {
@@ -1095,6 +1322,7 @@ function siteStateForGuest(guest) {
       version: rec.manifest?.version || '',
       icon: rec.icon,
       signed: Boolean(rec.publicKey),
+      needsNewerHost: needsNewerHost(rec.manifest),
       pending: rec.pending ? rec.pending.kind : null,
       capabilities: grant.capabilities,
       manifestCapabilityIds: rec.capabilityIds || [],
@@ -1114,6 +1342,7 @@ function siteStateForGuest(guest) {
     version: r.manifest.version,
     icon: r.icon,
     signed: Boolean(r.publicKey),
+    needsNewerHost: needsNewerHost(r.manifest),
     pending: null,
     capabilities: [],
     manifestCapabilityIds: r.capabilityIds,
@@ -1132,6 +1361,7 @@ function detailsFor(key) {
     source: rec.manifest?.source || null,
     author: rec.manifest?.author || null,
     minSpecVersion: rec.manifest?.minSpecVersion || null,
+    needsNewerHost: needsNewerHost(rec.manifest),
     reference: rec.reference,
     publicKey: rec.publicKey,
     manifestCapabilityIds: rec.capabilityIds || [],
@@ -1186,6 +1416,24 @@ function summary() {
       showIndicator: settings().dappsShowIndicator !== false,
     },
   };
+}
+
+const AGENT_ACTIVITY_KEY = 'agent';
+let lastProviders = null;
+
+/** Emits `providersChanged` to every dapp document when a provider's status or reason moved. */
+async function notifyProvidersChanged() {
+  const result = await providersResult();
+  const snapshot = JSON.stringify(result.providers.map((p) => [p.id, p.status, p.reason || null]));
+  if (lastProviders === null) {
+    lastProviders = snapshot;
+    return;
+  }
+  if (snapshot === lastProviders) return;
+  lastProviders = snapshot;
+  for (const wc of webContents.getAllWebContents()) {
+    if (describeGuest(wc)) sendEvent(wc, 'providersChanged', result);
+  }
 }
 
 function guestById(id) {
@@ -1247,6 +1495,8 @@ function registerDappsIpc(deps = {}) {
     }
   }
 
+  notifyProvidersChanged().catch(() => {});
+
   // --- page-facing -------------------------------------------------------
   ipcMain.on('dapp:inject-info', (event) => {
     const info = describeSender(event);
@@ -1255,8 +1505,8 @@ function registerDappsIpc(deps = {}) {
       return;
     }
     event.returnValue = { inject: true, web3: info.desc.scheme === 'web3', key: undefined };
-    // Resolve the site in the background so the pane and the indicator know.
-    checkSite(info.desc, info.guest.session).catch((err) =>
+    // A load: resolve the site in the background so the pane and the indicator know.
+    checkSite(info.desc, info.guest.session, { navigation: true }).catch((err) =>
       log.warn('[dapps] checkSite failed:', err?.message || err)
     );
   });
@@ -1267,6 +1517,7 @@ function registerDappsIpc(deps = {}) {
       return { result };
     } catch (err) {
       if (!(err instanceof DappError)) log.warn('[dapps] request failed:', err?.stack || err);
+      if (err?.code === 4900) notifyProvidersChanged().catch(() => {});
       return { error: toWire(err) };
     }
   });
@@ -1276,8 +1527,12 @@ function registerDappsIpc(deps = {}) {
     const guest = guestById(tabWebContentsId);
     if (!guest) return { kind: 'none' };
     const desc = describeGuest(guest);
-    if (desc && !dappsStore.get(desc.key) && !siteCache.has(desc.key)) {
-      await checkSite(desc, guest.session).catch(() => {});
+    if (desc && !dappsStore.get(desc.key)) {
+      // Not yet checked, or the last check could not reach the origin: look again.
+      const cached = siteCache.get(desc.key);
+      if (!cached || (cached.result.status === 'unresolved' && Date.now() - cached.at > 5000)) {
+        await checkSite(desc, guest.session).catch(() => {});
+      }
     }
     return siteStateForGuest(guest);
   });
@@ -1299,7 +1554,7 @@ function registerDappsIpc(deps = {}) {
   });
 
   ipcMain.handle('dapps:prompt-answer', (event, { token, answer } = {}) =>
-    broker.answer(token, answer)
+    broker.answer(token, answer, event?.sender?.id)
   );
 
   ipcMain.handle('dapps:summary', () => summary());
@@ -1346,7 +1601,7 @@ function registerDappsIpc(deps = {}) {
     return grants.getGrant(key);
   });
   ipcMain.handle('dapps:remove', (event, { key, removeShared, unseed } = {}) =>
-    removeDapp(key, { removeShared: Boolean(removeShared), unseed: Boolean(unseed) })
+    removeDappWithAnswers(key, { removeShared: Boolean(removeShared), unseed: Boolean(unseed) })
   );
   ipcMain.handle('dapps:radicle-unseed', async (event, { key, rid } = {}) => {
     const n = await unseedRepos(key, [rid]);
@@ -1357,6 +1612,8 @@ function registerDappsIpc(deps = {}) {
     exportPrivateFolder(BrowserWindow.fromWebContents(event.sender), key)
   );
   ipcMain.handle('dapps:activity', (event, key) => activity.get(key));
+  // The Freedom Agent's shared-pool reads and adds (providers/files.md §9.4).
+  ipcMain.handle('dapps:agent-activity', () => activity.get(AGENT_ACTIVITY_KEY));
   ipcMain.handle('dapps:clear-activity', (event, key) => {
     activity.clear(key);
     return true;
@@ -1381,6 +1638,14 @@ function registerDappsIpc(deps = {}) {
     broadcastChanged(null);
     return grants.getAgentAccess();
   });
+
+  // `providersChanged` (§7.5, §12.4): a provider's standing follows settings
+  // (the identity wallet, Radicle for the profile) and the Files store.
+  if (typeof settingsStore.onSettingsChanged === 'function') {
+    settingsStore.onSettingsChanged(() => {
+      notifyProvidersChanged().catch(() => {});
+    });
+  }
   ipcMain.handle('dapps:disconnect-wallet', (event, key) => {
     shipped.disconnectWallet(key);
     broadcastChanged(key);
@@ -1408,8 +1673,10 @@ function registerDappsIpc(deps = {}) {
           ...f,
           name: rec?.manifest?.name || rec?.name || null,
           orphan: !rec,
+          // A folder left by a signing-key warning belongs to a previous build too.
+          previousBuild: !rec || rec.pending?.kind === 'key-change',
           realm: realmOfKey(f.key),
-          limit: require('./files-service').LIMITS.PRIVATE_LIMIT,
+          limit: LIMITS.PRIVATE_LIMIT,
         };
       });
       return { ok: true, folders };
@@ -1518,12 +1785,16 @@ function isUnifiedDapp(originKey) {
 }
 
 // The `data.reason` a shipped provider gives for a tier an added dapp does
-// not hold (providers/swarm.md §7); other tiers are governed by the shipped
-// connection grant alone.
+// not hold (providers/swarm.md §7, providers/radicle.md §7): the shipped
+// reasons where the provider document names one, the core's `unauthorized`
+// for a row it describes only in this specification's terms.
 const TIER_NOT_GRANTED = {
+  'swarm:publish': 'unauthorized',
   'swarm:feeds': 'feed_not_granted',
   'swarm:signing': 'feed_not_granted',
   'swarm:messaging': 'messaging_not_granted',
+  'radicle:node': 'unauthorized',
+  'radicle:signing': 'unauthorized',
 };
 
 /**
@@ -1542,18 +1813,25 @@ function shippedCallRefusal(origin, provider, tier = null) {
   const grant = grants.getGrant(key);
   if (!grant.enabled)
     return { code: 4100, message: 'Not authorized', data: { reason: 'disabled' } };
-  const row = grant.capabilities.find((c) => c.id.startsWith(`${provider}:`) && !c.enabled);
-  const anyEnabled = grant.capabilities.some((c) => c.id.startsWith(`${provider}:`) && c.enabled);
-  if (row && !anyEnabled)
-    return { code: 4100, message: 'Not authorized', data: { reason: 'disabled' } };
   const id = tier ? `${provider}:${tier}` : null;
-  if (id && TIER_NOT_GRANTED[id] && !grant.capabilities.some((c) => c.id === id)) {
-    return {
-      code: 4100,
-      message: `This dapp does not hold ${id}`,
-      data: { reason: TIER_NOT_GRANTED[id] },
-    };
+  if (id) {
+    const row = grant.capabilities.find((c) => c.id === id);
+    // The row itself is paused: refused like the whole dapp (§6.9).
+    if (row && !row.enabled)
+      return { code: 4100, message: 'Not authorized', data: { reason: 'disabled' } };
+    if (!row && TIER_NOT_GRANTED[id]) {
+      return {
+        code: 4100,
+        message: `This dapp does not hold ${id}`,
+        data: { reason: TIER_NOT_GRANTED[id] },
+      };
+    }
+    return null;
   }
+  // A connection-level call: refused only when every row of the provider is paused.
+  const rows = grant.capabilities.filter((c) => c.id.startsWith(`${provider}:`));
+  if (rows.length && rows.every((c) => !c.enabled))
+    return { code: 4100, message: 'Not authorized', data: { reason: 'disabled' } };
   return null;
 }
 
@@ -1567,6 +1845,23 @@ function shippedPromptRequired(origin, provider, tier) {
   if (!key || !dappsStore.get(key)) return false;
   const row = grants.heldRow(key, `${provider}:${tier}`);
   return Boolean(row) && !row.alwaysAllow;
+}
+
+/**
+ * A shipped disconnect by an added dapp (`radicle_disconnect`) is a
+ * relinquishment of that provider's rows: the unified record follows the
+ * shipped store so the two never disagree (providers/radicle.md §8).
+ */
+function relinquishProvider(origin, provider) {
+  const key = origin;
+  if (!key || !dappsStore.get(key)) return;
+  const held = grants.getGrant(key).capabilities.map((c) => c.id);
+  const ids = held.filter((id) => id.startsWith(`${provider}:`));
+  if (!ids.length) return;
+  grants.revoke(key, ids);
+  activity.record(key, { provider: 'core', action: 'relinquished', target: ids.join(', ') });
+  emitCapabilitiesChanged(key);
+  broadcastChanged(key);
 }
 
 /** Publish hook (providers/files.md §8.6): called by the Swarm publish path with the bytes' CID. */
@@ -1591,9 +1886,11 @@ module.exports = {
   isUnifiedDapp,
   shippedCallRefusal,
   shippedPromptRequired,
+  relinquishProvider,
   onSwarmPublished,
   recordShippedActivity,
   removeDapp,
+  removeDappWithAnswers,
   resolvePending,
   pendingModel,
   summary,

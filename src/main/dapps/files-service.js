@@ -89,12 +89,17 @@ class FilesService extends EventEmitter {
         throw E.unavailable('store_unavailable');
       }
     } else {
-      this.index = { version: 1, private: {}, shared: { web: {}, dev: {} } };
+      this.index = { version: 1 };
     }
-    this.index.shared = this.index.shared || { web: {}, dev: {} };
-    this.index.shared.web = this.index.shared.web || {};
-    this.index.shared.dev = this.index.shared.dev || {};
-    this.index.private = this.index.private || {};
+    // Every map keyed by a dapp key, an author or a file name is a
+    // null-prototype object: names such as `constructor` or `__proto__` are
+    // valid file names (§8.3) and must never resolve to Object.prototype.
+    const shared = this.index.shared || {};
+    this.index.shared = {
+      web: bucketMap(shared.web),
+      dev: bucketMap(shared.dev),
+    };
+    this.index.private = bucketMap(this.index.private);
   }
 
   saveIndex() {
@@ -156,7 +161,7 @@ class FilesService extends EventEmitter {
 
   privateFolder(key, create) {
     this.ensureOpen();
-    if (!this.index.private[key] && create) this.index.private[key] = {};
+    if (!this.index.private[key] && create) this.index.private[key] = bucket();
     return this.index.private[key] || null;
   }
 
@@ -167,7 +172,7 @@ class FilesService extends EventEmitter {
 
   sharedAuthor(realm, author, create) {
     const pool = this.sharedPool(realm);
-    if (!pool[author] && create) pool[author] = {};
+    if (!pool[author] && create) pool[author] = bucket();
     return pool[author] || null;
   }
 
@@ -388,14 +393,16 @@ class FilesService extends EventEmitter {
         ? this.privateRel(ctx.key, name)
         : this.sharedRel(ctx.realm, ctx.key, name);
     const now = Date.now();
+    const cid = cidOf(data);
     const entry = {
       name,
       size: data.length,
       type: checked.type,
-      cid: cidOf(data),
+      cid,
       mtime: now,
       ctime: existing ? existing.ctime : now,
-      published: null,
+      // The same bytes keep their publish record: the reference still serves them.
+      published: existing && existing.cid === cid ? existing.published : null,
       blob: rel,
     };
     this.writeBlob(rel, data);
@@ -466,9 +473,11 @@ class FilesService extends EventEmitter {
         : this.sharedAuthor(ctx.realm, ctx.key, false);
     const entry = files ? files[name] : null;
     if (!entry) throw E.invalidParams('not_found');
+    // Index first, blob second: a crash in between leaves an orphan blob,
+    // never an index entry pointing at nothing.
     delete files[name];
-    this.unlinkBlob(entry.blob);
     this.saveIndex();
+    this.unlinkBlob(entry.blob);
     this.changed(ctx, root, root === 'shared' ? ctx.key : undefined, entry, 'deleted');
     return {};
   }
@@ -493,8 +502,8 @@ class FilesService extends EventEmitter {
     const next = { ...entry, name: to, blob: rel, mtime: Date.now() };
     delete files[from];
     files[to] = next;
-    this.unlinkBlob(entry.blob);
     this.saveIndex();
+    this.unlinkBlob(entry.blob);
     const author = root === 'shared' ? ctx.key : undefined;
     this.changed(ctx, root, author, next, 'renamed', { from });
     return publicEntry(next, author);
@@ -669,8 +678,8 @@ class FilesService extends EventEmitter {
     if (!entry) return false;
     delete files[name];
     if (Object.keys(files).length === 0) delete this.sharedPool(realm)[author];
-    this.unlinkBlob(entry.blob);
     this.saveIndex();
+    this.unlinkBlob(entry.blob);
     this.emit('changed', {
       realm,
       root: 'shared',
@@ -689,8 +698,8 @@ class FilesService extends EventEmitter {
     const entry = files ? files[name] : null;
     if (!entry) return false;
     delete files[name];
-    this.unlinkBlob(entry.blob);
     this.saveIndex();
+    this.unlinkBlob(entry.blob);
     this.emit('changed', {
       realm: key.startsWith('dev:') ? 'dev' : 'web',
       root: 'private',
@@ -764,11 +773,17 @@ class FilesService extends EventEmitter {
     if (data.length > LIMITS.SHARED_FILE)
       throw E.quota('file_too_large', LIMITS.SHARED_FILE, data.length);
     const author = 'agent';
+    // Create-only across authors: a name another dapp or the user holds is a
+    // clash (§9.4), whatever the Agent's own bucket says.
+    const pool = this.sharedPool(realm);
+    for (const other of Object.keys(pool)) {
+      if (other !== author && pool[other][name]) throw E.conflict('exists');
+    }
     const files = this.sharedAuthor(realm, author, true);
     const existing = files[name] || null;
     const cap = grants.getPoolCap();
-    const pool = this.poolUsage(realm).used - (existing ? existing.size : 0) + data.length;
-    if (pool > cap) throw E.quota('pool_quota', cap, pool);
+    const poolNext = this.poolUsage(realm).used - (existing ? existing.size : 0) + data.length;
+    if (poolNext > cap) throw E.quota('pool_quota', cap, poolNext);
     const rel = this.sharedRel(realm, author, name);
     const now = Date.now();
     const entry = {
@@ -796,6 +811,13 @@ class FilesService extends EventEmitter {
     return publicEntry(entry, author);
   }
 
+  /** The index entry of a shared file without its bytes, or null. */
+  userStatShared(realm, author, name) {
+    this.ensureOpen();
+    const entry = (this.sharedAuthor(realm, author, false) || {})[name];
+    return entry ? publicEntry(entry, author) : null;
+  }
+
   /** Decrypted bytes of a file for export. */
   userReadShared(realm, author, name) {
     this.ensureOpen();
@@ -816,9 +838,10 @@ class FilesService extends EventEmitter {
     this.ensureOpen();
     const files = this.privateFolder(key, false);
     if (!files) return 0;
-    const n = Object.keys(files).length;
-    for (const e of Object.values(files)) this.unlinkBlob(e.blob);
+    const entries = Object.values(files);
     delete this.index.private[key];
+    this.saveIndex();
+    for (const e of entries) this.unlinkBlob(e.blob);
     try {
       fs.rmSync(path.join(this.root(), 'private', sha256hex(key)), {
         recursive: true,
@@ -827,8 +850,20 @@ class FilesService extends EventEmitter {
     } catch {
       /* best effort */
     }
-    this.saveIndex();
-    return n;
+    const realm = key.startsWith('dev:') ? 'dev' : 'web';
+    for (const e of entries) {
+      this.emit('changed', {
+        realm,
+        root: 'private',
+        owner: key,
+        author: key,
+        name: e.name,
+        kind: 'deleted',
+        cid: e.cid,
+        type: e.type,
+      });
+    }
+    return entries.length;
   }
 
   /** Deletes every shared file authored by `key` (removal, when the user asks). */
@@ -838,9 +873,9 @@ class FilesService extends EventEmitter {
     const files = this.sharedAuthor(realm, key, false);
     if (!files) return 0;
     const entries = Object.values(files);
-    for (const e of entries) this.unlinkBlob(e.blob);
     delete this.sharedPool(realm)[key];
     this.saveIndex();
+    for (const e of entries) this.unlinkBlob(e.blob);
     for (const e of entries) {
       this.emit('changed', {
         realm,
@@ -889,10 +924,28 @@ class FilesService extends EventEmitter {
   }
 }
 
+/** A fixed message to the page; the system's own text (it carries paths) goes to the log only. */
 function ioError(err) {
   const code = err && err.code;
+  console.warn('[dapps/files] I/O error:', err?.message || err);
   if (code === 'ENOSPC') return E.internal('disk_full', 'The disk is full');
-  return E.internal('io_error', err?.message || 'I/O error');
+  return E.internal('io_error', 'The file store could not complete the operation');
+}
+
+function bucket() {
+  return Object.create(null);
+}
+
+/** A null-prototype copy of a map of maps (keys → buckets) read from JSON. */
+function bucketMap(obj) {
+  const out = bucket();
+  if (!obj || typeof obj !== 'object') return out;
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (!v || typeof v !== 'object') continue;
+    out[k] = Object.assign(bucket(), v);
+  }
+  return out;
 }
 
 const EXT_TYPES = {

@@ -38,6 +38,13 @@ class RateLimiter {
     return null;
   }
 
+  /** Gives back bytes charged for work that did not happen (same window only). */
+  refund(key, bytes, now = Date.now()) {
+    const b = this.buckets.get(key);
+    if (!b || now - b.start >= this.windowMs) return;
+    b.bytes = Math.max(0, b.bytes - Math.max(0, bytes || 0));
+  }
+
   reset(key) {
     if (key === undefined) this.buckets.clear();
     else this.buckets.delete(key);
