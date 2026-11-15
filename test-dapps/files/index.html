@@ -23,6 +23,7 @@
       <button id="run" disabled>Run</button>
       <button id="slow" disabled title="Writes a 48 MiB file and reads it back (the window should stay responsive), a 65 MB file to check file_too_large, then 1 001 files; takes a while">Run slow checks</button>
       <button id="relinquish" disabled>Relinquish</button>
+      <button id="seed" disabled title="Writes sample files of several types and sizes into this dapp’s private folder and the shared folder, for the explorer and the details page">Seed sample files</button>
     </div>
     <p id="summary" class="muted"></p>
   </section>
@@ -48,6 +49,7 @@
     </ol>
   </section>
 
+  <script src="/_common/seed.js"></script>
   <script src="./harness.js"></script>
   <script src="./app.js"></script>
 </body>

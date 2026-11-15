@@ -8,7 +8,7 @@
     detect.innerHTML = '<b>window.dapp is absent.</b>';
   } else {
     detect.innerHTML = `<code>window.dapp</code> present. isFreedomBrowser=<code>${dapp.isFreedomBrowser === true}</code> specVersion=<code>${dapp.specVersion}</code>`;
-    for (const id of ['connect', 'run', 'request-radicle', 'request-bad', 'swarm-access', 'relinquish']) $('#' + id).disabled = false;
+    for (const id of ['connect', 'run', 'request-radicle', 'request-bad', 'swarm-access', 'relinquish', 'seed']) $('#' + id).disabled = false;
   }
   window.__results = [];
   const record = (name, ok, detail) => window.__results.push({ name, ok, detail });
@@ -44,6 +44,17 @@
       if (!window.swarm) throw skip('window.swarm is absent');
       return await expectError(4100, 'not_in_manifest', () => window.swarm.requestAccess());
     });
+  };
+  $('#seed').onclick = async () => {
+    const S = window.dappSeed;
+    await S.run(dapp, {
+      private: [
+        ['save-slot-1.json', S.json({ level: 7, hp: 42, inventory: ['lamp', 'rope', 'key'], savedAt: new Date().toISOString() })],
+        ['highscores.csv', S.text('player,score,date\nbasil,12840,2026-11-12\nguest,9910,2026-11-13\n', 'text/csv')],
+        ['screenshot.png', S.png(960, 540, 90, 'level 7')],
+        ['music.wav', S.wav(3, 330)],
+      ],
+    }, t);
   };
   $('#relinquish').onclick = async () => {
     await t('dapp_relinquish drops grants and emits capabilitiesChanged', async () => {

@@ -12,7 +12,7 @@
     detect.innerHTML = '<b>window.swarm is absent.</b> This host has no Swarm provider.';
   } else {
     detect.innerHTML = `window.dapp and window.swarm present. swarm.isFreedomBrowser=<code>${swarm.isFreedomBrowser === true}</code>`;
-    for (const id of ['connect', 'run', 'access']) $('#' + id).disabled = false;
+    for (const id of ['connect', 'run', 'access', 'seed']) $('#' + id).disabled = false;
   }
 
   const WANT = [{ id: 'files:private' }, { id: 'swarm:publish' }, { id: 'swarm:feeds' }, { id: 'swarm:signing' }, { id: 'swarm:messaging' }];
@@ -27,6 +27,17 @@
   };
 
   $('#run').onclick = async () => { clear(); await run(); };
+  $('#seed').onclick = async () => {
+    const S = window.dappSeed;
+    await S.run(dapp, {
+      private: [
+        ['draft-post.md', S.text('# Hello Swarm\n\nA draft waiting to be published.\n', 'text/markdown')],
+        ['hero.png', S.png(1200, 630, 160, 'hero')],
+        ['feed-config.json', S.json({ topic: 'spec-check', updates: 3, lastPublished: null })],
+        ['site.zip.bin', S.bin(640 * 1024)],
+      ],
+    }, test);
+  };
   $('#access').onclick = async () => {
     await test('swarm_requestAccess on its own: at once with a Swarm row held; the unified sheet (never the connect prompt) without one', async () => {
       const t0 = performance.now();

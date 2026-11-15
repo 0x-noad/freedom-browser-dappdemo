@@ -9,7 +9,12 @@ node test-dapps/serve.js 8768
 
 With the **Development realm** toggle on in the Dapps pane, open
 `http://<folder>.localhost:8768/` in Freedom; the dapp key is `dev:<folder>:8768`.
-Bare `http://localhost:8768/` lists the fixtures.
+Bare `http://localhost:8768/` lists the fixtures, each link opening in a new
+tab. `core`, `files` and `swarm` have a **Seed sample files** button that
+writes files of several types and sizes into their private folders (`files`
+also into the shared folder) through `_common/seed.js`, served to every
+fixture as `/_common/seed.js`, so the explorer and the details pages have
+something to show.
 
 | Folder        | What it checks                                                                                                                                                                                                                                                    | Needs                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |

@@ -9,7 +9,9 @@
 //   node test-dapps/serve.js [port]      (default 8768)
 //
 // Chromium resolves *.localhost to the loopback address by itself, so no
-// hosts entry is needed. Bare http://localhost:<port>/ lists the fixtures.
+// hosts entry is needed. Bare http://localhost:<port>/ lists the fixtures,
+// each link opening in a new tab. Files under test-dapps/_common/ are served
+// to every fixture origin as /_common/<file> (the sample-file seeder).
 
 'use strict';
 
@@ -57,12 +59,15 @@ function createServer(port) {
     const label = host.endsWith('.localhost') ? host.slice(0, -'.localhost'.length) : '';
     if (!label) {
       const list = fixtures()
-        .map((f) => `<li><a href="http://${f}.localhost:${PORT}/">${f}</a></li>`)
+        .map(
+          (f) =>
+            `<li><a href="http://${f}.localhost:${PORT}/" target="_blank" rel="noopener">${f}</a></li>`
+        )
         .join('');
       send(
         res,
         200,
-        `<!doctype html><title>test-dapps</title><h1>Fixtures</h1><ul>${list}</ul>`,
+        `<!doctype html><title>test-dapps</title><h1>Fixtures</h1><p>Each link opens in a new tab.</p><ul>${list}</ul>`,
         TYPES['.html']
       );
       return;
@@ -74,8 +79,12 @@ function createServer(port) {
     }
     let pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (pathname.endsWith('/')) pathname += 'index.html';
-    const file = path.normalize(path.join(dir, pathname));
-    if (!file.startsWith(dir + path.sep) && file !== dir) {
+    const common = pathname.startsWith('/_common/');
+    const base = common ? path.join(ROOT, '_common') : dir;
+    const file = path.normalize(
+      path.join(base, common ? pathname.slice('/_common'.length) : pathname)
+    );
+    if (!file.startsWith(base + path.sep) && file !== base) {
       send(res, 403, 'forbidden');
       return;
     }

@@ -21,6 +21,7 @@
     <div class="row">
       <button id="connect" disabled>Request capabilities</button>
       <button id="run" disabled>Run</button>
+      <button id="seed" disabled title="Writes a few sample files into this dapp’s private folder">Seed sample files</button>
       <button id="access" disabled title="Calls swarm_requestAccess on its own: with a Swarm row held it resolves at once; after you revoke the Swarm rows it opens the unified sheet again">swarm_requestAccess</button>
     </div>
     <p id="summary" class="muted"></p>
@@ -48,6 +49,7 @@
     </ol>
   </section>
 
+  <script src="/_common/seed.js"></script>
   <script src="./harness.js"></script>
   <script src="./app.js"></script>
 </body>
