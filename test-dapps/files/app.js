@@ -216,7 +216,23 @@
     });
   }
 
+  // Run's last check spends the per-minute call budget on purpose (§7.12),
+  // and 1 001 writes plus their deletes exceed it on their own: a refused
+  // call waits data.retryAfterMs and goes again.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function retrying(fn) {
+    for (;;) {
+      try { return await fn(); }
+      catch (e) { if (e.code !== -32005) throw e; await sleep((e.data && e.data.retryAfterMs) || 1000); }
+    }
+  }
+
   async function slow() {
+    await test('the call budget window is open (Run spends it on purpose; this waits for the reset)', async () => {
+      const t0 = performance.now();
+      await retrying(() => dapp.files.getQuota({ root: 'private' }));
+      return `ready after ${Math.round(performance.now() - t0)} ms`;
+    });
     await test('a 48 MiB private write seals off the main thread and reads back byte for byte', async () => {
       const n = 48 * 1024 * 1024;
       const big = new Uint8Array(n);
@@ -242,12 +258,12 @@
       const toWrite = q.countLimit - q.count + 1;
       let last;
       for (let i = 0; i < toWrite; i++) {
-        try { await dapp.files.write({ root: 'private', name: `many-${i}.txt`, data: 'x', type: 'text/plain' }); }
+        try { await retrying(() => dapp.files.write({ root: 'private', name: `many-${i}.txt`, data: 'x', type: 'text/plain' })); }
         catch (e) { last = e; break; }
       }
       assert(last && last.code === 4300 && last.data.reason === 'too_many_files', `expected too_many_files, got ${last && last.code} ${last && last.data && last.data.reason}`);
       const l = await dapp.files.list({ root: 'private', prefix: 'many-', limit: 1000 });
-      for (const f of l.items) await dapp.files.delete({ root: 'private', name: f.name });
+      for (const f of l.items) await retrying(() => dapp.files.delete({ root: 'private', name: f.name }));
       return `hit at count ${q.countLimit}; cleaned ${l.items.length}`;
     });
   }
