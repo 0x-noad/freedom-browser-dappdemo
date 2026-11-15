@@ -96,6 +96,12 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   (`dapps:request-provider-rows`), never the shipped connect prompt, and is
   refused `4100 not_in_manifest` when the manifest declares none; the
   renderer draws no publish approval for an added dapp without the row.
+- Public-tier answers to a site without a record describe the host build
+  only (§6.2, amended 2026-11-15): `dapp_getProviders` carries `status` and
+  `reason` for added dapps alone, `providersChanged` goes to added dapps
+  alone, and `files_getQuota` returns the defaults (nothing used, no pool)
+  until the dapp is added, with the pool figures only while a shared row is
+  held (providers/files.md §8.2, N3).
 - Hashing, encrypting and writing a file's bytes, and reading and decrypting
   them, run on a worker thread (`files-worker.js` through the shared
   `task-worker-host.js`); the Files service's byte-touching methods are

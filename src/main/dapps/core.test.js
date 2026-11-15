@@ -137,6 +137,20 @@ function makeGuest(url, { host } = {}) {
 function eventFor(guest) {
   return { sender: guest, senderFrame: guest.mainFrame };
 }
+/** Adds dev:core:8080 through one consent sheet, every requested row ticked. */
+async function addCore(guest, capabilities) {
+  const pending = request(guest, 'dapp_requestCapabilities', { capabilities });
+  await new Promise((r) => setTimeout(r, 10));
+  const [, prompt] = chromeSent[chromeSent.length - 1];
+  await handlers['dapps:prompt-answer'](
+    {},
+    { token: prompt.token, answer: { outcome: 'add', rows: capabilities.map((c) => ({ id: c.id, ticked: true })) } }
+  );
+  const r = await pending;
+  if (r.error) throw new Error(`addCore: ${JSON.stringify(r.error)}`);
+  return r.result;
+}
+
 const request = (guest, method, params) =>
   handlers['dapp:request'](eventFor(guest), { method, params });
 
@@ -185,11 +199,21 @@ describe('window.dapp core', () => {
     expect(p.specVersion).toBe('1');
     expect(p.host).toBe('freedom');
     expect(p.providers.map((x) => x.id)).toEqual(['files', 'swarm', 'radicle']);
+    // A site without a record learns the host build, not the user's state (§6.2).
+    for (const prov of p.providers) {
+      expect(prov).not.toHaveProperty('status');
+      expect(prov).not.toHaveProperty('reason');
+      expect(prov.methods.length).toBeGreaterThan(0);
+    }
+    expect(p.providers[0].limits.privateBytes).toBe(536870912);
     const m = (await request(guest, 'dapp_getManifest')).result;
     expect(m).toEqual({ version: '1.0.0', reference: '', signed: false, updatePending: false });
-    expect((await request(guest, 'files_getQuota', { root: 'private' })).result.limit).toBe(
-      536870912
-    );
+    const priv = (await request(guest, 'files_getQuota', { root: 'private' })).result;
+    expect(priv).toMatchObject({ limit: 536870912, used: 0, free: 536870912, count: 0 });
+    const sh = (await request(guest, 'files_getQuota', { root: 'shared' })).result;
+    expect(sh).not.toHaveProperty('pool');
+    expect(sh.used).toBe(0);
+    expect(sh.free).toBe(sh.limit);
     expect((await request(guest, 'files_list', { root: 'private' })).error).toMatchObject({
       code: 4100,
       data: { reason: 'unauthorized' },
@@ -796,13 +820,21 @@ describe('window.dapp core', () => {
     expect(grants.getGrant('dev:core:8080').capabilities[0].scope ?? null).toBeNull();
   });
 
-  test('providersChanged reaches dapp documents when a provider\'s standing moves', async () => {
+  test('providersChanged reaches added dapps when a provider\'s standing moves; status is theirs alone', async () => {
     const { webContents } = require('electron');
     const guest = makeGuest('http://core.localhost:8080/');
     const other = makeGuest('https://example.com/');
-    webContents.getAllWebContents = () => [guest, other];
+    const notAdded = makeGuest('http://nomanifest.localhost:8080/');
+    webContents.getAllWebContents = () => [guest, other, notAdded];
     try {
-      await request(guest, 'dapp_getProviders');
+      await addCore(guest, [{ id: 'files:private' }]);
+      // Added: status and reason are reported; the pool stays hidden without a shared row.
+      const p = (await request(guest, 'dapp_getProviders')).result;
+      expect(p.providers.every((x) => x.status === 'available')).toBe(true);
+      const sh = (await request(guest, 'files_getQuota', { root: 'shared' })).result;
+      expect(sh).not.toHaveProperty('pool');
+      expect(sh.free).toBe(sh.limit - sh.used);
+      await request(notAdded, 'dapp_getProviders');
       shipped.providerStatuses.mockReturnValue({
         swarm: { status: 'unavailable', reason: 'disabled' },
         radicle: { status: 'available' },
@@ -816,6 +848,8 @@ describe('window.dapp core', () => {
         reason: 'disabled',
       });
       expect(other.send).not.toHaveBeenCalled();
+      expect(notAdded.send.mock.calls.filter(([, p]) => p.event === 'providersChanged')).toHaveLength(0);
+      expect((await request(notAdded, 'dapp_getProviders')).result.providers[1]).not.toHaveProperty('status');
       // Unchanged standing: nothing more is sent.
       for (const fn of settingsListeners) fn(mockSettings, mockSettings);
       await new Promise((r) => setTimeout(r, 10));
@@ -824,5 +858,15 @@ describe('window.dapp core', () => {
       webContents.getAllWebContents = () => [];
       shipped.providerStatuses.mockReturnValue({ swarm: { status: 'available' }, radicle: { status: 'available' } });
     }
+  });
+
+  test('files_getQuota shows the pool only to a dapp holding a shared row (N3)', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await addCore(guest, [{ id: 'files:private' }, { id: 'files:read-shared' }]);
+    const sh = (await request(guest, 'files_getQuota', { root: 'shared' })).result;
+    expect(sh.pool).toMatchObject({ limit: expect.any(Number), used: expect.any(Number), free: expect.any(Number) });
+    expect(sh.free).toBe(Math.min(sh.limit - sh.used, sh.pool.free));
+    grants.revoke('dev:core:8080', ['files:read-shared']);
+    expect((await request(guest, 'files_getQuota', { root: 'shared' })).result).not.toHaveProperty('pool');
   });
 });

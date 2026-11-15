@@ -222,6 +222,18 @@ test.describe('window.dapp in the development realm', () => {
     expect(await evalInGuest(window, url, 'document.querySelector("#list").textContent')).toBe(
       '4100 no_manifest'
     );
+    // Public answers to a site without a record carry no user state (§6.2):
+    // no provider status or reason, no pool figures.
+    await expect
+      .poll(() =>
+        evalInGuest(window, url, 'document.querySelector("#status") && document.querySelector("#status").textContent')
+      )
+      .toMatch(/^no provider status/);
+    await expect
+      .poll(() =>
+        evalInGuest(window, url, 'document.querySelector("#quota") && document.querySelector("#quota").textContent')
+      )
+      .toMatch(/^shared quota: no pool figures; used 0, free (\d+) of \1$/);
     await expect(window.locator('#dapp-indicator')).toBeHidden();
 
     const legacy = `http://legacy.localhost:${port}/`;

@@ -897,7 +897,13 @@ function filesStoreOpen() {
   }
 }
 
-async function providersResult() {
+/**
+ * `dapp_getProviders` (§7.4). The provider set, versions, methods and limits
+ * are facts of this build; `status` and `reason` (the identity wallet off,
+ * Radicle disabled for the profile, the Files store without a keychain) are
+ * the user's state and go to added dapps only (§6.2).
+ */
+async function providersResult(withStatus = true) {
   const s = settings();
   const statuses = shipped.providerStatuses(s);
   let filesStatus = { status: 'available' };
@@ -908,12 +914,14 @@ async function providersResult() {
     const meta = registry.providers[id];
     const out = {
       id,
-      status: st.status,
       experimental: meta.status !== 'stable',
       version: meta.version,
       methods: registry.providerMethods(id),
     };
-    if (st.reason) out.reason = st.reason;
+    if (withStatus) {
+      out.status = st.status;
+      if (st.reason) out.reason = st.reason;
+    }
     if (id === 'files') {
       out.limits = {
         privateBytes: LIMITS.PRIVATE_LIMIT,
@@ -962,7 +970,7 @@ async function handleCore(guest, desc, method, p) {
   const { key } = desc;
   switch (method) {
     case 'dapp_getProviders':
-      return providersResult();
+      return providersResult(grants.isAdded(key));
     case 'dapp_getCapabilities':
       return grants.getGrant(key);
     case 'dapp_getManifest': {
@@ -1079,10 +1087,35 @@ function gateCapabilityCall(desc) {
   }
 }
 
+/**
+ * `files_getQuota` (providers/files.md §8.2): a site without a record gets
+ * the host's defaults (§6.2); the pool figures, an oracle on everyone else's
+ * adds (N3), need a shared row.
+ */
+function quotaResult(ctx, key, p) {
+  const q = filesService.getQuota(ctx, p);
+  if (!grants.isAdded(key)) {
+    const out = { ...q, used: 0, free: q.limit };
+    if ('count' in out) out.count = 0;
+    delete out.pool;
+    return out;
+  }
+  if (
+    q.pool &&
+    !grants.heldRow(key, 'files:read-shared') &&
+    !grants.heldRow(key, 'files:write-shared')
+  ) {
+    const { pool, ...rest } = q;
+    void pool;
+    return { ...rest, free: Math.max(0, q.limit - q.used) };
+  }
+  return q;
+}
+
 async function handleFiles(guest, desc, method, p) {
   const { key } = desc;
   const ctx = ctxFor(desc);
-  if (method === 'files_getQuota') return filesService.getQuota(ctx, p);
+  if (method === 'files_getQuota') return quotaResult(ctx, key, p);
   const known = new Set([
     'files_list',
     'files_read',
@@ -1445,7 +1478,7 @@ function summary() {
 const AGENT_ACTIVITY_KEY = 'agent';
 let lastProviders = null;
 
-/** Emits `providersChanged` to every dapp document when a provider's status or reason moved. */
+/** Emits `providersChanged` to every added dapp's documents when a provider's status or reason moved (§7.5). */
 async function notifyProvidersChanged() {
   const result = await providersResult();
   const snapshot = JSON.stringify(result.providers.map((p) => [p.id, p.status, p.reason || null]));
@@ -1456,7 +1489,8 @@ async function notifyProvidersChanged() {
   if (snapshot === lastProviders) return;
   lastProviders = snapshot;
   for (const wc of webContents.getAllWebContents()) {
-    if (describeGuest(wc)) sendEvent(wc, 'providersChanged', result);
+    const desc = describeGuest(wc);
+    if (desc && grants.isAdded(desc.key)) sendEvent(wc, 'providersChanged', result);
   }
 }
 
