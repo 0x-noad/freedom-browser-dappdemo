@@ -154,6 +154,8 @@
         expectError(-32602, 'invalid_name', () => dapp.files.write({ root: 'private', name: 'a/b.txt', data: 'x', type: 'text/plain' })));
 
       await test('files_rename keeps the cid and emits one renamed event', async () => {
+        // An earlier run left etag2.txt behind: rename is create-only (4409 exists).
+        await dapp.files.delete({ root: 'private', name: 'etag2.txt' }).catch(() => {});
         const before = await dapp.files.stat({ root: 'private', name: 'etag.txt' });
         const ev = once(dapp, 'files:changed', (e) => e.kind === 'renamed' && e.name === 'etag2.txt');
         await dapp.files.subscribe({ root: 'private' });
@@ -268,13 +270,17 @@
       const t0 = performance.now();
       const w = await dapp.files.write({ root: 'private', name: 'big-ok.bin', data: big, type: 'application/octet-stream' });
       const tw = Math.round(performance.now() - t0);
-      const t1 = performance.now();
-      const r = await dapp.files.read({ root: 'private', name: 'big-ok.bin' });
-      const tr = Math.round(performance.now() - t1);
-      eq(r.bytes.length, n, 'length'); eq(r.cid, w.cid, 'cid');
-      for (let i = 0; i < n; i += 4093) if (r.bytes[i] !== big[i]) throw new Error(`byte ${i} differs`);
-      await dapp.files.delete({ root: 'private', name: 'big-ok.bin' });
-      return `write ${tw} ms, read ${tr} ms, cid=${w.cid.slice(0, 16)}…`;
+      try {
+        const t1 = performance.now();
+        // dapp.files.read() wraps the bytes in a Blob; the raw method returns { bytes, cid, ... }.
+        const r = await dapp.request({ method: 'files_read', params: { root: 'private', name: 'big-ok.bin' } });
+        const tr = Math.round(performance.now() - t1);
+        eq(r.bytes.byteLength, n, 'length'); eq(r.cid, w.cid, 'cid');
+        for (let i = 0; i < n; i += 4093) if (r.bytes[i] !== big[i]) throw new Error(`byte ${i} differs`);
+        return `write ${tw} ms, read ${tr} ms, cid=${w.cid.slice(0, 16)}…`;
+      } finally {
+        await dapp.files.delete({ root: 'private', name: 'big-ok.bin' }).catch(() => {});
+      }
     });
     await test('a 65 MB private write is 4300 file_too_large with data.limit/actual', async () => {
       const big = new Uint8Array(65 * 1024 * 1024);
@@ -282,17 +288,27 @@
       return r;
     });
     await test('1 001 private files is 4300 too_many_files', async () => {
+      // Leftovers of an interrupted run would be overwritten, not added: clear them first.
+      const clean = async () => {
+        const l = await dapp.files.list({ root: 'private', prefix: 'many-', limit: 1000 });
+        for (const f of l.items) await retrying(() => dapp.files.delete({ root: 'private', name: f.name }));
+        return l.items.length;
+      };
+      const stale = await clean();
       const q = await dapp.files.getQuota({ root: 'private' });
       const toWrite = q.countLimit - q.count + 1;
-      let last;
-      for (let i = 0; i < toWrite; i++) {
-        try { await retrying(() => dapp.files.write({ root: 'private', name: `many-${i}.txt`, data: 'x', type: 'text/plain' })); }
-        catch (e) { last = e; break; }
+      const prefix = `many-${Date.now().toString(36)}-`;
+      let last, written = 0;
+      try {
+        for (let i = 0; i < toWrite; i++) {
+          try { await retrying(() => dapp.files.write({ root: 'private', name: `${prefix}${i}.txt`, data: 'x', type: 'text/plain' })); written++; }
+          catch (e) { last = e; break; }
+        }
+        assert(last && last.code === 4300 && last.data.reason === 'too_many_files', `expected too_many_files after ${written} writes (count ${q.count}, limit ${q.countLimit}), got ${last && last.code} ${last && last.data && last.data.reason}`);
+      } finally {
+        await clean();
       }
-      assert(last && last.code === 4300 && last.data.reason === 'too_many_files', `expected too_many_files, got ${last && last.code} ${last && last.data && last.data.reason}`);
-      const l = await dapp.files.list({ root: 'private', prefix: 'many-', limit: 1000 });
-      for (const f of l.items) await retrying(() => dapp.files.delete({ root: 'private', name: f.name }));
-      return `hit at count ${q.countLimit}; cleaned ${l.items.length}`;
+      return `hit at count ${q.countLimit} after ${written} writes; removed ${stale} stale files first`;
     });
   }
 })();
