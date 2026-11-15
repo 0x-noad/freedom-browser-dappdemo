@@ -58,7 +58,7 @@ means the point was raised in `FreedomBrowserDappSpec/FEEDBACK.md` round 3;
 | P16 | low  | Radicle prompts name the RID only.                                                                                                                                               | noted (shipped prompt screens).                                                                                                |
 | P17 | low  | Files reported `available` until the first failure.                                                                                                                              | fixed: the store is probed.                                                                                                    |
 | P18 | low  | A shipped `radicle_disconnect` left the unified rows in place.                                                                                                                   | fixed: the rows are relinquished.                                                                                              |
-| P19 | low  | After a details-page revoke of every Swarm row, the shipped connect prompt returns and can re-grant a connection without a unified row.                                          | spec (the provider table asks for that prompt); noted.                                                                         |
+| P19 | low  | After a details-page revoke of every Swarm row, the shipped connect prompt returns and can re-grant a connection without a unified row.                                          | fixed 2026-11-14 with the spec (providers/swarm.md §4, radicle.md §4): `requestAccess` from an added dapp opens the unified sheet. |
 
 ### Function
 
@@ -70,7 +70,7 @@ means the point was raised in `FreedomBrowserDappSpec/FEEDBACK.md` round 3;
 | F4  | high | Details page unreachable for case-sensitive keys (`freedom://dapps/<key>` sub-path lower-cased).                                                         | fixed.                                                                                      |
 | F5  | high | Details page destroyed its own markup on "No such dapp" and threw afterwards.                                                                            | fixed.                                                                                      |
 | F6  | med. | Sheet not bound to its tab (same as C9).                                                                                                                 | fixed.                                                                                      |
-| F7  | med. | Stores diverge after a shipped connect following a unified revoke (same as P19).                                                                         | spec; noted.                                                                                |
+| F7  | med. | Stores diverge after a shipped connect following a unified revoke (same as P19).                                                                         | fixed 2026-11-14 (see P19).                                                                 |
 | F8  | med. | A transient keychain failure latched `store_unavailable` for the session.                                                                                | fixed: retried after 30 s.                                                                  |
 | F9  | med. | Rename, delete and overwrite ordering was not crash-safe (blob unlinked before the index was saved).                                                     | fixed: index first, blob second.                                                            |
 | F10 | med. | `freedom://files` and the pane did not refresh on dapp writes.                                                                                           | fixed: one broadcast per key per half second.                                               |
@@ -89,12 +89,12 @@ means the point was raised in `FreedomBrowserDappSpec/FEEDBACK.md` round 3;
 | S1  | high | File names that are `Object.prototype` properties (`constructor`, `__proto__`, …) bypassed every quota and corrupted the in-memory index.                                                | fixed: null-prototype maps throughout, converted on load; regression test.                                                                        |
 | S2  | med. | Private file names (and sizes, times) written in clear to `dapp-activity.json`.                                                                                                          | fixed: `dapp-activity.enc` under the data key; the plain file is imported once and removed.                                                       |
 | S3  | med. | Absolute profile paths (OS user name) reached pages through `io_error` messages and any foreign exception.                                                                               | fixed: fixed messages; detail in the log.                                                                                                         |
-| S4  | med. | No write byte budget; payload size unchecked before buffering; crypto and I/O synchronous on the main thread.                                                                            | partly fixed: size judged before any copy (shim and main), per-key write budget; the work is still synchronous (noted).                           |
+| S4  | med. | No write byte budget; payload size unchecked before buffering; crypto and I/O synchronous on the main thread.                                                                            | fixed: size judged before any copy (shim and main), per-key write budget; since 2026-11-14 hashing, encryption and blob I/O run on a worker thread. |
 | S5  | med. | Dapp-supplied file text entered the Agent's context unfenced.                                                                                                                            | fixed: `<untrusted-file …>` fence.                                                                                                                |
 | S6  | low  | Bidi overrides, zero-width and line separators valid in names; whitespace-only names.                                                                                                    | fixed: refused (joiners kept); spec asked to add them to §8.3.                                                                                    |
 | S7  | low  | `files_getQuota` is a public cross-dapp oracle on the pool (by spec).                                                                                                                    | spec.                                                                                                                                             |
 | S8  | low  | Hardening notes: plaintext-key env guard, FDK0 inode not overwritten, orphan-blob sweep, export case collisions, rate-limiter buckets never pruned.                                      | noted; not changed.                                                                                                                               |
-| T1  | high | The port-insensitive `dev:<label>` key lets any loopback service that serves attacker content under an arbitrary Host impersonate a dev dapp; the bundled node's gateway on 1633 is one. | fixed for the bundled node: a top-level load of the Ant API under a `*.localhost` host is refused. The general case is a spec question (round 3). |
+| T1  | high | The port-insensitive `dev:<label>` key lets any loopback service that serves attacker content under an arbitrary Host impersonate a dev dapp; the bundled node's gateway on 1633 is one. | fixed: a top-level load of the Ant API under a `*.localhost` host is refused, and since 2026-11-14 the key is `dev:<label>:<port>` (SPEC.md §3.6). |
 | T2  | high | `dapp_fetch` and the manifest/icon fetchers followed cross-origin redirects from the dweb handlers into http(s) with the session's cookies.                                              | fixed: manual redirects; same-origin follow only for the fetchers; `set-cookie` stripped from `dapp_fetch` results.                               |
 | T3  | med. | Background-tab sheet shown at once and not hidden on switch (same as C9).                                                                                                                | fixed.                                                                                                                                            |
 | T4  | med. | Unvalidated page scope crashed the sheet renderer and pinned the slot (same as C15).                                                                                                     | fixed.                                                                                                                                            |
@@ -107,10 +107,9 @@ means the point was raised in `FreedomBrowserDappSpec/FEEDBACK.md` round 3;
 
 ## Not changed
 
-- Encryption, hashing and file I/O on writes stay synchronous on the main
-  thread (S4): a worker would be the next step.
-- The development key stays port-insensitive, as the specification has it
-  (T1): the bundled node's vector is closed; a third-party loopback server on
-  another port is not.
-- `swarm_requestAccess` after a full unified revoke (P19/F7) follows the
-  provider table as written.
+The three items left open on 2026-11-12 (S4's synchronous crypto, T1's
+port-insensitive dev key, P19/F7's shipped connect after a unified revoke)
+were resolved on 2026-11-14: the blob work moved to a worker thread, the
+specification now keys dev dapps `dev:<label>:<port>`, and `requestAccess`
+from an added dapp opens the unified sheet. Nothing from the audits remains
+open.

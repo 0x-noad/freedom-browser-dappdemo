@@ -13,6 +13,13 @@
  * Every method takes a `ctx` built by core.js from the sender frame:
  *   { key, realm, check(capabilityId) → { ok, row | reason } }
  * and returns plain data or throws a DappError (errors.js).
+ *
+ * The methods that touch a file's bytes (write, writeJson, rename, copy, read,
+ * readJson and the user and Agent adds and reads) are async: hashing,
+ * encrypting and decrypting run on a worker thread (files-blob-host.js), so a
+ * large write never holds Electron's main thread. The ones that mutate the
+ * index run one at a time (`serial`), so two writes cannot interleave around
+ * the await. Everything else is synchronous and runs on the index alone.
  */
 
 const fs = require('fs');
@@ -20,10 +27,10 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { E } = require('./errors');
-const { cidOf } = require('./cid');
 const { checkDeclaredType, matchesAnyPattern, sniff } = require('./mime-sniff');
 const { isValidFileName } = require('./file-names');
 const cryptoStore = require('./crypto-store');
+const blobs = require('./files-blob-host');
 const grants = require('./grants-store');
 
 const MiB = 1024 * 1024;
@@ -62,6 +69,17 @@ class FilesService extends EventEmitter {
     super();
     this.index = null;
     this.key = null;
+    this.chain = Promise.resolve();
+  }
+
+  /** Runs `fn` after every earlier mutating call has settled. */
+  serial(fn) {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
   }
 
   // ---- storage plumbing -------------------------------------------------
@@ -121,24 +139,42 @@ class FilesService extends EventEmitter {
     return path.join(this.root(), rel);
   }
 
-  writeBlob(rel, bytes) {
-    const p = this.blobPath(rel);
-    const tmp = `${p}.${process.pid}.tmp`;
+  /** Seals `bytes` into the blob at `rel`; resolves to their CID. */
+  async writeBlob(rel, bytes) {
     try {
-      fs.mkdirSync(path.dirname(p), { recursive: true });
-      fs.writeFileSync(tmp, cryptoStore.encrypt(this.key, bytes, rel));
-      fs.renameSync(tmp, p);
+      return await blobs.seal(this.key, bytes, rel, this.blobPath(rel));
     } catch (err) {
       throw ioError(err);
     }
   }
 
-  readBlob(rel) {
+  async readBlob(rel) {
     try {
-      return cryptoStore.decrypt(this.key, fs.readFileSync(this.blobPath(rel)), rel);
+      return await blobs.open(this.key, rel, this.blobPath(rel));
     } catch (err) {
       throw ioError(err);
     }
+  }
+
+  /** The caller's bucket for a root, created on demand. */
+  bucketFor(ctx, root, create) {
+    return root === 'private'
+      ? this.privateFolder(ctx.key, create)
+      : this.sharedAuthor(ctx.realm, ctx.key, create);
+  }
+
+  /**
+   * The bucket a write lands in once its bytes are sealed. A folder removed
+   * meanwhile (the dapp was removed, dev data wiped) is not recreated: the
+   * blob goes and the write fails.
+   */
+  bucketAfterWrite(ctx, root, hadBucket, rel) {
+    const files = this.bucketFor(ctx, root, false);
+    if (hadBucket && !files) {
+      this.unlinkBlob(rel);
+      throw E.unauthorized('unauthorized');
+    }
+    return files || this.bucketFor(ctx, root, true);
   }
 
   unlinkBlob(rel) {
@@ -351,14 +387,14 @@ class FilesService extends EventEmitter {
     return publicEntry(entry, a);
   }
 
-  read(ctx, { root, author, name } = {}) {
+  async read(ctx, { root, author, name } = {}) {
     const { entry } = this.locate(ctx, root, author, name);
-    const bytes = this.readBlob(entry.blob);
+    const bytes = await this.readBlob(entry.blob);
     return { bytes, type: entry.type, cid: entry.cid, size: entry.size, mtime: entry.mtime };
   }
 
-  readJson(ctx, params = {}) {
-    const r = this.read(ctx, params);
+  async readJson(ctx, params = {}) {
+    const r = await this.read(ctx, params);
     let value;
     try {
       value = JSON.parse(Buffer.from(r.bytes).toString('utf8'));
@@ -372,7 +408,11 @@ class FilesService extends EventEmitter {
    * @param {object} ctx
    * @param {{ root, name, data: Buffer, type, ifMatch?, ifNoneMatch? }} params (data already a Buffer)
    */
-  write(ctx, { root, name, data, type, ifMatch, ifNoneMatch } = {}) {
+  write(ctx, params = {}) {
+    return this.serial(() => this.writeNow(ctx, params));
+  }
+
+  async writeNow(ctx, { root, name, data, type, ifMatch, ifNoneMatch } = {}) {
     this.requireRoot(root);
     this.requireName(name);
     this.writeRow(ctx, root);
@@ -381,19 +421,18 @@ class FilesService extends EventEmitter {
     const checked = checkDeclaredType(type, data);
     if (!checked.ok) throw E.invalidParams(checked.reason);
     const author = root === 'shared' ? ctx.key : undefined;
-    const files =
-      root === 'private'
-        ? this.privateFolder(ctx.key, true)
-        : this.sharedAuthor(ctx.realm, ctx.key, true);
-    const existing = files[name] || null;
-    this.checkConditions(existing, ifMatch, ifNoneMatch);
-    this.checkQuota(ctx, root, data.length, existing);
+    const hadBucket = Boolean(this.bucketFor(ctx, root, false));
+    const before = this.bucketFor(ctx, root, true)[name] || null;
+    this.checkConditions(before, ifMatch, ifNoneMatch);
+    this.checkQuota(ctx, root, data.length, before);
     const rel =
       root === 'private'
         ? this.privateRel(ctx.key, name)
         : this.sharedRel(ctx.realm, ctx.key, name);
+    const cid = await this.writeBlob(rel, data);
+    const files = this.bucketAfterWrite(ctx, root, hadBucket, rel);
+    const existing = files[name] || null;
     const now = Date.now();
-    const cid = cidOf(data);
     const entry = {
       name,
       size: data.length,
@@ -405,7 +444,6 @@ class FilesService extends EventEmitter {
       published: existing && existing.cid === cid ? existing.published : null,
       blob: rel,
     };
-    this.writeBlob(rel, data);
     files[name] = entry;
     this.saveIndex();
     this.changed(ctx, root, author, entry, existing ? 'modified' : 'created');
@@ -417,9 +455,12 @@ class FilesService extends EventEmitter {
     try {
       text = JSON.stringify(value);
     } catch {
-      throw E.invalidParams('invalid_params', undefined, 'value is not serialisable');
+      return Promise.reject(
+        E.invalidParams('invalid_params', undefined, 'value is not serialisable')
+      );
     }
-    if (text === undefined) throw E.invalidParams('invalid_params', undefined, 'value is required');
+    if (text === undefined)
+      return Promise.reject(E.invalidParams('invalid_params', undefined, 'value is required'));
     return this.write(ctx, {
       root,
       name,
@@ -482,51 +523,63 @@ class FilesService extends EventEmitter {
     return {};
   }
 
-  rename(ctx, { root, from, to } = {}) {
+  rename(ctx, params = {}) {
+    return this.serial(() => this.renameNow(ctx, params));
+  }
+
+  async renameNow(ctx, { root, from, to } = {}) {
     this.requireRoot(root);
     this.requireName(from);
     this.requireName(to);
     this.writeRow(ctx, root);
-    const files =
-      root === 'private'
-        ? this.privateFolder(ctx.key, false)
-        : this.sharedAuthor(ctx.realm, ctx.key, false);
+    const files = this.bucketFor(ctx, root, false);
     const entry = files ? files[from] : null;
     if (!entry) throw E.invalidParams('not_found');
-    if (from === to) return publicEntry(entry, root === 'shared' ? ctx.key : undefined);
+    const author = root === 'shared' ? ctx.key : undefined;
+    if (from === to) return publicEntry(entry, author);
     if (files[to]) throw E.conflict('exists');
-    const bytes = this.readBlob(entry.blob);
+    // The blob is bound to its path (AAD), so a rename re-seals the bytes.
+    const bytes = await this.readBlob(entry.blob);
     const rel =
       root === 'private' ? this.privateRel(ctx.key, to) : this.sharedRel(ctx.realm, ctx.key, to);
-    this.writeBlob(rel, bytes);
+    await this.writeBlob(rel, bytes);
+    const after = this.bucketAfterWrite(ctx, root, true, rel);
+    if (after[from] !== entry || after[to]) {
+      // The source went or the target appeared while the bytes were sealed.
+      this.unlinkBlob(rel);
+      throw E.conflict(after[to] ? 'exists' : 'conflict');
+    }
     const next = { ...entry, name: to, blob: rel, mtime: Date.now() };
-    delete files[from];
-    files[to] = next;
+    delete after[from];
+    after[to] = next;
     this.saveIndex();
     this.unlinkBlob(entry.blob);
-    const author = root === 'shared' ? ctx.key : undefined;
     this.changed(ctx, root, author, next, 'renamed', { from });
     return publicEntry(next, author);
   }
 
-  copy(ctx, { from, to, ifNoneMatch } = {}) {
+  copy(ctx, params = {}) {
+    return this.serial(() => this.copyNow(ctx, params));
+  }
+
+  async copyNow(ctx, { from, to, ifNoneMatch } = {}) {
     if (!from || !to) throw E.invalidParams('invalid_params');
     const src = this.locate(ctx, from.root, from.author, from.name);
     this.requireRoot(to.root);
     this.requireName(to.name);
     this.writeRow(ctx, to.root);
-    const bytes = this.readBlob(src.entry.blob);
-    const files =
-      to.root === 'private'
-        ? this.privateFolder(ctx.key, true)
-        : this.sharedAuthor(ctx.realm, ctx.key, true);
-    const existing = files[to.name] || null;
-    this.checkConditions(existing, undefined, ifNoneMatch);
-    this.checkQuota(ctx, to.root, bytes.length, existing);
+    const hadBucket = Boolean(this.bucketFor(ctx, to.root, false));
+    const before = this.bucketFor(ctx, to.root, true)[to.name] || null;
+    this.checkConditions(before, undefined, ifNoneMatch);
+    this.checkQuota(ctx, to.root, src.entry.size, before);
+    const bytes = await this.readBlob(src.entry.blob);
     const rel =
       to.root === 'private'
         ? this.privateRel(ctx.key, to.name)
         : this.sharedRel(ctx.realm, ctx.key, to.name);
+    await this.writeBlob(rel, bytes);
+    const files = this.bucketAfterWrite(ctx, to.root, hadBucket, rel);
+    const existing = files[to.name] || null;
     const now = Date.now();
     const entry = {
       name: to.name,
@@ -538,7 +591,6 @@ class FilesService extends EventEmitter {
       published: null,
       blob: rel,
     };
-    this.writeBlob(rel, bytes);
     files[to.name] = entry;
     this.saveIndex();
     const author = to.root === 'shared' ? ctx.key : undefined;
@@ -715,6 +767,10 @@ class FilesService extends EventEmitter {
 
   /** Adds a file from disk to the shared pool with author `user` (or `agent`). */
   userAddShared(realm, filePath, author = 'user') {
+    return this.serial(() => this.userAddSharedNow(realm, filePath, author));
+  }
+
+  async userAddSharedNow(realm, filePath, author) {
     this.ensureOpen();
     if (!SPECIAL_AUTHORS.has(author)) throw E.invalidParams('invalid_params');
     const name = path.basename(filePath).normalize('NFC');
@@ -734,18 +790,22 @@ class FilesService extends EventEmitter {
     if (pool > cap) throw E.quota('pool_quota', cap, pool);
     const type = sniff(data) || guessTypeFromName(name);
     const rel = this.sharedRel(realm, author, name);
+    const cid = await this.writeBlob(rel, data);
+    if (files[name]) {
+      this.unlinkBlob(rel);
+      throw E.conflict('exists');
+    }
     const now = Date.now();
     const entry = {
       name,
       size: data.length,
       type,
-      cid: cidOf(data),
+      cid,
       mtime: now,
       ctime: now,
       published: null,
       blob: rel,
     };
-    this.writeBlob(rel, data);
     files[name] = entry;
     this.saveIndex();
     this.emit('changed', {
@@ -764,7 +824,11 @@ class FilesService extends EventEmitter {
    * Freedom Agent's add (providers/files.md §9.4): author `agent`, pool quota
    * only, create-only unless the existing file is the Agent's own.
    */
-  agentAddShared(realm, { name, type, data } = {}) {
+  agentAddShared(realm, params = {}) {
+    return this.serial(() => this.agentAddSharedNow(realm, params));
+  }
+
+  async agentAddSharedNow(realm, { name, type, data } = {}) {
     this.ensureOpen();
     if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
     if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
@@ -785,18 +849,18 @@ class FilesService extends EventEmitter {
     const poolNext = this.poolUsage(realm).used - (existing ? existing.size : 0) + data.length;
     if (poolNext > cap) throw E.quota('pool_quota', cap, poolNext);
     const rel = this.sharedRel(realm, author, name);
+    const cid = await this.writeBlob(rel, data);
     const now = Date.now();
     const entry = {
       name,
       size: data.length,
       type: checked.type,
-      cid: cidOf(data),
+      cid,
       mtime: now,
       ctime: existing ? existing.ctime : now,
       published: null,
       blob: rel,
     };
-    this.writeBlob(rel, data);
     files[name] = entry;
     this.saveIndex();
     this.emit('changed', {
@@ -819,18 +883,18 @@ class FilesService extends EventEmitter {
   }
 
   /** Decrypted bytes of a file for export. */
-  userReadShared(realm, author, name) {
+  async userReadShared(realm, author, name) {
     this.ensureOpen();
     const entry = (this.sharedAuthor(realm, author, false) || {})[name];
     if (!entry) return null;
-    return { entry: publicEntry(entry, author), bytes: this.readBlob(entry.blob) };
+    return { entry: publicEntry(entry, author), bytes: await this.readBlob(entry.blob) };
   }
 
-  userReadPrivate(key, name) {
+  async userReadPrivate(key, name) {
     this.ensureOpen();
     const entry = (this.privateFolder(key, false) || {})[name];
     if (!entry) return null;
-    return { entry: publicEntry(entry), bytes: this.readBlob(entry.blob) };
+    return { entry: publicEntry(entry), bytes: await this.readBlob(entry.blob) };
   }
 
   /** Unlinks a dapp's private folder (removal, §8.4). */

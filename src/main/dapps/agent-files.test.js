@@ -44,25 +44,23 @@ function ctxFor(key) {
   };
 }
 
-test('every tool refuses while its switch is off', () => {
+test('every tool refuses while its switch is off', async () => {
   expect(() => agentFiles.list({})).toThrow(expect.objectContaining({ code: 4100 }));
-  expect(() => agentFiles.read({ author: 'user', name: 'a.txt' })).toThrow(
+  await expect(agentFiles.read({ author: 'user', name: 'a.txt' })).rejects.toThrow(
     expect.objectContaining({ code: 4100 })
   );
-  expect(() =>
-    agentFiles.add({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x') })
-  ).toThrow(expect.objectContaining({ code: 4100 }));
+  await expect(agentFiles.add({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x') })).rejects.toThrow(expect.objectContaining({ code: 4100 }));
 });
 
-test('list and read follow the read scope; reads are logged and raise no change', () => {
+test('list and read follow the read scope; reads are logged and raise no change', async () => {
   const ctx = ctxFor('name.eth');
-  filesService.write(ctx, {
+  await filesService.write(ctx, {
     root: 'shared',
     name: 'notes.txt',
     data: Buffer.from('hello'),
     type: 'text/plain',
   });
-  filesService.write(ctx, {
+  await filesService.write(ctx, {
     root: 'shared',
     name: 'pic.png',
     data: Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'),
@@ -74,11 +72,11 @@ test('list and read follow the read scope; reads are logged and raise no change'
   const listed = agentFiles.list({}, 'conv_1');
   expect(listed.items.map((e) => e.name)).toEqual(['notes.txt']);
   expect(listed.items[0].author).toBe('name.eth');
-  const read = agentFiles.read({ author: 'name.eth', name: 'notes.txt' }, 'conv_1');
+  const read = await agentFiles.read({ author: 'name.eth', name: 'notes.txt' }, 'conv_1');
   expect(read.text).toBe('hello');
   expect(read.entry.cid).toMatch(/^bafkrei/);
   // Out of scope reads as not_found (N4).
-  expect(() => agentFiles.read({ author: 'name.eth', name: 'pic.png' })).toThrow(
+  await expect(agentFiles.read({ author: 'name.eth', name: 'pic.png' })).rejects.toThrow(
     expect.objectContaining({ data: { reason: 'not_found' } })
   );
   expect(changed).not.toHaveBeenCalled();
@@ -90,21 +88,21 @@ test('list and read follow the read scope; reads are logged and raise no change'
   });
 });
 
-test('binary files come back as bytes without text', () => {
+test('binary files come back as bytes without text', async () => {
   const ctx = ctxFor('name.eth');
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
-  filesService.write(ctx, { root: 'shared', name: 'pic.png', data: png, type: 'image/png' });
+  await filesService.write(ctx, { root: 'shared', name: 'pic.png', data: png, type: 'image/png' });
   grants.setAgentAccess({ read: { enabled: true, scope: null } });
-  const read = agentFiles.read({ author: 'name.eth', name: 'pic.png' });
+  const read = await agentFiles.read({ author: 'name.eth', name: 'pic.png' });
   expect(read.text).toBeNull();
   expect(read.bytes.equals(png)).toBe(true);
 });
 
-test('add writes as author agent, create-only unless the Agent wrote it, visible to readers in scope', () => {
+test('add writes as author agent, create-only unless the Agent wrote it, visible to readers in scope', async () => {
   grants.setAgentAccess({ add: { enabled: true } });
   const changed = jest.fn();
   filesService.on('changed', changed);
-  const entry = agentFiles.add(
+  const entry = await agentFiles.add(
     { name: 'memo.txt', type: 'text/plain', data: Buffer.from('v1') },
     'conv_2'
   );
@@ -113,34 +111,32 @@ test('add writes as author agent, create-only unless the Agent wrote it, visible
     expect.objectContaining({ author: 'agent', kind: 'created' })
   );
   expect(agentFiles.existing('memo.txt')).toMatchObject({ size: 2 });
-  const again = agentFiles.add({ name: 'memo.txt', type: 'text/plain', data: Buffer.from('v2!') });
+  const again = await agentFiles.add({ name: 'memo.txt', type: 'text/plain', data: Buffer.from('v2!') });
   expect(again.size).toBe(3);
   expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'modified' }));
   // A dapp with shared read sees it under author `agent`.
   const listed = filesService.list(ctxFor('name.eth'), { root: 'shared', author: 'agent' });
   expect(listed.items.map((e) => e.name)).toEqual(['memo.txt']);
   // A declared type that contradicts the bytes is refused.
-  expect(() =>
-    agentFiles.add({
+  await expect(agentFiles.add({
       name: 'x.txt',
       type: 'text/plain',
       data: Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'),
-    })
-  ).toThrow(expect.objectContaining({ data: { reason: 'type_mismatch' } }));
+    })).rejects.toThrow(expect.objectContaining({ data: { reason: 'type_mismatch' } }));
   const adds = activity.get('agent').filter((e) => e.action === 'agent_add');
   expect(adds).toHaveLength(2);
   expect(adds.map((e) => e.conversation)).toEqual(expect.arrayContaining(['conv_2', null]));
   expect(adds.every((e) => e.target === 'agent/memo.txt')).toBe(true);
 });
 
-test('a shared file larger than an attachment may hold is refused before it is read', () => {
+test('a shared file larger than an attachment may hold is refused before it is read', async () => {
   grants.setAgentAccess({ read: { enabled: true, scope: null } });
   const ctx = ctxFor('name.eth');
-  filesService.write(ctx, { root: 'shared', name: 'small.bin', data: Buffer.alloc(8), type: 'application/octet-stream' });
+  await filesService.write(ctx, { root: 'shared', name: 'small.bin', data: Buffer.alloc(8), type: 'application/octet-stream' });
   const files = filesService.sharedAuthor('web', 'name.eth', false);
   // Pretend the index says the file is huge: the size check runs on the index, not the blob.
   files['small.bin'].size = 21 * 1024 * 1024;
-  expect(() => agentFiles.read({ author: 'name.eth', name: 'small.bin' })).toThrow(
+  await expect(agentFiles.read({ author: 'name.eth', name: 'small.bin' })).rejects.toThrow(
     expect.objectContaining({ code: 4300, data: expect.objectContaining({ reason: 'file_too_large' }) })
   );
 });

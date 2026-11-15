@@ -110,7 +110,7 @@ async function createDappFilesTools(options = {}) {
         executionMode: 'sequential',
         execute: async (_toolCallId, params = {}) => {
           try {
-            const result = agentFiles.read(params, conversationId);
+            const result = await agentFiles.read(params, conversationId);
             if (typeof result.text === 'string') {
               return {
                 content: [
@@ -233,7 +233,7 @@ async function createDappFilesTools(options = {}) {
               declined.code = 'DAPP_FILES_DECLINED';
               throw declined;
             }
-            const entry = agentFiles.add(
+            const entry = await agentFiles.add(
               { name: params.name, type: params.type, data },
               conversationId
             );

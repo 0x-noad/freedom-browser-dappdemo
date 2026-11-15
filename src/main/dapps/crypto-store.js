@@ -17,7 +17,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const MAGIC = Buffer.from('FDF1', 'latin1');
+// The AES-GCM envelope (`FDF1`) is files-blob.js's, shared with the worker.
+const { encrypt, decrypt } = require('./files-blob');
 const KEY_FILE = 'key.enc';
 
 let cachedKey = null;
@@ -144,28 +145,6 @@ function getProfileKey() {
     console.error('[dapps] cannot obtain the files key:', err?.message || err);
     throw new Error(unavailableReason, { cause: err });
   }
-}
-
-function encrypt(key, plaintext, aad) {
-  const nonce = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce);
-  if (aad) cipher.setAAD(Buffer.from(aad));
-  const ct = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([MAGIC, nonce, tag, ct]);
-}
-
-function decrypt(key, blob, aad) {
-  if (!blob || blob.length < 4 + 12 + 16 || !blob.subarray(0, 4).equals(MAGIC)) {
-    throw new Error('not an encrypted dapp file');
-  }
-  const nonce = blob.subarray(4, 16);
-  const tag = blob.subarray(16, 32);
-  const ct = blob.subarray(32);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, nonce);
-  if (aad) decipher.setAAD(Buffer.from(aad));
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(ct), decipher.final()]);
 }
 
 function _reset() {

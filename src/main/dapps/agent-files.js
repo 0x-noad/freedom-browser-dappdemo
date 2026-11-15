@@ -98,7 +98,7 @@ function isTextType(type) {
 }
 
 /** One in-scope shared file: the entry and its bytes (N4: out of scope reads as not_found). */
-function read({ author, name } = {}, conversationId = null) {
+async function read({ author, name } = {}, conversationId = null) {
   const scope = requireRead().scope;
   if (typeof author !== 'string' || !author) throw E.invalidParams('invalid_params');
   if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
@@ -107,7 +107,7 @@ function read({ author, name } = {}, conversationId = null) {
   // Judged on the index before the blob is decrypted: nothing larger than an
   // attachment may hold is read into memory.
   if (stat.size > MAX_READ_BYTES) throw E.quota('file_too_large', MAX_READ_BYTES, stat.size);
-  const found = filesService.userReadShared(REALM, author, name);
+  const found = await filesService.userReadShared(REALM, author, name);
   if (!found) throw E.invalidParams('not_found');
   logEntry('agent_read', `${author}/${name}`, found.entry.size, conversationId);
   return {
@@ -121,12 +121,12 @@ function read({ author, name } = {}, conversationId = null) {
 }
 
 /** Create-only unless the existing file's author is `agent`; author `agent`, pool quota only. */
-function add({ name, type, data } = {}, conversationId = null) {
+async function add({ name, type, data } = {}, conversationId = null) {
   requireAdd();
   if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
   if (!isMimeType(type)) throw E.invalidParams('invalid_type');
   if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
-  const entry = filesService.agentAddShared(REALM, { name, type, data });
+  const entry = await filesService.agentAddShared(REALM, { name, type, data });
   logEntry('agent_add', `${AGENT_KEY}/${name}`, data.length, conversationId);
   return entry;
 }

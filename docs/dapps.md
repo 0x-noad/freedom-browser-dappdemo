@@ -37,11 +37,14 @@ granted access on one consent sheet in the Dapps sidebar pane.
 
 The Dapps pane's **Development realm** toggle (setting `dappsDeveloperRealm`,
 off by default, in the collapsed **Developer settings** group) admits
-`http://<label>.localhost[:port]` pages as dapps keyed `dev:<label>`, with
+`http://<label>.localhost[:port]` pages as dapps keyed `dev:<label>:<port>`
+(`80` when the URL names none), with
 their own private folders and their own shared pool. While it is on,
-`getPermissionKey` itself emits `dev:<label>` for such an origin, in both
+`getPermissionKey` itself emits `dev:<label>:<port>` for such an origin, in both
 processes, so the shipped Swarm, Radicle, wallet and site-permission stores
-agree on the key with no mapping layer (SPEC.md §3.6). **Wipe dev data**
+agree on the key with no mapping layer (SPEC.md §3.6). The port is part of
+the key because every loopback service answers for every `*.localhost`
+host: the same label on another port is another dapp. **Wipe dev data**
 removes all of it. Fixtures: `test-dapps/README.md`.
 
 ## Encryption at rest
@@ -85,8 +88,19 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   451 gate response is never handed to a page.
 - `*.localhost` is the development realm's spelling, so a top-level load of
   the bundled node's API under such a host is refused (it would run gateway
-  content as the user's dev dapp). The dev key is still port-insensitive by
-  the specification (FEEDBACK.md round 3).
+  content as the user's dev dapp). The dev key carries the port
+  (`dev:<label>:<port>`, SPEC.md §3.6 as amended on 2026-11-14), so no other
+  loopback service can be a dev dapp's origin.
+- A shipped `swarm_requestAccess` or `radicle_requestAccess` from an added
+  dapp opens the unified sheet with that provider's manifest rows
+  (`dapps:request-provider-rows`), never the shipped connect prompt, and is
+  refused `4100 not_in_manifest` when the manifest declares none; the
+  renderer draws no publish approval for an added dapp without the row.
+- Hashing, encrypting and writing a file's bytes, and reading and decrypting
+  them, run on a worker thread (`files-worker.js` through the shared
+  `task-worker-host.js`); the Files service's byte-touching methods are
+  async and its mutating calls run one at a time. Without a worker the same
+  code runs on the main thread.
 
 ## Not done yet
 
@@ -107,9 +121,6 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   subscription (the send, its prompt and the subscription are covered; the
   message came back in two runs of six). Radicle signed writes are covered
   on the isolated node.
-- `swarm_requestAccess` from an added dapp whose Swarm rows were all revoked
-  shows the shipped connect prompt, as the provider table says; accepting it
-  connects the key with no unified row (FEEDBACK.md round 3).
 - The shipped Radicle seed and unseed prompts name the RID only, not the
   repository's name (providers/radicle.md §9.1); the Agent's `dapp_files_read`
   returns text inline only up to 256 KiB and attaches larger text files.
