@@ -4,7 +4,9 @@
  * URL, never from anything the page says about itself (N1).
  *
  *   bzz/ipfs/ipns/web3 origins → getPermissionKey (src/shared/origin-utils.js)
- *   http://<label>.localhost[:port], developer setting on → `dev:<label>`
+ *   http://<label>.localhost[:port], developer setting on → `dev:<label>:<port>`
+ *   (the port is part of the identity, §3.6: every loopback service answers
+ *   for every `*.localhost` host)
  *   anything else → not a dapp
  */
 
@@ -36,7 +38,7 @@ function describeDappOrigin(url, opts = {}) {
     const m = DEV_HOST_RE.exec(parsed.hostname);
     if (!m) return null;
     return {
-      key: `dev:${m[1].toLowerCase()}`,
+      key: `dev:${m[1].toLowerCase()}:${parsed.port || '80'}`,
       scheme: 'dev',
       realm: 'dev',
       origin: `http://${parsed.host}/`,

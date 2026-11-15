@@ -6,7 +6,7 @@
 // identity, no peers, a two-commit fixture repo), so seeding and unseeding
 // never reach the public network. The fixture is served from test-dapps/
 // serve.js under the development realm (http://radicle.localhost:<port>/ is
-// the dapp `dev:radicle`).
+// the dapp `dev:radicle:<port>`).
 //
 // Prereq: the libradicle addon (npm run radicle:download). The canopy build
 // radicle-fixtures.js also looks for is not needed here.

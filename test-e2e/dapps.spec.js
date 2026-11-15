@@ -99,7 +99,7 @@ test.describe('window.dapp in the development realm', () => {
     );
     const sheet = window.locator('#sidebar-dapp-sheet');
     await expect(sheet).toBeVisible({ timeout: 10000 });
-    await expect(window.locator('#dapp-sheet-key')).toHaveText('dev:files');
+    await expect(window.locator('#dapp-sheet-key')).toHaveText(`dev:files:${port}`);
     await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(3);
     await expect(window.locator('#dapp-sheet-rows')).toContainText(
       'Everything in your shared folder'
@@ -342,10 +342,10 @@ test.describe('window.dapp in the development realm', () => {
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
     await expect(dappsPage.locator('[data-test="dapp-tile"]')).toHaveCount(1);
     await dappsPage.screenshot({ path: testInfo.outputPath('launcher.png'), fullPage: true });
-    await expect(dappsPage.locator('[data-test="dapp-tile"] .key')).toHaveText('dev:core');
+    await expect(dappsPage.locator('[data-test="dapp-tile"] .key')).toHaveText(`dev:core:${port}`);
     await dappsPage.locator('[data-test="dapp-tile"]').click();
     await expect(dappsPage.locator('[data-test="dapp-details"]')).toBeVisible();
-    await expect(dappsPage.locator('#d-key')).toHaveText('dev:core');
+    await expect(dappsPage.locator('#d-key')).toHaveText(`dev:core:${port}`);
     await expect(dappsPage.locator('[data-test="cap-row-files:private"]')).toBeVisible();
     await expect(dappsPage.locator('#d-data')).toContainText('1 files');
     await dappsPage.screenshot({ path: testInfo.outputPath('details.png'), fullPage: true });
@@ -354,8 +354,8 @@ test.describe('window.dapp in the development realm', () => {
     const filesPage = await pageFor(electronApp, '/pages/files.html');
     await filesPage.locator('#realm').selectOption('dev');
     // SPEC §3.6, §10.8: a dev folder sits under the Development heading, not among the web ones.
-    await expect(filesPage.locator('[data-test="files-private-dev"]')).toContainText('dev:core');
-    await expect(filesPage.locator('[data-test="files-private"]')).not.toContainText('dev:core');
+    await expect(filesPage.locator('[data-test="files-private-dev"]')).toContainText(`dev:core:${port}`);
+    await expect(filesPage.locator('[data-test="files-private"]')).not.toContainText(`dev:core:${port}`);
     await expect(filesPage.locator('[data-test="files-agent-activity"]')).toBeHidden();
     await expect(filesPage.locator('#agent-activity-empty')).toBeVisible();
     await filesPage.screenshot({ path: testInfo.outputPath('files.png'), fullPage: true });
@@ -470,7 +470,7 @@ test.describe('window.dapp in the development realm', () => {
     }
   });
 
-  test('Swarm rows on the unified sheet: requestAccess resolves without a second prompt; revoke brings the shipped prompt back', async ({
+  test('Swarm rows on the unified sheet: requestAccess resolves without a second prompt; revoke sends requestAccess back to the sheet', async ({
     electronApp,
     window,
   }) => {
@@ -518,7 +518,7 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#sidebar-swarm-connect')).toBeHidden();
 
     // Pause the dapp: Swarm non-public calls reject 4100 disabled; public reads still work.
-    await window.evaluate(() => window.dapps.setEnabled('dev:swarm', false));
+    await window.evaluate((k) => window.dapps.setEnabled(k, false), `dev:swarm:${port}`);
     expect(
       await evalInGuest(
         window,
@@ -526,11 +526,14 @@ test.describe('window.dapp in the development realm', () => {
         'window.swarm.getMessagingIdentity().then(() => "resolved", (e) => e.code + " " + (e.data && e.data.reason))'
       )
     ).toBe('4100 disabled');
-    await window.evaluate(() => window.dapps.setEnabled('dev:swarm', true));
+    await window.evaluate((k) => window.dapps.setEnabled(k, true), `dev:swarm:${port}`);
 
-    // Revoke every Swarm row: the shipped connection goes; requestAccess shows the shipped prompt.
-    await window.evaluate(() =>
-      window.dapps.revoke('dev:swarm', ['swarm:publish', 'swarm:messaging'])
+    // Revoke every Swarm row: the shipped connection goes; requestAccess opens
+    // the unified sheet again with the manifest's Swarm rows, never the
+    // shipped connect prompt (providers/swarm.md §4).
+    await window.evaluate(
+      (k) => window.dapps.revoke(k, ['swarm:publish', 'swarm:messaging']),
+      `dev:swarm:${port}`
     );
     expect(
       await window.evaluate((k) => window.swarmPermissions.getPermission(k), shippedKey)
@@ -540,13 +543,38 @@ test.describe('window.dapp in the development realm', () => {
       url,
       'window.__a = undefined; window.swarm.requestAccess().then(() => { window.__a = "connected"; }, (e) => { window.__a = e.code; }); "sent"'
     );
-    await expect(window.locator('#sidebar-swarm-connect')).toBeVisible({ timeout: 10000 });
-    // The prompt waits for the user: nothing else settles it.
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('#sidebar-swarm-connect')).toBeHidden();
+    await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(4);
+    // The sheet waits for the user: nothing else settles it.
     await window.waitForTimeout(6000);
     expect(await evalInGuest(window, url, 'window.__a')).toBeUndefined();
-    await expect(window.locator('#sidebar-swarm-connect')).toBeVisible();
-    await window.locator('#swarm-connect-reject').click();
+    await window.locator('#dapp-sheet-reject').click();
     expect(await evalInGuest(window, url, 'window.__a')).toBe(4001);
+
+    // A fresh document asks again. On a later sheet new rows start unticked
+    // (§6.5); ticking them and Add connects the key.
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    await evalInGuest(
+      window,
+      url,
+      'window.__a = undefined; window.swarm.requestAccess().then((r) => { window.__a = r.connected ? "connected" : r; }, (e) => { window.__a = e.code; }); "sent"'
+    );
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    const rowTicks = window.locator(
+      '#dapp-sheet-rows .dapps-sheet-row input[type="checkbox"]:not([data-role])'
+    );
+    await expect(rowTicks).toHaveCount(4);
+    for (let i = 0; i < 4; i++) {
+      await expect(rowTicks.nth(i)).not.toBeChecked();
+      await rowTicks.nth(i).check();
+    }
+    await window.locator('#dapp-sheet-approve').click();
+    await expect.poll(() => evalInGuest(window, url, 'window.__a')).toBe('connected');
+    expect(
+      await window.evaluate((k) => window.swarmPermissions.getPermission(k), shippedKey)
+    ).toBeTruthy();
   });
 
   test('details page: per-capability pause and revoke, then Remove dapp', async ({
@@ -576,9 +604,9 @@ test.describe('window.dapp in the development realm', () => {
       'window.dapp.files.write({ root: "shared", name: "s.txt", data: "s", type: "text/plain" })'
     );
 
-    await navigate(window, `freedom://dapps/${encodeURIComponent('dev:files')}`);
+    await navigate(window, `freedom://dapps/${encodeURIComponent(`dev:files:${port}`)}`);
     const page = await pageFor(electronApp, '/pages/dapps.html');
-    await expect(page.locator('#d-key')).toHaveText('dev:files');
+    await expect(page.locator('#d-key')).toHaveText(`dev:files:${port}`);
     // Pause one capability: the matching call fails 4100 disabled; the other still works.
     await page
       .locator('[data-test="cap-row-files:private"] input[type="checkbox"]')
@@ -687,7 +715,7 @@ test.describe('the consent sheet is bound to its tab', () => {
     // Looking at the tab shows its sheet, with its key.
     await window.locator('[data-test="tab"][data-tab-id="2"]').click();
     await expect(sheet).toBeVisible({ timeout: 10000 });
-    await expect(window.locator('#dapp-sheet-key')).toHaveText('dev:files');
+    await expect(window.locator('#dapp-sheet-key')).toHaveText(`dev:files:${port}`);
     await expect(window.locator('#dapp-sheet-approve')).toHaveText('Add');
     await expect(window.locator('#dapp-sheet-reject')).toHaveText("Don't add");
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-waiting', 'true');
@@ -707,17 +735,17 @@ test.describe('the consent sheet is bound to its tab', () => {
     // The details page survives a key it does not know, and the remove
     // intent (what the key-change warning's Remove opens) brings up the
     // §8.4 confirm with the dapp named.
-    await navigate(window, `freedom://dapps/${encodeURIComponent('dev:nothing')}`);
+    await navigate(window, `freedom://dapps/${encodeURIComponent(`dev:nothing:${port}`)}`);
     const page = await pageFor(electronApp, '/pages/dapps.html');
     await expect(page.locator('[data-test="dapp-missing"]')).toBeVisible();
-    await navigate(window, `freedom://dapps/${encodeURIComponent('dev:files')}/remove`);
-    await expect(page.locator('#d-key')).toHaveText('dev:files');
+    await navigate(window, `freedom://dapps/${encodeURIComponent(`dev:files:${port}`)}/remove`);
+    await expect(page.locator('#d-key')).toHaveText(`dev:files:${port}`);
     await expect(page.locator('#remove-confirm')).toBeVisible();
     await expect(page.locator('#rc-title')).toContainText('Remove');
     await expect(page.locator('#d-allowance')).toBeVisible();
     await page.locator('#rc-cancel').click();
     await expect(page.locator('#remove-confirm')).toBeHidden();
-    await expect(page.locator('#d-key')).toHaveText('dev:files');
+    await expect(page.locator('#d-key')).toHaveText(`dev:files:${port}`);
   });
 });
 

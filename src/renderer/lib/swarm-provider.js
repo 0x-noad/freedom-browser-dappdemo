@@ -147,6 +147,10 @@ async function handleSwarmRequest(webview, request) {
       result = await forwardToMain(method, params, permissionKey);
     } else if (method === 'swarm_publishData' || method === 'swarm_publishFiles' || method === 'swarm_publishChunk') {
       const permission = await requirePermissionAndReturn(permissionKey);
+      // An added dapp publishes under its swarm:publish row; without one (or
+      // with it paused) main refuses, so no approval is drawn for it.
+      if (isAddedDapp(permissionKey) && !(await holdsEnabledRow(permissionKey, 'swarm:publish')))
+        throw rowNotHeld('unauthorized', 'swarm:publish');
       const autoApproved = Boolean(permission?.autoApprove?.publish) && !isAgentHeld(webview);
 
       if (!autoApproved) {
@@ -349,6 +353,12 @@ function vaultLockedError() {
   };
 }
 
+/** True when the added dapp `key` holds `id` and neither it nor the row is paused. */
+async function holdsEnabledRow(key, id) {
+  const d = await window.dapps.get(key);
+  return Boolean(d && d.enabled !== false && d.rows?.some((r) => r.id === id && r.enabled !== false));
+}
+
 function rowNotHeld(reason, row) {
   return {
     ...ERRORS.UNAUTHORIZED,
@@ -412,6 +422,19 @@ async function handleRequestAccess(webview, displayUrl, permissionKey) {
   if (existing) {
     await window.swarmPermissions.updateLastUsed(permissionKey);
     // Verify with main process
+    const response = await window.swarmProvider.execute('swarm_requestAccess', {}, permissionKey);
+    if (response.error) throw response.error;
+    updateSwarmConnectionBanner(permissionKey);
+    return response.result;
+  }
+
+  // A dapp with a record (added through window.dapp) is connected by a
+  // ticked Swarm row on the unified sheet, never by the shipped connect
+  // prompt (providers/swarm.md §4): main draws the sheet with the manifest's
+  // Swarm rows and refuses when it declares none.
+  if (isAddedDapp(permissionKey)) {
+    const asked = await window.dapps.requestProviderRows(guestIdOf(webview), 'swarm');
+    if (asked.error) throw asked.error;
     const response = await window.swarmProvider.execute('swarm_requestAccess', {}, permissionKey);
     if (response.error) throw response.error;
     updateSwarmConnectionBanner(permissionKey);

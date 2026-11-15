@@ -1408,7 +1408,7 @@ const startBzzNavigationWithProbe = (webview, target, navState, displayUrl, opti
 // rules and has to match. A segment stays `[a-zA-Z0-9-]`, so a sub-path can
 // only ever become the fragment of one of the known `internalPages` URLs.
 // A sub-path segment also admits `.`, `_`, `:` and `%`: `freedom://dapps/<key>`
-// carries a dapp key (`name.eth`, `dev:game`, or a percent-encoded raw
+// carries a dapp key (`name.eth`, `dev:game:8080`, or a percent-encoded raw
 // reference such as `bzz%3A%2F%2F…`), which the page decodes from its fragment.
 // A segment of only dots (`.`, `..`) is refused, so a path can never climb.
 // The sub-path keeps its case: a dapp key is case-sensitive (a CIDv0

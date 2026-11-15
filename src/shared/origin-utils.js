@@ -67,7 +67,7 @@ function isDwebNameHost(host) {
 
 // Development realm (FreedomBrowserDappSpec §3.6). While the Dapps pane's
 // developer setting is on, `http://<label>.localhost[:port]` is the dapp
-// `dev:<label>` to every store keyed by permission key, the shipped Swarm and
+// `dev:<label>:<port>` to every store keyed by permission key, the shipped Swarm and
 // Radicle stores included, so nothing maps between two spellings. While off,
 // such an origin is an ordinary http origin. Main sets this from the setting
 // (src/main/dapps/core.js); the renderer copy is set from `settings:updated`.
@@ -82,7 +82,12 @@ function isDeveloperRealm() {
   return developerRealmOn;
 }
 
-/** `dev:<label>` for an http://<label>.localhost[:port] URL while the setting is on, else null. */
+/**
+ * `dev:<label>:<port>` for an http://<label>.localhost[:port] URL while the
+ * setting is on, else null. The port is part of the key (§3.6): every loopback
+ * service answers for every `*.localhost` host, so the same label on another
+ * port is another dapp.
+ */
 function developerRealmKey(trimmed) {
   if (!developerRealmOn) return null;
   let url;
@@ -93,7 +98,7 @@ function developerRealmKey(trimmed) {
   }
   if (url.protocol !== 'http:') return null;
   const m = DEV_LABEL_HOST_RE.exec(url.hostname);
-  return m ? `dev:${m[1].toLowerCase()}` : null;
+  return m ? `dev:${m[1].toLowerCase()}:${url.port || '80'}` : null;
 }
 
 /**
@@ -157,7 +162,7 @@ function getPermissionKey(displayUrl) {
     }
   }
 
-  // Development realm: http://<label>.localhost → dev:<label> while the setting is on.
+  // Development realm: http://<label>.localhost[:port] → dev:<label>:<port> while the setting is on.
   const devKey = developerRealmKey(trimmed);
   if (devKey) return devKey;
 

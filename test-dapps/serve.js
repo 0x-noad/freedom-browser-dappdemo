@@ -4,7 +4,7 @@
 // Each fixture is one folder, served as its own origin so its
 // /freedom-manifest.json sits at the root: http://<folder>.localhost:<port>/
 // maps to test-dapps/<folder>/. With Freedom's developer setting on, that
-// origin is the dapp `dev:<folder>` (SPEC.md §3.6).
+// origin is the dapp `dev:<folder>:<port>` (SPEC.md §3.6).
 //
 //   node test-dapps/serve.js [port]      (default 8768)
 //

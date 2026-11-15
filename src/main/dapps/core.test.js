@@ -27,7 +27,14 @@ jest.mock('electron', () => ({
     decryptString: (b) => b.toString().slice(2),
   },
 }));
-jest.mock('electron-log', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
+jest.mock('electron-log', () => ({
+  info: jest.fn(),
+  warn: jest.fn(),
+  error: jest.fn(),
+  debug: jest.fn(),
+  verbose: jest.fn(),
+  transports: { file: {}, console: {} },
+}));
 const settingsListeners = [];
 let mockSettings = { dappsDeveloperRealm: true, dappsShowIndicator: true };
 jest.mock('../settings-store', () => ({
@@ -222,7 +229,7 @@ describe('window.dapp core', () => {
     const [channel, prompt] = chromeSent[0];
     expect(channel).toBe('dapps:prompt');
     expect(prompt.kind).toBe('consent');
-    expect(prompt.model.key).toBe('dev:core');
+    expect(prompt.model.key).toBe('dev:core:8080');
     expect(prompt.model.isFirst).toBe(true);
     expect(prompt.model.rows.map((r) => r.id)).toEqual(['files:private', 'swarm:publish']);
     expect(prompt.model.rows[1].alwaysAllowEligible).toBe(true);
@@ -256,10 +263,10 @@ describe('window.dapp core', () => {
       { id: 'swarm:publish', tier: 'per-call', alwaysAllow: true, enabled: true },
     ]);
     expect(shipped.projectGrants).toHaveBeenCalledWith(
-      'dev:core',
+      'dev:core:8080',
       expect.arrayContaining([expect.objectContaining({ id: 'swarm:publish', alwaysAllow: true })])
     );
-    expect(dappsStore.get('dev:core').manifest.version).toBe('1.0.0');
+    expect(dappsStore.get('dev:core:8080').manifest.version).toBe('1.0.0');
     // Silent reconnect: the same request resolves without a sheet.
     chromeSent.length = 0;
     const again = (
@@ -279,7 +286,72 @@ describe('window.dapp core', () => {
       })
     ).result;
     expect(w.cid.startsWith('bafkrei')).toBe(true);
-    expect(activity.get('dev:core').map((e) => e.action)).toEqual(['write', 'added']);
+    expect(activity.get('dev:core:8080').map((e) => e.action)).toEqual(['write', 'added']);
+  });
+
+  test('shipped requestAccess for an added dapp: the unified sheet with that provider\'s rows (providers/swarm.md §4)', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    const electron = require('electron');
+    const prevFromId = electron.webContents.fromId;
+    electron.webContents.fromId = (id) => (id === guest.id ? guest : null);
+    const ask = (provider) =>
+      handlers['dapps:request-provider-rows']({}, { tabWebContentsId: guest.id, provider });
+    try {
+      // A site without a record keeps the shipped connect prompt: nothing here.
+      expect((await ask('swarm')).error).toMatchObject({
+        code: 4100,
+        data: { reason: 'unauthorized' },
+      });
+      expect((await ask('nope')).error).toMatchObject({ code: -32602 });
+      // Add with the Files row only.
+      await request(guest, 'dapp_getManifest');
+      const pending = request(guest, 'dapp_requestCapabilities', {
+        capabilities: [{ id: 'files:private' }],
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      await handlers['dapps:prompt-answer'](
+        {},
+        {
+          token: chromeSent[0][1].token,
+          answer: { outcome: 'add', rows: [{ id: 'files:private', ticked: true }] },
+        }
+      );
+      expect((await pending).result.capabilities.map((c) => c.id)).toEqual(['files:private']);
+      chromeSent.length = 0;
+      // The manifest declares no Radicle row: refused without a sheet.
+      expect((await ask('radicle')).error).toMatchObject({
+        code: 4100,
+        data: { reason: 'not_in_manifest' },
+      });
+      expect(chromeSent).toHaveLength(0);
+      // Swarm: the sheet shows the manifest's Swarm rows; Add connects the key.
+      const swarmIds = Object.keys(manifestV1.capabilities.swarm).map((k) => `swarm:${k}`);
+      const asked = ask('swarm');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(chromeSent).toHaveLength(1);
+      const prompt = chromeSent[0][1];
+      expect(prompt.kind).toBe('consent');
+      expect(prompt.model.isFirst).toBe(false);
+      expect(prompt.model.rows.map((r) => r.id)).toEqual(swarmIds);
+      await handlers['dapps:prompt-answer'](
+        {},
+        {
+          token: prompt.token,
+          answer: { outcome: 'add', rows: swarmIds.map((id) => ({ id, ticked: true })) },
+        }
+      );
+      expect((await asked).result).toEqual({ held: swarmIds });
+      expect(shipped.projectGrants).toHaveBeenLastCalledWith(
+        'dev:core:8080',
+        expect.arrayContaining(swarmIds.map((id) => expect.objectContaining({ id })))
+      );
+      expect(grants.getGrant('dev:core:8080').capabilities.map((c) => c.id)).toEqual([
+        'files:private',
+        ...swarmIds,
+      ]);
+    } finally {
+      electron.webContents.fromId = prevFromId;
+    }
   });
 
   test('decline is cached for the document and reset by navigation', async () => {
@@ -367,11 +439,11 @@ describe('window.dapp core', () => {
     };
     const guest2 = makeGuest('http://core.localhost:8080/');
     await core._internals.checkSite(
-      { key: 'dev:core', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
+      { key: 'dev:core:8080', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
       guest2.session,
       { force: true }
     );
-    expect(dappsStore.get('dev:core').pending.kind).toBe('update');
+    expect(dappsStore.get('dev:core:8080').pending.kind).toBe('update');
     expect((await request(guest2, 'files_list', { root: 'private' })).error).toMatchObject({
       code: 4100,
       data: { reason: 'update_pending' },
@@ -379,23 +451,23 @@ describe('window.dapp core', () => {
     const m = (await request(guest2, 'dapp_getManifest')).result;
     expect(m).toMatchObject({ version: '1.0.0', updatePending: true, pendingVersion: '2.0.0' });
 
-    const model = core.pendingModel('dev:core');
+    const model = core.pendingModel('dev:core:8080');
     expect(model.addedRows.map((r) => r.id)).toEqual(['files:write-shared']);
     expect(model.removed.map((r) => r.id).sort()).toEqual(['files:read-shared', 'swarm:publish']);
-    expect(core.resolvePending('dev:core', 'decline')).toEqual({ ok: true, declined: true });
-    expect(dappsStore.get('dev:core').pending.kind).toBe('update');
+    expect(core.resolvePending('dev:core:8080', 'decline')).toEqual({ ok: true, declined: true });
+    expect(dappsStore.get('dev:core:8080').pending.kind).toBe('update');
     expect(
-      core.resolvePending('dev:core', 'approve', [{ id: 'files:write-shared', ticked: false }])
+      core.resolvePending('dev:core:8080', 'approve', [{ id: 'files:write-shared', ticked: false }])
         .applied
     ).toBe(true);
-    const g = grants.getGrant('dev:core');
+    const g = grants.getGrant('dev:core:8080');
     expect(g.capabilities.map((c) => c.id)).toEqual(['files:private']);
     expect(shipped.revokeProjected).toHaveBeenCalledWith(
-      'dev:core',
+      'dev:core:8080',
       ['swarm:publish'],
       expect.anything()
     );
-    expect(dappsStore.get('dev:core').manifest.version).toBe('2.0.0');
+    expect(dappsStore.get('dev:core:8080').manifest.version).toBe('2.0.0');
     expect((await request(guest2, 'files_list', { root: 'private' })).result.items).toEqual([]);
   });
 
@@ -417,19 +489,19 @@ describe('window.dapp core', () => {
       }
     );
     await pending;
-    expect(grants.getGrant('dev:core').capabilities[0].alwaysAllow).toBe(true);
+    expect(grants.getGrant('dev:core:8080').capabilities[0].alwaysAllow).toBe(true);
     delete fetchResponses['http://core.localhost:8080/freedom-manifest.json'];
     await core._internals.checkSite(
-      { key: 'dev:core', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
+      { key: 'dev:core:8080', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
       makeSession(),
       { force: true }
     );
-    expect(dappsStore.get('dev:core').pending.kind).toBe('missing');
-    expect(grants.getGrant('dev:core').capabilities[0].alwaysAllow).toBe(false);
+    expect(dappsStore.get('dev:core:8080').pending.kind).toBe('missing');
+    expect(grants.getGrant('dev:core:8080').capabilities[0].alwaysAllow).toBe(false);
     expect((await request(guest, 'files_list', { root: 'private' })).error.data.reason).toBe(
       'no_manifest'
     );
-    expect(core.shippedCallRefusal('dev:core', 'swarm')).toBeNull();
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm')).toBeNull();
   });
 
   test('pause and shipped-call refusals follow the dapp key through the shipped key', async () => {
@@ -448,20 +520,20 @@ describe('window.dapp core', () => {
     );
     await pending;
     // §3.6: the shipped stores key dev dapps by the dapp key itself.
-    expect(core.isUnifiedDapp('dev:core')).toBe(true);
+    expect(core.isUnifiedDapp('dev:core:8080')).toBe(true);
     expect(core.isUnifiedDapp('http://core.localhost:8080')).toBe(false);
-    expect(core.shippedCallRefusal('dev:core', 'swarm')).toBeNull();
-    await handlers['dapps:set-enabled']({}, { key: 'dev:core', enabled: false });
-    expect(core.shippedCallRefusal('dev:core', 'swarm')).toMatchObject({
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm')).toBeNull();
+    await handlers['dapps:set-enabled']({}, { key: 'dev:core:8080', enabled: false });
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm')).toMatchObject({
       code: 4100,
       data: { reason: 'disabled' },
     });
-    expect(shipped.disconnectWallet).toHaveBeenCalledWith('dev:core');
-    core.recordShippedActivity('dev:core', 'swarm', 'swarm_publishData', {
+    expect(shipped.disconnectWallet).toHaveBeenCalledWith('dev:core:8080');
+    core.recordShippedActivity('dev:core:8080', 'swarm', 'swarm_publishData', {
       target: 'x',
       auto: true,
     });
-    expect(activity.get('dev:core')[0]).toMatchObject({
+    expect(activity.get('dev:core:8080')[0]).toMatchObject({
       provider: 'swarm',
       action: 'publishData',
       auto: true,
@@ -486,25 +558,25 @@ describe('window.dapp core', () => {
     // A site that is not added is governed by the shipped stores alone.
     expect(core.shippedCallRefusal('bzz://other', 'swarm', 'messaging')).toBeNull();
     // The held tier passes; an unheld one is refused with the spec's reason.
-    expect(core.shippedCallRefusal('dev:core', 'swarm', 'publish')).toBeNull();
-    expect(core.shippedCallRefusal('dev:core', 'swarm', 'messaging')).toMatchObject({
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'publish')).toBeNull();
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'messaging')).toMatchObject({
       code: 4100,
       data: { reason: 'messaging_not_granted' },
     });
-    expect(core.shippedCallRefusal('dev:core', 'swarm', 'feeds')).toMatchObject({
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'feeds')).toMatchObject({
       code: 4100,
       data: { reason: 'feed_not_granted' },
     });
-    expect(core.shippedCallRefusal('dev:core', 'swarm', 'signing')).toMatchObject({
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'signing')).toMatchObject({
       code: 4100,
       data: { reason: 'feed_not_granted' },
     });
     // A per-call row without always-allow must have been prompted for.
-    expect(core.shippedPromptRequired('dev:core', 'radicle', 'signing')).toBe(false);
-    grants.setCapabilities('dev:core', [{ id: 'radicle:signing', alwaysAllow: false }]);
-    expect(core.shippedPromptRequired('dev:core', 'radicle', 'signing')).toBe(true);
-    grants.setAlwaysAllow('dev:core', 'radicle:signing', true);
-    expect(core.shippedPromptRequired('dev:core', 'radicle', 'signing')).toBe(false);
+    expect(core.shippedPromptRequired('dev:core:8080', 'radicle', 'signing')).toBe(false);
+    grants.setCapabilities('dev:core:8080', [{ id: 'radicle:signing', alwaysAllow: false }]);
+    expect(core.shippedPromptRequired('dev:core:8080', 'radicle', 'signing')).toBe(true);
+    grants.setAlwaysAllow('dev:core:8080', 'radicle:signing', true);
+    expect(core.shippedPromptRequired('dev:core:8080', 'radicle', 'signing')).toBe(false);
     expect(core.shippedPromptRequired('bzz://other', 'radicle', 'signing')).toBe(false);
   });
 
@@ -529,11 +601,11 @@ describe('window.dapp core', () => {
       data: 'hi',
       type: 'text/plain',
     });
-    const r = core.removeDapp('dev:core');
+    const r = core.removeDapp('dev:core:8080');
     expect(r.privateFiles).toBe(1);
-    expect(dappsStore.get('dev:core')).toBeNull();
-    expect(grants.getGrant('dev:core').capabilities).toEqual([]);
-    expect(activity.get('dev:core')).toEqual([]);
+    expect(dappsStore.get('dev:core:8080')).toBeNull();
+    expect(grants.getGrant('dev:core:8080').capabilities).toEqual([]);
+    expect(activity.get('dev:core:8080')).toEqual([]);
     expect(filesService.userListPrivate()).toEqual([]);
   });
 
@@ -556,40 +628,40 @@ describe('window.dapp core', () => {
     await addWithRows(guest, ['files:private']);
     mockUnseedCalls.length = 0;
     mockRadicleConnected = true;
-    const r = await handlers['dapps:remove']({}, { key: 'dev:core', unseed: true });
+    const r = await handlers['dapps:remove']({}, { key: 'dev:core:8080', unseed: true });
     expect(r.unseeded).toBe(2);
     expect(mockUnseedCalls.map((c) => [c.rid, c.connected, c.opts.userDriven])).toEqual([
       ['rad:z1', true, true],
       ['rad:z2', true, true],
     ]);
-    expect(dappsStore.get('dev:core')).toBeNull();
+    expect(dappsStore.get('dev:core:8080')).toBeNull();
   });
 
   test('a paused row refuses its own shipped tier; publish and node are rows too', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     await addWithRows(guest, ['swarm:publish']);
-    grants.setCapabilities('dev:core', [{ id: 'swarm:feeds', alwaysAllow: true }]);
-    expect(core.shippedCallRefusal('dev:core', 'swarm', 'feeds')).toBeNull();
-    await handlers['dapps:set-capability-enabled']({}, { key: 'dev:core', id: 'swarm:feeds', enabled: false });
-    expect(core.shippedCallRefusal('dev:core', 'swarm', 'feeds')).toMatchObject({
+    grants.setCapabilities('dev:core:8080', [{ id: 'swarm:feeds', alwaysAllow: true }]);
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'feeds')).toBeNull();
+    await handlers['dapps:set-capability-enabled']({}, { key: 'dev:core:8080', id: 'swarm:feeds', enabled: false });
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'feeds')).toMatchObject({
       code: 4100,
       data: { reason: 'disabled' },
     });
     // The other row and the connection itself are untouched.
-    expect(core.shippedCallRefusal('dev:core', 'swarm', 'publish')).toBeNull();
-    expect(core.shippedCallRefusal('dev:core', 'swarm')).toBeNull();
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'publish')).toBeNull();
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm')).toBeNull();
     // Every row paused: the connection-level calls are refused too.
-    await handlers['dapps:set-capability-enabled']({}, { key: 'dev:core', id: 'swarm:publish', enabled: false });
-    expect(core.shippedCallRefusal('dev:core', 'swarm')).toMatchObject({ data: { reason: 'disabled' } });
+    await handlers['dapps:set-capability-enabled']({}, { key: 'dev:core:8080', id: 'swarm:publish', enabled: false });
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm')).toMatchObject({ data: { reason: 'disabled' } });
     // Rows this specification names without a shipped reason refuse as `unauthorized`.
-    expect(core.shippedCallRefusal('dev:core', 'radicle', 'node')).toMatchObject({
+    expect(core.shippedCallRefusal('dev:core:8080', 'radicle', 'node')).toMatchObject({
       code: 4100,
       data: { reason: 'unauthorized' },
     });
-    grants.setCapabilities('dev:core', [{ id: 'radicle:signing', alwaysAllow: false }]);
-    expect(core.shippedCallRefusal('dev:core', 'swarm', 'publish')).toMatchObject({ data: { reason: 'disabled' } });
-    expect(core.shippedCallRefusal('dev:core', 'radicle', 'signing')).toBeNull();
-    expect(core.shippedCallRefusal('dev:core', 'radicle', 'node')).toMatchObject({ data: { reason: 'unauthorized' } });
+    grants.setCapabilities('dev:core:8080', [{ id: 'radicle:signing', alwaysAllow: false }]);
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'publish')).toMatchObject({ data: { reason: 'disabled' } });
+    expect(core.shippedCallRefusal('dev:core:8080', 'radicle', 'signing')).toBeNull();
+    expect(core.shippedCallRefusal('dev:core:8080', 'radicle', 'node')).toMatchObject({ data: { reason: 'unauthorized' } });
   });
 
   test('a later sheet: an unticked held row is revoked; a malformed scope is invalid_params', async () => {
@@ -632,7 +704,7 @@ describe('window.dapp core', () => {
     );
     const grant = (await pending).result;
     expect(grant.capabilities.map((c) => c.id).sort()).toEqual(['files:private', 'files:read-shared']);
-    expect(shipped.revokeProjected).toHaveBeenCalledWith('dev:core', ['swarm:publish'], {
+    expect(shipped.revokeProjected).toHaveBeenCalledWith('dev:core:8080', ['swarm:publish'], {
       remainingIds: ['files:private'],
     });
   });
@@ -649,7 +721,7 @@ describe('window.dapp core', () => {
         { token, answer: { outcome: 'add', rows: [{ id: 'files:private', ticked: true }] } }
       )
     ).toBe(false);
-    expect(grants.isAdded('dev:core')).toBe(false);
+    expect(grants.isAdded('dev:core:8080')).toBe(false);
     core._internals.broker.cancelForGuest(guest.id, 'navigated');
     await expect(pending).resolves.toMatchObject({ error: { data: { reason: 'navigated' } } });
   });
@@ -671,16 +743,16 @@ describe('window.dapp core', () => {
   test('acknowledging a missing manifest keeps the recorded reference and manifest (§5.6)', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     await addWithRows(guest, ['files:private']);
-    dappsStore.upsert('dev:core', { reference: 'ipfs:bafyrecorded' });
+    dappsStore.upsert('dev:core:8080', { reference: 'ipfs:bafyrecorded' });
     delete fetchResponses['http://core.localhost:8080/freedom-manifest.json'];
     await core._internals.checkSite(
-      { key: 'dev:core', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
+      { key: 'dev:core:8080', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
       makeSession(),
       { force: true }
     );
-    expect(dappsStore.get('dev:core').pending.kind).toBe('missing');
-    expect(core.resolvePending('dev:core', 'approve')).toEqual({ ok: true, acknowledged: true });
-    const rec = dappsStore.get('dev:core');
+    expect(dappsStore.get('dev:core:8080').pending.kind).toBe('missing');
+    expect(core.resolvePending('dev:core:8080', 'approve')).toEqual({ ok: true, acknowledged: true });
+    const rec = dappsStore.get('dev:core:8080');
     expect(rec.reference).toBe('ipfs:bafyrecorded');
     expect(rec.manifest.version).toBe('1.0.0');
     expect(rec.pending.acknowledged).toBe(true);
@@ -689,7 +761,7 @@ describe('window.dapp core', () => {
   test('an update that widens a held scope offers it as a row to tick; unticked keeps the held scope', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     await addWithRows(guest, ['files:read-shared']);
-    expect(grants.getGrant('dev:core').capabilities[0].scope).toEqual({ types: ['image/*'] });
+    expect(grants.getGrant('dev:core:8080').capabilities[0].scope).toEqual({ types: ['image/*'] });
     const wider = JSON.parse(JSON.stringify(manifestV1));
     wider.version = '1.1.0';
     delete wider.capabilities.files['read-shared'].scope;
@@ -698,30 +770,30 @@ describe('window.dapp core', () => {
       body: MANIFEST_BYTES(wider),
     };
     await core._internals.checkSite(
-      { key: 'dev:core', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
+      { key: 'dev:core:8080', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
       makeSession(),
       { force: true }
     );
-    const model = core.pendingModel('dev:core');
+    const model = core.pendingModel('dev:core:8080');
     expect(model.kind).toBe('update');
     expect(model.addedRows.map((r) => [r.id, r.scopeChange, r.scope])).toEqual([
       ['files:read-shared', true, null],
     ]);
     expect(model.addedRows[0].heldScope).toEqual({ types: ['image/*'] });
     // A bare OK: the wider scope is not applied.
-    expect(core.resolvePending('dev:core', 'approve', [])).toMatchObject({ applied: true });
-    expect(grants.getGrant('dev:core').capabilities[0].scope).toEqual({ types: ['image/*'] });
-    expect(dappsStore.get('dev:core').manifest.version).toBe('1.1.0');
+    expect(core.resolvePending('dev:core:8080', 'approve', [])).toMatchObject({ applied: true });
+    expect(grants.getGrant('dev:core:8080').capabilities[0].scope).toEqual({ types: ['image/*'] });
+    expect(dappsStore.get('dev:core:8080').manifest.version).toBe('1.1.0');
     // The same update again, ticked this time: applied as a fresh grant.
-    dappsStore.upsert('dev:core', { manifest: manifestV1, manifestHash: 'old', capabilityIds: ['files:private', 'files:read-shared', 'swarm:publish'] });
+    dappsStore.upsert('dev:core:8080', { manifest: manifestV1, manifestHash: 'old', capabilityIds: ['files:private', 'files:read-shared', 'swarm:publish'] });
     await core._internals.checkSite(
-      { key: 'dev:core', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
+      { key: 'dev:core:8080', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
       makeSession(),
       { force: true }
     );
-    expect(core.pendingModel('dev:core').addedRows).toHaveLength(1);
-    core.resolvePending('dev:core', 'approve', [{ id: 'files:read-shared', ticked: true }]);
-    expect(grants.getGrant('dev:core').capabilities[0].scope ?? null).toBeNull();
+    expect(core.pendingModel('dev:core:8080').addedRows).toHaveLength(1);
+    core.resolvePending('dev:core:8080', 'approve', [{ id: 'files:read-shared', ticked: true }]);
+    expect(grants.getGrant('dev:core:8080').capabilities[0].scope ?? null).toBeNull();
   });
 
   test('providersChanged reaches dapp documents when a provider\'s standing moves', async () => {

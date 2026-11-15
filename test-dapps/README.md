@@ -8,7 +8,7 @@ node test-dapps/serve.js 8768
 ```
 
 With the **Development realm** toggle on in the Dapps pane, open
-`http://<folder>.localhost:8768/` in Freedom; the dapp key is `dev:<folder>`.
+`http://<folder>.localhost:8768/` in Freedom; the dapp key is `dev:<folder>:8768`.
 Bare `http://localhost:8768/` lists the fixtures.
 
 | Folder        | What it checks                                                                                                                                                                                                                                                    | Needs                                                                   |
@@ -262,7 +262,7 @@ first on `PATH` (an old Homebrew git in `/usr/local/bin` fails with
 `unknown switch 'b'`; `PATH=/usr/bin:$PATH` picks Apple's).
 
 `test-e2e/live/dapps-radicle.spec.js` serves `radicle/` under the development
-realm (`http://radicle.localhost:<port>/`, dapp `dev:radicle`) against the
+realm (`http://radicle.localhost:<port>/`, dapp `dev:radicle:<port>`) against the
 isolated, pre-baked Radicle node `test-e2e/radicle-fixtures.js` builds (fresh
 identity, no peers, a two-commit fixture repo), so seeding and unseeding never
 reach the public network. It needs the libradicle addon (`npm run

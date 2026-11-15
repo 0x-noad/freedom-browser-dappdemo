@@ -34,12 +34,13 @@ describe('describeDappOrigin', () => {
 
   test('dev realm keys', () => {
     expect(describeDappOrigin('http://Game.localhost:8080/play', { devRealm: true })).toEqual({
-      key: 'dev:game',
+      key: 'dev:game:8080',
       scheme: 'dev',
       realm: 'dev',
       origin: 'http://game.localhost:8080/',
     });
-    expect(isDevKey('dev:game')).toBe(true);
+    expect(describeDappOrigin('http://game.localhost/', { devRealm: true }).key).toBe('dev:game:80');
+    expect(isDevKey('dev:game:8080')).toBe(true);
     expect(realmOfKey('name.eth')).toBe('web');
   });
 });

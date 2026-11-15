@@ -210,6 +210,15 @@ async function handleRadicleRequest(webview, request) {
 
 async function handleRequestAccess(webview, permissionKey, assertSameDocument) {
   const existing = await window.radiclePermissions.getPermission(permissionKey);
+  if (!existing && isAddedDapp(permissionKey)) {
+    // A dapp with a record is connected by a ticked Radicle row on the
+    // unified sheet, never by the shipped connect prompt
+    // (providers/radicle.md §4); main refuses when the manifest has none.
+    const asked = await window.dapps.requestProviderRows(guestIdOf(webview), 'radicle');
+    if (asked.error) throw asked.error;
+    assertSameDocument();
+    return forwardToMain('radicle_requestAccess', {}, permissionKey);
+  }
   if (!existing) {
     await showRadicleConnect(permissionKey, webview);
     assertSameDocument();

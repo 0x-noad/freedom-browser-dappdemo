@@ -159,11 +159,13 @@ describe('renderer origin-utils vs shared origin-utils', () => {
       expect(renderer.getPermissionKey('http://game.localhost:8080/play')).toBe('http://game.localhost:8080');
       expect(shared.getPermissionKey('http://game.localhost:8080/play')).toBe('http://game.localhost:8080');
     });
-    test('on: http://<label>.localhost[:port] is dev:<label>; bare localhost, https and IPs are not', () => {
+    test('on: http://<label>.localhost[:port] is dev:<label>:<port>; bare localhost, https and IPs are not', () => {
       renderer.setDeveloperRealm(true);
       shared.setDeveloperRealm(true);
-      expect(shared.getPermissionKey('http://game.localhost:8080/play?x=1#r')).toBe('dev:game');
-      expect(shared.getPermissionKey('http://Game.localhost/')).toBe('dev:game');
+      expect(shared.getPermissionKey('http://game.localhost:8080/play?x=1#r')).toBe('dev:game:8080');
+      expect(shared.getPermissionKey('http://Game.localhost/')).toBe('dev:game:80');
+      // Another port is another dapp (§3.6): no loopback service can impersonate one.
+      expect(shared.getPermissionKey('http://game.localhost:1633/')).toBe('dev:game:1633');
       expect(shared.getPermissionKey('http://localhost:3000')).toBe('http://localhost:3000');
       expect(shared.getPermissionKey('https://game.localhost/')).toBe('https://game.localhost');
       expect(shared.getPermissionKey('http://127.0.0.1:8080/')).toBe('http://127.0.0.1:8080');

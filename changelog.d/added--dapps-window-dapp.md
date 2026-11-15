@@ -3,6 +3,6 @@
   - Each dapp gets a private folder and access to one shared folder, encrypted at rest and managed in freedom://files
   - freedom://dapps lists added dapps with a details page for grants, data, activity and removal
   - A changed build raises an update notice before the new build may use anything
-  - A developer setting admits http://name.localhost pages as dapps for local development
+  - A developer setting admits http://<label>.localhost:<port> pages as dapps keyed `dev:<label>:<port>` for local development, with their own data and a one-action wipe
   - Freedom Agent can list, read and (with approval) add shared files through three tools, each behind its own off-by-default switch
   - Dapp files stay available on systems without a real OS keychain, with a persistent warning in the pane and on details pages

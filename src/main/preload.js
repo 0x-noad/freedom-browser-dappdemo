@@ -1098,6 +1098,8 @@ contextBridge.exposeInMainWorld('radicleProvider', {
 contextBridge.exposeInMainWorld('dapps', {
   siteState: (tabWebContentsId) => ipcRenderer.invoke('dapps:site-state', tabWebContentsId),
   add: (tabWebContentsId) => ipcRenderer.invoke('dapps:add', tabWebContentsId),
+  requestProviderRows: (tabWebContentsId, provider) =>
+    ipcRenderer.invoke('dapps:request-provider-rows', { tabWebContentsId, provider }),
   answerPrompt: (token, answer) => ipcRenderer.invoke('dapps:prompt-answer', { token, answer }),
   summary: () => ipcRenderer.invoke('dapps:summary'),
   list: () => ipcRenderer.invoke('dapps:list'),

@@ -526,6 +526,30 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
   return grants.getGrant(key);
 }
 
+/**
+ * The unified sheet with one provider's manifest rows, for a shipped
+ * `requestAccess` from a dapp that has a record (providers/swarm.md §4,
+ * providers/radicle.md §4). Resolves to the ids of that provider's rows now
+ * held; `4100 not_in_manifest` when the manifest declares none.
+ */
+async function requestProviderRows(guest, desc, provider) {
+  if (!dappsStore.get(desc.key)) throw E.unauthorized('unauthorized');
+  await checkSite(desc, guest.session);
+  const gov = governingManifest(desc.key);
+  if (!gov.manifest) throw E.unauthorized(gov.reason);
+  const ids = gov.capabilityIds.filter((id) => id.startsWith(`${provider}:`));
+  if (!ids.length) throw E.unauthorized('not_in_manifest');
+  const grant = await withTimeout(
+    runConsent(
+      guest,
+      desc,
+      ids.map((id) => ({ id }))
+    ),
+    WRITE_TIMEOUT_MS
+  );
+  return { held: grant.capabilities.filter((c) => ids.includes(c.id)).map((c) => c.id) };
+}
+
 /** True while `guest`'s top frame is still the document keyed `key`. */
 function sameDocument(guest, key) {
   const d = describeGuest(guest);
@@ -1129,7 +1153,7 @@ async function handleFiles(guest, desc, method, p) {
       return out;
     }
     case 'files_writeJson': {
-      const out = filesService.writeJson(ctx, p);
+      const out = await withTimeout(filesService.writeJson(ctx, p), WRITE_TIMEOUT_MS);
       activity.record(key, {
         provider: 'files',
         action: 'write',
@@ -1146,7 +1170,7 @@ async function handleFiles(guest, desc, method, p) {
       return out;
     }
     case 'files_rename': {
-      const out = filesService.rename(ctx, p);
+      const out = await withTimeout(filesService.rename(ctx, p), WRITE_TIMEOUT_MS);
       activity.record(key, {
         provider: 'files',
         action: 'rename',
@@ -1198,7 +1222,7 @@ async function handleFiles(guest, desc, method, p) {
       const src = filesService.locate(ctx, p.root, p.author, p.name);
       const retry = byteBudget.charge(key, src.entry.size);
       if (retry !== null) throw E.rateLimited(retry);
-      const out = filesService.read(ctx, p);
+      const out = await filesService.read(ctx, p);
       return {
         ...out,
         bytes: new Uint8Array(out.bytes.buffer, out.bytes.byteOffset, out.bytes.byteLength),
@@ -1464,7 +1488,7 @@ async function exportPrivateFolder(win, key) {
   fs.mkdirSync(dir, { recursive: true });
   let n = 0;
   for (const f of filesService.userListPrivateFiles(key)) {
-    const r = filesService.userReadPrivate(key, f.name);
+    const r = await filesService.userReadPrivate(key, f.name);
     if (!r) continue;
     fs.writeFileSync(path.join(dir, f.name.replace(/[/\\]/g, '_')), r.bytes);
     n++;
@@ -1552,6 +1576,25 @@ function registerDappsIpc(deps = {}) {
       return { error: toWire(err) };
     }
   });
+
+  // providers/swarm.md §4, providers/radicle.md §4: a shipped `requestAccess`
+  // from a dapp with a record opens the unified sheet with that provider's
+  // rows; the connection follows from a ticked row, never from the shipped
+  // connect prompt, so the two stores cannot disagree.
+  ipcMain.handle(
+    'dapps:request-provider-rows',
+    async (event, { tabWebContentsId, provider } = {}) => {
+      const guest = guestById(tabWebContentsId);
+      const desc = guest && describeGuest(guest);
+      if (!desc || !['swarm', 'radicle'].includes(provider))
+        return { error: toWire(E.invalidParams('invalid_params')) };
+      try {
+        return { result: await requestProviderRows(guest, desc, provider) };
+      } catch (err) {
+        return { error: toWire(err) };
+      }
+    }
+  );
 
   ipcMain.handle('dapps:prompt-answer', (event, { token, answer } = {}) =>
     broker.answer(token, answer, event?.sender?.id)
@@ -1723,7 +1766,7 @@ function registerDappsIpc(deps = {}) {
     const errors = [];
     for (const fp of filePaths) {
       try {
-        added.push(filesService.userAddShared(realm === 'dev' ? 'dev' : 'web', fp, 'user'));
+        added.push(await filesService.userAddShared(realm === 'dev' ? 'dev' : 'web', fp, 'user'));
       } catch (err) {
         errors.push({ file: path.basename(fp), error: toWire(err) });
       }
@@ -1734,10 +1777,9 @@ function registerDappsIpc(deps = {}) {
   ipcMain.handle('dapps:files-export', async (event, { root, realm, author, key, name } = {}) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     try {
-      const r =
-        root === 'shared'
-          ? filesService.userReadShared(realm === 'dev' ? 'dev' : 'web', author, name)
-          : filesService.userReadPrivate(key, name);
+      const r = await (root === 'shared'
+        ? filesService.userReadShared(realm === 'dev' ? 'dev' : 'web', author, name)
+        : filesService.userReadPrivate(key, name));
       if (!r) return { ok: false };
       const saved = await exportBytes(win, name, r.bytes);
       return { ok: saved };
