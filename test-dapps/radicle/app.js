@@ -12,7 +12,7 @@
     detect.innerHTML = '<b>window.radicle is absent.</b> This host has no Radicle provider.';
   } else {
     detect.textContent = 'window.dapp and window.radicle present.';
-    for (const id of ['connect', 'run', 'write']) $('#' + id).disabled = false;
+    for (const id of ['connect', 'run', 'access', 'write']) $('#' + id).disabled = false;
   }
 
   const WANT = [{ id: 'radicle:node' }, { id: 'radicle:signing' }];
@@ -27,6 +27,17 @@
   };
 
   $('#run').onclick = async () => { clear(); await run(); };
+  $('#access').onclick = async () => {
+    await test('radicle_requestAccess on its own: at once with a Radicle row held; the unified sheet (never the connect prompt) without one', async () => {
+      const t0 = performance.now();
+      try {
+        const r = await radicle.requestAccess();
+        return `connected=${r.connected} in ${Math.round(performance.now() - t0)} ms`;
+      } catch (e) {
+        return `rejected ${e.code} ${e.data && e.data.reason ? e.data.reason : ''} after ${Math.round(performance.now() - t0)} ms (${e.message})`;
+      }
+    });
+  };
   $('#write').onclick = async () => {
     await test('radicle_createIssue writes as the user (irrevocable once announced)', async () => {
       if (!rid()) throw skip('enter a RID');

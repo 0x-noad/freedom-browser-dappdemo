@@ -21,7 +21,7 @@
     <div class="row">
       <button id="connect" disabled>Request capabilities</button>
       <button id="run" disabled>Run</button>
-      <button id="slow" disabled title="Writes a 65 MB file to check file_too_large; takes a while">Run slow checks</button>
+      <button id="slow" disabled title="Writes a 48 MiB file and reads it back (the window should stay responsive), a 65 MB file to check file_too_large, then 1 001 files; takes a while">Run slow checks</button>
       <button id="relinquish" disabled>Relinquish</button>
     </div>
     <p id="summary" class="muted"></p>
@@ -44,6 +44,7 @@
       <li>Pausing a capability on the details page makes the matching calls fail with <code>4100 disabled</code>; resuming restores them without a sheet.</li>
       <li>Locking the identity vault changes nothing on this page.</li>
       <li>Removing the dapp asks about the bytes used, offers an export, and asks whether to remove its shared files with <i>keep</i> selected.</li>
+      <li>During the slow checks’ 48 MiB write and read, the chrome stays responsive: switch tabs or open the Dapps pane while it runs.</li>
     </ol>
   </section>
 

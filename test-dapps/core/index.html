@@ -18,6 +18,7 @@
       <button id="run" disabled>Run</button>
       <button id="request-radicle" disabled>Request radicle:node (in manifest)</button>
       <button id="request-bad" disabled>Request swarm:publish (not in manifest)</button>
+      <button id="swarm-access" disabled title="The shipped swarm_requestAccess from an added dapp whose manifest declares no Swarm row: 4100 not_in_manifest, no sheet, no connect prompt">swarm_requestAccess (not in manifest)</button>
       <button id="relinquish" disabled>Relinquish</button>
     </div>
     <p id="summary" class="muted"></p>
@@ -28,6 +29,7 @@
     <li>Declining the sheet makes the next request reject at once with <code>4001 user_rejected</code>; reloading clears that.</li>
     <li>Editing <code>freedom-manifest.json</code> (version bump) and reloading raises an update notice; capability calls reject <code>4100 update_pending</code> until OK.</li>
     <li>Turning the developer setting off makes <code>window.dapp</code> disappear on reload.</li>
+    <li>After Add, <b>swarm_requestAccess (not in manifest)</b> rejects <code>4100 not_in_manifest</code> with no sheet and no connect prompt (the manifest declares no Swarm row). Before Add it shows the shipped connect prompt, as for any site without a record.</li>
   </ol></section>
   <script src="./harness.js"></script>
   <script src="./app.js"></script>

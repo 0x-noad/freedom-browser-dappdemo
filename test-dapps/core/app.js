@@ -8,7 +8,7 @@
     detect.innerHTML = '<b>window.dapp is absent.</b>';
   } else {
     detect.innerHTML = `<code>window.dapp</code> present. isFreedomBrowser=<code>${dapp.isFreedomBrowser === true}</code> specVersion=<code>${dapp.specVersion}</code>`;
-    for (const id of ['connect', 'run', 'request-radicle', 'request-bad', 'relinquish']) $('#' + id).disabled = false;
+    for (const id of ['connect', 'run', 'request-radicle', 'request-bad', 'swarm-access', 'relinquish']) $('#' + id).disabled = false;
   }
   window.__results = [];
   const record = (name, ok, detail) => window.__results.push({ name, ok, detail });
@@ -38,6 +38,12 @@
   $('#request-bad').onclick = async () => {
     await t('a capability outside the manifest is 4100 not_in_manifest, no sheet', () =>
       expectError(4100, 'not_in_manifest', () => dapp.requestCapabilities({ capabilities: [{ id: 'swarm:publish' }] })));
+  };
+  $('#swarm-access').onclick = async () => {
+    await t('shipped swarm_requestAccess from an added dapp with no Swarm row in its manifest is 4100 not_in_manifest, no sheet', async () => {
+      if (!window.swarm) throw skip('window.swarm is absent');
+      return await expectError(4100, 'not_in_manifest', () => window.swarm.requestAccess());
+    });
   };
   $('#relinquish').onclick = async () => {
     await t('dapp_relinquish drops grants and emits capabilitiesChanged', async () => {

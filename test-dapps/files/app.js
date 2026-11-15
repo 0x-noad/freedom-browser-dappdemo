@@ -217,6 +217,21 @@
   }
 
   async function slow() {
+    await test('a 48 MiB private write seals off the main thread and reads back byte for byte', async () => {
+      const n = 48 * 1024 * 1024;
+      const big = new Uint8Array(n);
+      for (let i = 0; i < n; i += 4093) big[i] = (i >> 12) & 255;
+      const t0 = performance.now();
+      const w = await dapp.files.write({ root: 'private', name: 'big-ok.bin', data: big, type: 'application/octet-stream' });
+      const tw = Math.round(performance.now() - t0);
+      const t1 = performance.now();
+      const r = await dapp.files.read({ root: 'private', name: 'big-ok.bin' });
+      const tr = Math.round(performance.now() - t1);
+      eq(r.bytes.length, n, 'length'); eq(r.cid, w.cid, 'cid');
+      for (let i = 0; i < n; i += 4093) if (r.bytes[i] !== big[i]) throw new Error(`byte ${i} differs`);
+      await dapp.files.delete({ root: 'private', name: 'big-ok.bin' });
+      return `write ${tw} ms, read ${tr} ms, cid=${w.cid.slice(0, 16)}…`;
+    });
     await test('a 65 MB private write is 4300 file_too_large with data.limit/actual', async () => {
       const big = new Uint8Array(65 * 1024 * 1024);
       const r = await expectError(4300, 'file_too_large', () => dapp.files.write({ root: 'private', name: 'big.bin', data: big, type: 'application/octet-stream' }));
