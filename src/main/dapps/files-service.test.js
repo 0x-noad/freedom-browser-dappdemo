@@ -137,6 +137,11 @@ describe('FilesService', () => {
     expect((await filesService.readJson(ctx, { root: 'private', name: 'doc.json' })).value).toEqual({
       v: 2,
     });
+    // Bytes that do not parse, whatever the stored type (providers/files.md §4).
+    await filesService.write(ctx, { root: 'private', name: 'plain.txt', data: Buffer.from('not json'), type: 'text/plain' });
+    await expect(filesService.readJson(ctx, { root: 'private', name: 'plain.txt' })).rejects.toThrow(
+      expect.objectContaining({ code: -32602, data: { reason: 'invalid_json' } })
+    );
   });
 
   test('type checks: mismatch and accepted PNG', async () => {

@@ -1056,7 +1056,7 @@ async function handleCore(guest, desc, method, p) {
           return { status: 451, headers: {}, bytes: new Uint8Array(0) };
         }
         const body = await readCapped(res, FETCH_MAX_BYTES);
-        if (!body) throw E.invalidParams('payload_too_large');
+        if (!body) throw E.invalidParams('payload_too_large', { limit: FETCH_MAX_BYTES });
         return { status: res.status, headers, bytes: new Uint8Array(body) };
       } catch (err) {
         if (err instanceof DappError) throw err;

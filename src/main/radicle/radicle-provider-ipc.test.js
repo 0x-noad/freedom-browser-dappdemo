@@ -635,13 +635,14 @@ describe('unified-sheet rows of an added dapp', () => {
     expect(dappsCore.shippedCallRefusal).not.toHaveBeenCalled();
   });
 
-  test('write methods are rate-limited per dapp key (-32602 rate_limited with retryAfterMs)', async () => {
+  test('write methods are rate-limited per dapp key (core -32005 with retryAfterMs)', async () => {
     dappsCore.isUnifiedDapp.mockReturnValue(true);
     const key = `rl-${Date.now()}`;
     permissions.getPermission.mockReturnValue({ origin: key, signing: false });
     for (let i = 0; i < 60; i++) await executeRadicleMethod('radicle_sync', { rid: RID }, key);
-    const err = await expectProviderError(executeRadicleMethod('radicle_sync', { rid: RID }, key), -32602, 'rate_limited');
+    const err = await expectProviderError(executeRadicleMethod('radicle_sync', { rid: RID }, key), -32005);
     expect(err.data.retryAfterMs).toBeGreaterThan(0);
+    expect(err.data.reason).toBeUndefined();
     // Reads are not writes; another key has its own budget.
     await executeRadicleMethod('radicle_getSeedStatus', { rid: RID }, key);
     await executeRadicleMethod('radicle_sync', { rid: RID }, `${key}-other`);

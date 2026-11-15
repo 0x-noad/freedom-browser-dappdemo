@@ -144,6 +144,9 @@
         return await expectError(4409, 'conflict', () => dapp.files.writeJson({ root: 'private', name: 'doc.json', value: { v: 3 }, ifMatch: a.cid }));
       });
 
+      await test('files_readJson on bytes that are not JSON is -32602 invalid_json', () =>
+        expectError(-32602, 'invalid_json', () => dapp.files.readJson({ root: 'private', name: 'etag.txt' })));
+
       await test('ifNoneMatch "*" on an existing name is 4409 exists', () =>
         expectError(4409, 'exists', () => dapp.files.write({ root: 'private', name: 'doc.json', data: 'x', type: 'text/plain', ifNoneMatch: '*' })));
 

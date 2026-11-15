@@ -102,8 +102,10 @@ const UNIFIED_TIER = {
   radicle_commentPatch: 'signing',
 };
 
-// Write methods are rate-limited per dapp key (providers/radicle.md §10.10):
-// this host allows 60 per fixed minute, reported as `-32602 rate_limited`.
+// Write methods are rate-limited per dapp key (providers/radicle.md §4.1,
+// §10.10): 60 per fixed minute, reported as the core `-32005` with
+// `data.retryAfterMs` (SPEC.md §7.12). The limit is this specification's,
+// not a shipped one, so it is not a legacy `-32602` exception.
 const WRITE_METHODS = new Set([
   'radicle_seed',
   'radicle_unseed',
@@ -378,10 +380,7 @@ async function executeRadicleMethod(
     if (!userDriven && WRITE_METHODS.has(method) && core.isUnifiedDapp(origin)) {
       const retryAfterMs = writeBudget.charge(origin);
       if (retryAfterMs !== null) {
-        throw providerError(ERRORS.INVALID_PARAMS, 'Rate limited', {
-          reason: 'rate_limited',
-          retryAfterMs,
-        });
+        throw providerError({ code: -32005, message: 'Rate limited' }, 'Rate limited', { retryAfterMs });
       }
     }
     if (!permissions.getPermission(origin)) {

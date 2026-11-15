@@ -399,7 +399,7 @@ class FilesService extends EventEmitter {
     try {
       value = JSON.parse(Buffer.from(r.bytes).toString('utf8'));
     } catch {
-      throw E.invalidParams('type_mismatch', undefined, 'File is not JSON');
+      throw E.invalidParams('invalid_json', undefined, 'File is not JSON');
     }
     return { value, cid: r.cid };
   }
