@@ -89,7 +89,7 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
 - `*.localhost` is the development realm's spelling, so a top-level load of
   the bundled node's API under such a host is refused (it would run gateway
   content as the user's dev dapp). The dev key carries the port
-  (`dev:<label>:<port>`, SPEC.md §3.6 as amended on 2026-11-14), so no other
+  (`dev:<label>:<port>`, proposed as FEEDBACK.md #28 against SPEC.md §3.6), so no other
   loopback service can be a dev dapp's origin.
 - A shipped `swarm_requestAccess` or `radicle_requestAccess` from an added
   dapp opens the unified sheet with that provider's manifest rows
@@ -97,7 +97,7 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   refused `4100 not_in_manifest` when the manifest declares none; the
   renderer draws no publish approval for an added dapp without the row.
 - Public-tier answers to a site without a record describe the host build
-  only (§6.2, amended 2026-11-15): `dapp_getProviders` carries `status` and
+  only (proposed as FEEDBACK.md #39 against §6.2): `dapp_getProviders` carries `status` and
   `reason` for added dapps alone, `providersChanged` goes to added dapps
   alone, and `files_getQuota` returns the defaults (nothing used, no pool)
   until the dapp is added, with the pool figures only while a shared row is
