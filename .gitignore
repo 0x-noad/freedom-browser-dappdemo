@@ -45,3 +45,5 @@ test-results/
 
 # Bee binary for the live Swarm dapp run (test-dapps/_tools/fetch-bee.js)
 bee-bin/
+# RID of the baked Radicle fixture repository (test-dapps/_tools/radicle-home.js)
+test-dapps/radicle/fixture-rid.json

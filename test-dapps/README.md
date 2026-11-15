@@ -262,6 +262,17 @@ Live result, 2026-11-12, against a Freedom v0.8.8 vault fork's node
 
 ### Radicle
 
+**By hand.** The radicle fixture needs a running node with a repository to
+seed. `node test-dapps/_tools/radicle-home.js` bakes an isolated Radicle
+home (fresh identity, no seeds, no peers) at `/tmp/freedom-rad-dapps` and
+imports `_tools/radicle-fixture/` into it as a two-commit repository with one
+issue; it prints the RID and writes `radicle/fixture-rid.json` (gitignored),
+which the fixture page reads to prefill its RID field. Launch Freedom on that
+home with `FREEDOM_RADICLE_DATA=/tmp/freedom-rad-dapps npm start` and
+**Start Radicle at launch** on; the node stays off the public network, so
+seeding and the issue written by the fixture never leave this machine.
+`--reset` rebuilds the home.
+
 The fixture helper runs `git init -b main`, which needs git 2.28 or newer
 first on `PATH` (an old Homebrew git in `/usr/local/bin` fails with
 `unknown switch 'b'`; `PATH=/usr/bin:$PATH` picks Apple's).

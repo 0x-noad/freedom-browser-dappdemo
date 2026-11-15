@@ -17,6 +17,10 @@
 
   const WANT = [{ id: 'radicle:node' }, { id: 'radicle:signing' }];
   const rid = () => $('#rid').value.trim();
+  // _tools/radicle-home.js writes the fixture repository's RID here (gitignored).
+  fetch('./fixture-rid.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((f) => {
+    if (f && f.rid && !$('#rid').value) $('#rid').value = f.rid;
+  }).catch(() => {});
 
   $('#connect').onclick = async () => {
     clear();
