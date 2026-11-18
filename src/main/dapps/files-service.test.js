@@ -342,13 +342,30 @@ describe('FilesService', () => {
     grants.setPoolCap(2000);
     expect(grants.getSharedAllowance('name.eth')).toBe(1000);
     grants.setPoolCap(5);
+    // Over the clamped allowance and the cap at once: the dapp's own limit
+    // comes first in §7's order (P42).
     await expect(filesService.write(ctx, {
         root: 'shared',
         name: 'x.txt',
         data: Buffer.alloc(6, 0x61),
         type: 'text/plain',
       })).rejects.toThrow(
-      expect.objectContaining({ data: expect.objectContaining({ reason: 'pool_quota', limit: 5 }) })
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'dapp_quota', limit: 5, actual: 6 }) })
+    );
+    // Within its allowance but over the cap (another author fills the pool): pool_quota.
+    grants.setPoolCap(20);
+    grants.setSharedAllowance('name.eth', 10);
+    const other = ctxFor('other.eth', ALL);
+    grants.ensureEntry('other.eth');
+    grants.setSharedAllowance('other.eth', 20);
+    await filesService.write(other, { root: 'shared', name: 'fill.txt', data: Buffer.alloc(15, 0x62), type: 'text/plain' });
+    await expect(filesService.write(ctx, {
+        root: 'shared',
+        name: 'x.txt',
+        data: Buffer.alloc(6, 0x61),
+        type: 'text/plain',
+      })).rejects.toThrow(
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'pool_quota', limit: 20, actual: 21 }) })
     );
   });
 

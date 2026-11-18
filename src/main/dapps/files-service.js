@@ -483,27 +483,31 @@ class FilesService extends EventEmitter {
     }
   }
 
+  /**
+   * A write that breaks several limits reports the first of
+   * `file_too_large`, `too_many_files`, `dapp_quota`, `pool_quota`
+   * (providers/files.md §7): the dapp's own limits before the pool's, since
+   * the dapp can act on its own files while the pool cap needs the user.
+   */
   checkQuota(ctx, root, size, existing) {
     const replaced = existing ? existing.size : 0;
     if (root === 'private') {
       if (size > LIMITS.PRIVATE_FILE) throw E.quota('file_too_large', LIMITS.PRIVATE_FILE, size);
       const { used, count } = this.privateUsage(ctx.key);
-      const next = used - replaced + size;
-      if (next > LIMITS.PRIVATE_LIMIT) throw E.quota('dapp_quota', LIMITS.PRIVATE_LIMIT, next);
       if (!existing && count + 1 > LIMITS.PRIVATE_COUNT)
         throw E.quota('too_many_files', LIMITS.PRIVATE_COUNT, count + 1);
+      const next = used - replaced + size;
+      if (next > LIMITS.PRIVATE_LIMIT) throw E.quota('dapp_quota', LIMITS.PRIVATE_LIMIT, next);
       return;
     }
     if (size > LIMITS.SHARED_FILE) throw E.quota('file_too_large', LIMITS.SHARED_FILE, size);
-    // The pool cap first: an allowance never exceeds it (§8.8), so a write
-    // over both is the pool's refusal.
-    const cap = grants.getPoolCap();
-    const pool = this.poolUsage(ctx.realm).used - replaced + size;
-    if (pool > cap) throw E.quota('pool_quota', cap, pool);
     const allowance = grants.getSharedAllowance(ctx.key);
     const { used } = this.sharedUsage(ctx.realm, ctx.key);
     const next = used - replaced + size;
     if (next > allowance) throw E.quota('dapp_quota', allowance, next);
+    const cap = grants.getPoolCap();
+    const pool = this.poolUsage(ctx.realm).used - replaced + size;
+    if (pool > cap) throw E.quota('pool_quota', cap, pool);
   }
 
   delete(ctx, { root, name } = {}) {

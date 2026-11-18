@@ -127,7 +127,9 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   16 / 32 GB, default 8 GB). `freedom://files` shows the cap and each
   allowance with links to where they are set and has no storage controls.
   An allowance is clamped to the cap on every read, so a cap raised later
-  restores the stored figure; a write over both limits is `pool_quota`.
+  restores the stored figure. A write that breaks several limits reports the
+  first of `file_too_large`, `too_many_files`, `dapp_quota`, `pool_quota`
+  (files.md §7, P42).
 - Author text (N12): `name`, `description`, every `why` and `author.name`
   render as plain text in italics with quotation marks and a "The dapp's
   own words" title, on the sheet, the pane banner, the tiles and the details
