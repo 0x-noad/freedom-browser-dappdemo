@@ -37,17 +37,21 @@ const net = require('node:net');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const { fetchBee } = require('./fetch-bee');
+const { createShim } = require('./bee-dev-shim');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const FIXTURE = path.join(REPO, 'test-dapps', 'swarm');
 const API = 'http://127.0.0.1:1633';
+// The dev node itself listens here; the shim on 1633 stores what dev mode
+// cannot (chunks, single-owner chunks, feeds, GSOC) and forwards the rest.
+const DEV_API = 'http://127.0.0.1:1643';
 const HEALTH_TIMEOUT_MS = 60_000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function health() {
+async function health(base = API) {
   try {
-    const res = await fetch(`${API}/health`, { signal: AbortSignal.timeout(3_000) });
+    const res = await fetch(`${base}/health`, { signal: AbortSignal.timeout(3_000) });
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -59,7 +63,7 @@ async function startDevNode() {
   const bee = await fetchBee();
   const child = spawn(
     bee,
-    ['dev', '--api-addr', '127.0.0.1:1633', '--cors-allowed-origins', '*', '--verbosity', '2'],
+    ['dev', '--api-addr', '127.0.0.1:1643', '--cors-allowed-origins', '*', '--verbosity', '2'],
     { stdio: ['ignore', 'inherit', 'inherit'] }
   );
   child.on('exit', (code, signal) => {
@@ -68,9 +72,9 @@ async function startDevNode() {
   const t0 = Date.now();
   for (;;) {
     if (child.exitCode !== null) throw new Error('bee dev exited before answering /health');
-    const h = await health();
+    const h = await health(DEV_API);
     if (h?.status === 'ok') {
-      console.log(`[live-swarm] bee dev ${h.version} up on ${API}`);
+      console.log(`[live-swarm] bee dev ${h.version} up on ${DEV_API}`);
       return child;
     }
     if (Date.now() - t0 > HEALTH_TIMEOUT_MS)
@@ -183,12 +187,18 @@ async function main() {
   if (givenRef && !/^[0-9a-f]{64}$/.test(givenRef)) throw new Error(`--ref is not a 64-hex reference`);
   let node = null;
   let proxy = null;
+  let shim = null;
   if (nodeUrl) {
     proxy = await startProxy(nodeUrl);
   } else {
     const existing = await health();
     if (existing) console.log(`[live-swarm] using the node already on ${API} (${existing.version})`);
-    else node = await startDevNode();
+    else {
+      node = await startDevNode();
+      shim = createShim({ upstream: DEV_API });
+      await shim.listen(1633);
+      console.log(`[live-swarm] shim 127.0.0.1:1633 → ${DEV_API} (chunks, soc, feeds, gsoc stored in the shim)`);
+    }
   }
   try {
     let reference = givenRef;
@@ -224,12 +234,12 @@ async function main() {
     process.exitCode = status ?? 1;
   } finally {
     proxy?.close();
+    if (shim && !keep) await shim.close();
     if (node && !keep) {
       node.stopping = true;
       node.kill('SIGTERM');
     } else if (node) {
-      console.log('[live-swarm] bee dev left running (--keep)');
-      node.unref();
+      console.log('[live-swarm] bee dev and the shim left running (--keep); Ctrl-C stops them');
     }
   }
 }

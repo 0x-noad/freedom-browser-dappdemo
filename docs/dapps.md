@@ -124,10 +124,12 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   `test-dapps/README.md`. The harness covers the key forms, the root
   reference, the reference-driven notice and the manifest-hash fallback
   (`test-e2e/dapps-ipfs.spec.js`).
-- Not consistently observed live: GSOC delivery back to a light node's own
-  subscription (the send, its prompt and the subscription are covered; the
-  message came back in two runs of six). Radicle signed writes are covered
-  on the isolated node.
+- Not consistently observed on the real network: GSOC delivery back to a
+  light node's own subscription (the message came back in two funded runs of
+  six). The dev-node run delivers it deterministically through
+  `test-dapps/_tools/bee-dev-shim.js`, so the whole Swarm write battery runs
+  unattended with no postage. Radicle signed writes are covered on the
+  isolated node.
 - The shipped Radicle seed and unseed prompts name the RID only, not the
   repository's name (providers/radicle.md §9.1); the Agent's `dapp_files_read`
   returns text inline only up to 256 KiB and attaches larger text files.

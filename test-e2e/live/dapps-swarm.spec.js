@@ -30,19 +30,19 @@
 // seeds that decision); with a usable batch on it the write checks run too and
 // are asserted to pass.
 //
-// The dev node runs the same battery as a funded one: every row ticked, a
-// seeded vault for the publisher key, every per-call prompt approved. Bee's
-// dev mode refuses direct uploads, so live-swarm.js also sets
+// The dev node runs the same battery as a funded one and every check is
+// asserted to pass: every row ticked, a seeded vault for the publisher key,
+// every per-call prompt approved. Two things make that possible. Bee's dev
+// mode refuses direct uploads, so live-swarm.js sets
 // FREEDOM_SWARM_DEFERRED_UPLOADS=1 (src/main/swarm/upload-mode.js) and the
-// publish, chunk and single-owner-chunk uploads go deferred for that run;
-// with that, publishData and the bzz:// read-back of its reference pass. What
-// dev mode still has no store for, deferred or not, is `POST /chunks` and
-// `POST /soc` ("operation (is) not supported in dev mode", observed with Bee
-// 2.7.0 on 2026-11-18), so publishChunk → readData, the feed round-trip and
-// the GSOC send are asserted to fail with exactly that; their prompts still
-// appear and are approved. On a funded node every check passes except, at
-// times, GSOC delivery back to the node's own subscription, which the
-// network makes or does not.
+// publish, chunk and single-owner-chunk uploads go deferred for the run. And
+// dev mode has no store behind `POST /chunks` and `POST /soc` at all
+// ("operation (is) not supported in dev mode", Bee 2.7.0), so live-swarm.js
+// puts test-dapps/_tools/bee-dev-shim.js on 1633 in front of the dev node:
+// the shim stores chunks and single-owner chunks, answers feed lookups and
+// delivers GSOC payloads to subscribers, and forwards everything else. On a
+// funded node the one tolerated outcome is GSOC delivery back to the node's
+// own subscription, which the network makes or does not.
 
 const fs = require('fs');
 const path = require('path');
@@ -316,20 +316,14 @@ test.describe('live window.dapp on bzz://', () => {
       console.log(`[dapps-swarm live] ${r.result.padEnd(4)} ${r.name} — ${r.detail}`);
 
     const byName = (prefix) => rows.find((r) => r.name.startsWith(prefix));
-    // Tolerated failures. Funded node: a GSOC message not delivered back
-    // within the fixture's budget (the subscribe, the per-send prompts and the
-    // sends themselves are asserted below; delivery to a light node's own
-    // subscription is the network's to make). Dev node: the three checks whose
-    // upload needs the chunk or SOC store dev mode does not have.
+    // The one tolerated failure, on a funded node only: a GSOC message not
+    // delivered back within the fixture's budget. The subscribe, the per-send
+    // prompts and the sends themselves are asserted below; delivery to a light
+    // node's own subscription is the network's to make. The dev node's shim
+    // delivers deterministically.
     const gsocUndelivered = (r) =>
       FUNDED_NODE && r.name.startsWith('swarm_subscribe (gsoc)') && /no message within/.test(r.detail);
-    const DEV_MODE_REFUSED = ['swarm_readData', 'swarm_createFeed', 'swarm_subscribe (gsoc)'];
-    const devModeRefusal = (r) =>
-      LOCAL_NODE &&
-      DEV_MODE_REFUSED.some((p) => r.name.startsWith(p)) &&
-      /not supported in dev mode/.test(r.detail);
-    const allowedFailure = (r) => gsocUndelivered(r) || devModeRefusal(r);
-    expect(rows.filter((r) => r.result === 'fail' && !allowedFailure(r))).toEqual([]);
+    expect(rows.filter((r) => r.result === 'fail' && !gsocUndelivered(r))).toEqual([]);
     if (LOCAL_NODE || FUNDED_NODE) {
       // What the details page records after the run (providers/swarm.md §9.2):
       // the app-scoped publisher identity, the feed and the publish history.
@@ -337,8 +331,6 @@ test.describe('live window.dapp on bzz://', () => {
       testInfo.annotations.push({ type: 'details', description: JSON.stringify(details?.swarm) });
       console.log(`[dapps-swarm live] details.swarm: ${JSON.stringify(details?.swarm)}`);
       expect(details.swarm).toMatchObject({ connected: true });
-      // The feed record is Freedom's own and is kept even where the dev node
-      // refused the feed's first chunk.
       expect(details.swarm.feeds.map((f) => f.name)).toContain('spec-check');
       expect(details.swarm.publishHistory.length).toBeGreaterThan(0);
       expect(details.activity.some((e) => e.provider === 'swarm')).toBe(true);
@@ -353,22 +345,17 @@ test.describe('live window.dapp on bzz://', () => {
       // A node with a usable batch: every write check ran, each behind its
       // per-call prompt; messaging is held, so the 4100 check is skipped.
       expect(caps).toMatchObject({ result: 'pass' });
-      for (const prefix of ['publish hook', 'the published reference serves', 'swarm_getSigningIdentity']) {
+      for (const prefix of [
+        'publish hook',
+        'the published reference serves',
+        'swarm_readData',
+        'swarm_createFeed',
+        'swarm_getSigningIdentity',
+      ]) {
         expect(byName(prefix)).toMatchObject({ result: 'pass' });
       }
-      for (const prefix of ['swarm_readData', 'swarm_createFeed']) {
-        if (LOCAL_NODE) {
-          expect(byName(prefix)).toMatchObject({ result: 'fail' });
-          expect(byName(prefix).detail).toMatch(/not supported in dev mode/);
-        } else {
-          expect(byName(prefix)).toMatchObject({ result: 'pass' });
-        }
-      }
       const gsoc = byName('swarm_subscribe (gsoc)');
-      if (LOCAL_NODE) {
-        expect(gsoc).toMatchObject({ result: 'fail' });
-        expect(gsoc.detail).toMatch(/not supported in dev mode/);
-      } else if (gsoc.result !== 'pass') {
+      if (gsoc.result !== 'pass') {
         expect(gsocUndelivered(gsoc)).toBe(true);
         console.log(`[dapps-swarm live] GSOC delivery not observed: ${gsoc.detail.split('\n')[0]}`);
         testInfo.annotations.push({ type: 'gsoc', description: 'delivery not observed' });

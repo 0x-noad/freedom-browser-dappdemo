@@ -200,23 +200,29 @@ Two cases:
    `swarm_requestAccess` shows the shipped connect prompt, which waits for
    the user (reject gives 4001).
 
-What the dev node can and cannot do. Bee's dev mode refuses direct
-(non-deferred) uploads, so `live-swarm.js` sets
+How the dev node carries the whole write battery. Bee's dev mode refuses
+direct (non-deferred) uploads, so `live-swarm.js` sets
 `FREEDOM_SWARM_DEFERRED_UPLOADS=1` for the run (`src/main/swarm/upload-mode.js`,
-read in the source tree only): the publish, chunk and single-owner-chunk
-uploads go deferred, and with that `publishData`, the publish hook and the
-`bzz://` read-back of the published reference pass. Dev mode has no chunk or
-SOC store at all (`POST /chunks` and `POST /soc` answer "operation (is) not
-supported in dev mode", Bee 2.7.0), so `publishChunk` → `readData`, the feed
-round-trip and the GSOC send are asserted to fail with exactly that; every row
-is ticked, the run starts with a seeded, locked vault, and the feed, signing
-and messaging prompts (the vault unlock included) still appear and are
-approved. Those three checks need a real node: `--node` below, or a local
-cluster such as fdp-play (Docker).
+read in the source tree only) and the publish, chunk and single-owner-chunk
+uploads go deferred. Dev mode also has no store at all behind `POST /chunks`
+and `POST /soc` ("operation (is) not supported in dev mode", Bee 2.7.0), so
+`live-swarm.js` runs the dev node on 1643 and puts `_tools/bee-dev-shim.js`
+on 1633 in front of it: the shim stores content-addressed and single-owner
+chunks (validated with bee-js's own unmarshallers), serves them back through
+`/chunks` and `/bytes`, answers `GET /feeds` sequence lookups with Bee's
+index headers, delivers every stored single-owner chunk to the
+`/gsoc/subscribe` sockets at its address, and forwards everything else. Every
+row is ticked, the run starts with a seeded, locked vault, each per-call
+prompt (the vault unlock inside the feed prompt included) is approved, and
+every check is asserted to pass: publish hook and read-back, `publishChunk` →
+`readData`, feed create, write and read, the signing identity, and a GSOC
+send delivered back to the dapp's subscription. `node
+test-dapps/_tools/bee-dev-shim.js` also runs the shim on its own
+(`--listen`, `--upstream`).
 
-Live result, 2026-11-18, with deferred uploads: publish hook and read-back pass
-on the dev node, the three store-less checks fail as asserted, the P33 case
-(`requestAccess` from an added dapp opens the unified sheet) passes.
+Live result, 2026-11-18, dev node behind the shim with deferred uploads: every
+check passes, GSOC delivery included, in 18 s; the P33 case (`requestAccess`
+from an added dapp opens the unified sheet) passes.
 Earlier, 2026-11-12: both cases pass (Bee 2.7.0 dev mode, Freedom v0.8.8
 fork). The run exposed one gap, now fixed: a connected dapp calling a
 messaging or feed method without that row got the shipped grant prompt
