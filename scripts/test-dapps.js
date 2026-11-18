@@ -66,7 +66,10 @@ const radicleAddon = path.join(
   `${process.platform === 'darwin' ? 'mac' : 'linux'}-${process.arch === 'arm64' ? 'arm64' : 'x64'}`,
   'libradicle.node'
 );
-const ipfsAddon = fs.existsSync(path.join(ROOT, 'ipfs-bin'));
+// The native IPFS addon, where live-fixtures.js looks for it.
+const ipfsAddon = fs.existsSync(
+  path.join(ROOT, 'native', 'freedom-ipfs-node', 'build', 'Release', 'freedom_ipfs_native.node')
+);
 
 const STAGES = [
   {
