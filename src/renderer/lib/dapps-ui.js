@@ -40,8 +40,8 @@ const monogram = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?'
 /** SPEC §4.2: the host is older than the manifest's minSpecVersion. */
 const needsNewerLine = (minSpecVersion) =>
   minSpecVersion
-    ? `This dapp needs a newer Freedom (specVersion ${minSpecVersion})`
-    : 'This dapp needs a newer Freedom';
+    ? `Needs Freedom spec ${minSpecVersion} or newer`
+    : 'Needs a newer Freedom';
 
 /** A scope in words; `null` or an empty scope is the provider's everything (§6.3). */
 function scopeSummary(scope) {
@@ -158,7 +158,11 @@ function renderBanner(state) {
     tag.dataset.kind = 'dev';
     bannerKey.appendChild(tag);
   }
-  bannerName.textContent = `${state.name || ''}${state.version ? ` · ${state.version}` : ''}`;
+  bannerName.replaceChildren();
+  const bannerAuthor = el('span', 'dapps-author-text', state.name || '');
+  bannerAuthor.title = "The dapp's own words";
+  bannerName.appendChild(bannerAuthor);
+  if (state.version) bannerName.appendChild(document.createTextNode(` · ${state.version}`));
   renderIcon(bannerIcon, state.icon, state.name);
   if (state.needsNewerHost) {
     const line = el('li', 'dapps-needs-newer', needsNewerLine(state.minSpecVersion));
@@ -239,6 +243,32 @@ function renderBanner(state) {
   bannerActions.append(details, pause, files);
 }
 
+// providers/files.md §8.8: the pool cap's presets. A figure that is none of
+// them (set elsewhere) is kept as an extra option.
+const POOL_CAP_PRESETS = [4, 8, 16, 32].map((n) => n * 1024 * 1024 * 1024);
+function poolCapChooser(current) {
+  const select = el('select', 'dapps-select');
+  select.id = 'dapps-pool-cap';
+  select.dataset.test = 'dapps-pool-cap';
+  const options = [...POOL_CAP_PRESETS];
+  if (!options.includes(current)) options.push(current);
+  for (const bytes of options.sort((a, b) => a - b)) {
+    const o = el('option', null, POOL_CAP_PRESETS.includes(bytes) ? fmtBytes(bytes) : `${fmtBytes(bytes)} (custom)`);
+    o.value = String(bytes);
+    o.selected = bytes === current;
+    select.appendChild(o);
+  }
+  select.addEventListener('change', async () => {
+    try {
+      await api().setPoolCap(Number(select.value));
+    } catch (err) {
+      pushDebug(`[dapps] setPoolCap failed: ${err.message}`);
+    }
+    refreshSummary();
+  });
+  return select;
+}
+
 async function refreshSummary() {
   if (!api() || !els.summaryGrid) return;
   let s;
@@ -257,6 +287,10 @@ async function refreshSummary() {
   row('Added dapps', String(s.added));
   row('Private data', fmtBytes(s.privateTotal));
   row('Shared folder', `${fmtBytes(s.poolUsed)} of ${fmtBytes(s.poolCap)}`);
+  grid.appendChild(el('dt', null, 'Total dapp storage'));
+  const capCell = el('dd');
+  capCell.appendChild(poolCapChooser(s.poolCap));
+  grid.appendChild(capCell);
   row('Updates pending', String(s.pendingUpdates));
   row('Paused', String(s.paused));
   row(
@@ -366,7 +400,12 @@ function rowElement(row, { ticked, showAlways }) {
     )
   );
   wrap.appendChild(label);
-  if (row.why) wrap.appendChild(el('div', 'dapps-sheet-row-why', row.why));
+  if (row.why) {
+    // SPEC §11 N12: the manifest's `why` is the author's words.
+    const why = el('div', 'dapps-sheet-row-why dapps-author-text', row.why);
+    why.title = "The dapp's own words";
+    wrap.appendChild(why);
+  }
   if (row.scope && (row.scope.types?.length || row.scope.authors?.length)) {
     const parts = [];
     if (row.scope.types?.length) parts.push(`Only: ${row.scope.types.join(', ')}`);
@@ -431,9 +470,22 @@ function fillHeader(model, title) {
     t.dataset.kind = 'signed';
     els.tags.appendChild(t);
   }
+  // SPEC §6.5, §4.2: the marker is part of the header; nothing is blocked.
+  if (model.needsNewerHost) {
+    const t = el('span', 'dapps-tag', needsNewerLine(model.minSpecVersion));
+    t.dataset.kind = 'needs-newer';
+    t.dataset.test = 'dapp-sheet-needs-newer';
+    els.tags.appendChild(t);
+  }
   renderIcon(els.icon, model.icon, model.name);
   els.name.textContent = model.name || '';
   els.version.textContent = model.version || '';
+  // SPEC §6.5, §11 N12: the manifest description beneath name and version,
+  // as the author's words.
+  if (els.description) {
+    els.description.textContent = model.description || '';
+    els.description.hidden = !model.description;
+  }
 }
 
 function showConsentSheet(prompt) {
@@ -447,7 +499,6 @@ function showConsentSheet(prompt) {
     els.rows.appendChild(rowElement(row, { ticked: model.isFirst || row.held, showAlways: true }));
   }
   els.notes.replaceChildren();
-  if (model.needsNewerHost) appendNeedsNewer(model.minSpecVersion);
   const notes = new Set(model.rows.map((r) => r.sheetNote).filter(Boolean));
   for (const n of notes) els.notes.appendChild(el('p', null, n));
   if (model.unknownProviders?.length) {
@@ -467,11 +518,6 @@ function showConsentSheet(prompt) {
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
-function appendNeedsNewer(minSpecVersion) {
-  const p = el('p', 'dapps-needs-newer', needsNewerLine(minSpecVersion));
-  p.dataset.test = 'dapp-sheet-needs-newer';
-  els.notes.appendChild(p);
-}
 
 /** §6.7: a sheet is bound to its tab; a prompt from another tab waits in the indicator. */
 function promptIsForActiveTab(prompt) {
@@ -576,7 +622,6 @@ async function showPendingNotice(key) {
     };
   } else {
     els.intro.textContent = `Version ${model.fromVersion || '?'} → ${model.toVersion || '?'}. Tick any new access you allow; nothing new is granted silently.`;
-    if (model.needsNewerHost) appendNeedsNewer(model.minSpecVersion);
     // Added rows and widened scopes alike: unticked until the user ticks them (§5.3).
     for (const row of model.addedRows)
       els.rows.appendChild(rowElement(row, { ticked: false, showAlways: true }));
@@ -658,6 +703,7 @@ export function initDappsUi() {
     tags: document.getElementById('dapp-sheet-tags'),
     icon: document.getElementById('dapp-sheet-icon'),
     name: document.getElementById('dapp-sheet-name'),
+    description: document.getElementById('dapp-sheet-description'),
     version: document.getElementById('dapp-sheet-version'),
     intro: document.getElementById('dapp-sheet-intro'),
     rows: document.getElementById('dapp-sheet-rows'),

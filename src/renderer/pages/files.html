@@ -84,10 +84,12 @@
       </table>
       <div id="shared-empty" class="empty hidden"><p>No shared files yet</p></div>
 
-      <h2 class="section-title">Limits</h2>
+      <!-- providers/files.md §9.3: the cap and each allowance are shown here and
+           set elsewhere (the Dapps pane's Total dapp storage; the details page's Storage). -->
+      <h2 class="section-title">Storage</h2>
       <dl class="facts">
-        <dt>Pool cap</dt>
-        <dd><input type="number" id="pool-cap" min="0" step="1" class="num" /> MB</dd>
+        <dt>Total dapp storage</dt>
+        <dd id="pool-cap-line" data-test="files-pool-cap"></dd>
       </dl>
       <div id="allowances" class="rows"></div>
 
@@ -132,8 +134,10 @@
         /></label>
       </div>
 
-      <!-- providers/files.md §9.4: every Agent read and add is logged for the user. -->
-      <h3 class="sub">Agent activity</h3>
+      <!-- providers/files.md §9.3, SPEC §6.12: the Agent's own log, apart from any dapp's. -->
+      <h3 class="sub">
+        Agent log <button type="button" class="btn small" id="agent-log-clear">Clear</button>
+      </h3>
       <table class="activity" id="agent-activity" data-test="files-agent-activity">
         <tbody></tbody>
       </table>

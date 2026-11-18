@@ -148,6 +148,16 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
   await dappsPage.locator('[data-test="dapp-tile"]').click();
   await expect(dappsPage.locator('#d-key')).toHaveText(key);
   await expect(dappsPage.locator('#d-name')).toHaveText('Files check');
+  // SPEC §10.4: a title bar with the description as author text (N12), then
+  // exactly two headers, Info and Settings.
+  await expect(dappsPage.locator('#d-description')).toHaveText(
+    'Conformance fixture for the Files provider: exercises every files_* method.'
+  );
+  await expect(dappsPage.locator('#d-description')).toHaveClass(/author-text/);
+  await expect(dappsPage.locator('#d-name')).toHaveClass(/author-text/);
+  await expect(dappsPage.locator('#details h2.section-title')).toHaveText(['Info', 'Settings']);
+  await expect(dappsPage.locator('#d-facts')).toContainText('Version1.0.0');
+  await expect(dappsPage.locator('[data-test="dapp-enabled"]')).toBeChecked();
   // Private usage of 512 MB, shared usage of the allowance.
   await expect(dappsPage.locator('#d-data')).toContainText('2.9 KB of 512 MB · 1 files');
   await expect(dappsPage.locator('#d-data')).toContainText('7 B of 1.0 GB allowance · 1 files');
@@ -158,6 +168,29 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
     await expect(row.locator('input[type="checkbox"]')).toBeChecked();
     await expect(row.locator('button', { hasText: 'Revoke' })).toBeVisible();
   }
+  // providers/files.md §8.8, §9.2: the allowance as presets under Settings →
+  // Storage, never above the cap; choosing 2 GB shows in the Info figures.
+  const allowance = dappsPage.locator('#d-allowance');
+  await expect(allowance).toBeVisible();
+  expect(await allowance.locator('option').evaluateAll((o) => o.map((x) => x.textContent))).toEqual(
+    ['1.0 GB', '2.0 GB', '4.0 GB', '8.0 GB']
+  );
+  await expect(allowance).toHaveValue(String(1024 ** 3));
+  await allowance.selectOption(String(2 * 1024 ** 3));
+  await expect(dappsPage.locator('#d-data')).toContainText('7 B of 2.0 GB allowance · 1 files');
+  // The pool cap is set in the Dapps pane's summary (SPEC §10.2); lowering it
+  // to 4 GB hides the 8 GB allowance preset.
+  const poolCap = window.locator('[data-test="dapps-pool-cap"]');
+  await expect(poolCap).toHaveValue(String(8 * 1024 ** 3));
+  expect(await poolCap.locator('option').evaluateAll((o) => o.map((x) => x.textContent))).toEqual([
+    '4 GB',
+    '8 GB',
+    '16 GB',
+    '32 GB',
+  ]);
+  await poolCap.selectOption(String(4 * 1024 ** 3));
+  await expect(window.locator('#dapps-summary-grid')).toContainText('of 4 GB');
+  await expect(dappsPage.locator('#d-allowance option')).toHaveText(['1.0 GB', '2.0 GB', '4.0 GB']);
   // The remove confirm (§8.4): bytes, export, the shared-files question with keep.
   await dappsPage.locator('#d-remove').click();
   await expect(dappsPage.locator('#rc-title')).toHaveText('Remove Files check?');
@@ -182,6 +215,12 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
   });
   await expect(sharedRow).toHaveCount(1);
   await expect(sharedRow.locator('td').nth(2)).toHaveText(key);
+  // providers/files.md §9.3: the cap and the allowance are shown here and set elsewhere.
+  await expect(filesPage.locator('[data-test="files-pool-cap"]')).toContainText(
+    '4.0 GB cap · 7 B used · set in the Dapps pane'
+  );
+  await expect(filesPage.locator('#allowances')).toContainText('Set on the details page');
+  expect(await filesPage.locator('#allowances input').count()).toBe(0);
   const options = await filesPage.locator('#sort option').evaluateAll((o) => o.map((x) => x.value));
   expect(options).toEqual(expect.arrayContaining(['author', 'date', 'location']));
   for (const by of ['author', 'date', 'location', 'name']) {

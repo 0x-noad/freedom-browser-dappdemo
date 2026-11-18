@@ -109,6 +109,38 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   async and its mutating calls run one at a time. Without a worker the same
   code runs on the main thread.
 
+## Surfaces after the spec's 2026-11-18 commits (S1–S5)
+
+- The details page is a title bar (icon, name, key, the manifest
+  `description` beneath the name, Launch) and exactly two headers. **Info**
+  holds everything read-only: version, root reference, signing key,
+  homepage, source and author (URLs open in a new tab on click only; a
+  `rad:` source opens the repository page), `minSpecVersion` with a marker
+  when above the host's, usage figures with the explorer link, Swarm
+  identity, feeds and publish history, the keychain warning, the activity
+  log with Clear. **Settings** holds, in order: Enabled (the whole-dapp
+  pause), Capabilities (with an experimental tag where the provider is),
+  Storage (the shared allowance as 1 / 2 / 4 / 8 GB presets, never above the
+  pool cap), Seeded repositories with Unseed, Wallet with Disconnect, and
+  Remove dapp set apart.
+- The pool cap is **Total dapp storage** in the Dapps pane summary (4 / 8 /
+  16 / 32 GB, default 8 GB). `freedom://files` shows the cap and each
+  allowance with links to where they are set and has no storage controls.
+  An allowance is clamped to the cap on every read, so a cap raised later
+  restores the stored figure; a write over both limits is `pool_quota`.
+- Author text (N12): `name`, `description`, every `why` and `author.name`
+  render as plain text in italics with quotation marks and a "The dapp's
+  own words" title, on the sheet, the pane banner, the tiles and the details
+  page; the sheet header shows the description beneath name and version.
+- `minSpecVersion` above the host's: a "Needs Freedom spec `<n>` or newer"
+  tag on the sheet header, a "needs a newer Freedom" tile badge and a marked
+  Info row; nothing is blocked. Tiles carry at most one badge: update
+  pending, signing key changed, manifest invalid, manifest missing, paused,
+  needs a newer Freedom.
+- Freedom Agent reads and adds go to the Agent's own log (key `agent`),
+  shown in `freedom://files` as **Agent log** with its own Clear; a dapp's
+  activity log never carries Agent entries.
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in

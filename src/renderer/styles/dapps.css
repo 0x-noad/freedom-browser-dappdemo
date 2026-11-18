@@ -455,3 +455,26 @@
 .dapps-needs-newer {
   color: var(--warning-fg);
 }
+
+/* SPEC §11 N12: manifest text is the author's words, set apart from the host's. */
+.dapps-author-text {
+  font-style: italic;
+}
+.dapps-author-text::before {
+  content: '\201C';
+}
+.dapps-author-text::after {
+  content: '\201D';
+}
+.dapps-description {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary, inherit);
+}
+.dapps-tag[data-kind='needs-newer'] {
+  background: rgba(230, 160, 40, 0.18);
+}
+.dapps-select {
+  font: inherit;
+  font-size: 12px;
+}

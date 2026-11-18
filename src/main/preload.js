@@ -1102,6 +1102,7 @@ contextBridge.exposeInMainWorld('dapps', {
     ipcRenderer.invoke('dapps:request-provider-rows', { tabWebContentsId, provider }),
   answerPrompt: (token, answer) => ipcRenderer.invoke('dapps:prompt-answer', { token, answer }),
   summary: () => ipcRenderer.invoke('dapps:summary'),
+  setPoolCap: (bytes) => ipcRenderer.invoke('dapps:files-set-pool-cap', bytes),
   list: () => ipcRenderer.invoke('dapps:list'),
   get: (key) => ipcRenderer.invoke('dapps:get', key),
   pendingModel: (key) => ipcRenderer.invoke('dapps:pending-model', key),

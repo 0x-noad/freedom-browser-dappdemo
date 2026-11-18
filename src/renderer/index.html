@@ -5099,10 +5099,12 @@
                   <div class="dapps-identity">
                     <span class="dapps-icon" id="dapp-sheet-icon"></span>
                     <div class="dapps-identity-text">
-                      <div class="dapps-name" id="dapp-sheet-name"></div>
+                      <div class="dapps-name dapps-author-text" id="dapp-sheet-name" title="The dapp's own words"></div>
                       <div class="dapps-version" id="dapp-sheet-version"></div>
                     </div>
                   </div>
+                  <!-- SPEC §6.5, §11 N12: the manifest description, as the author's words. -->
+                  <p class="dapps-description dapps-author-text" id="dapp-sheet-description" data-test="dapp-sheet-description" title="The dapp's own words" hidden></p>
                   <p class="dapps-help" id="dapp-sheet-intro"></p>
                 </div>
                 <div class="dapps-sheet-rows" id="dapp-sheet-rows" data-test="dapp-sheet-rows"></div>

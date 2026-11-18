@@ -194,11 +194,13 @@ function bytesOr(value, fallback) {
   return Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
+/** The dapp's shared allowance, never above the pool cap (providers/files.md §8.8). */
 function getSharedAllowance(key) {
   const entry = rawEntry(key);
-  return bytesOr(entry?.sharedAllowanceBytes, DEFAULT_ALLOWANCE);
+  return Math.min(bytesOr(entry?.sharedAllowanceBytes, DEFAULT_ALLOWANCE), getPoolCap());
 }
 
+/** Stores the figure as asked; the cap applies on every read, so a cap raised later restores it. */
 function setSharedAllowance(key, bytes) {
   if (!Number.isFinite(bytes)) return;
   store.update((data) => {

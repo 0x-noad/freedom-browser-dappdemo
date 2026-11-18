@@ -495,13 +495,15 @@ class FilesService extends EventEmitter {
       return;
     }
     if (size > LIMITS.SHARED_FILE) throw E.quota('file_too_large', LIMITS.SHARED_FILE, size);
+    // The pool cap first: an allowance never exceeds it (§8.8), so a write
+    // over both is the pool's refusal.
+    const cap = grants.getPoolCap();
+    const pool = this.poolUsage(ctx.realm).used - replaced + size;
+    if (pool > cap) throw E.quota('pool_quota', cap, pool);
     const allowance = grants.getSharedAllowance(ctx.key);
     const { used } = this.sharedUsage(ctx.realm, ctx.key);
     const next = used - replaced + size;
     if (next > allowance) throw E.quota('dapp_quota', allowance, next);
-    const cap = grants.getPoolCap();
-    const pool = this.poolUsage(ctx.realm).used - replaced + size;
-    if (pool > cap) throw E.quota('pool_quota', cap, pool);
   }
 
   delete(ctx, { root, name } = {}) {

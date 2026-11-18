@@ -26,7 +26,11 @@ const TYPES = {
 };
 
 /** Serves test-dapps/ipfs at `base` (ending in /) through the harness stub. */
-async function serveFixture(harness, base, { version = '1.0.0', roots = null } = {}) {
+async function serveFixture(
+  harness,
+  base,
+  { version = '1.0.0', roots = null, minSpecVersion = null } = {}
+) {
   const headers = roots ? { 'X-Ipfs-Roots': roots, 'X-Ipfs-Path': `/ipfs/${roots}/` } : {};
   for (const name of fs.readdirSync(FIXTURE_DIR)) {
     const ext = path.extname(name);
@@ -42,6 +46,7 @@ async function serveFixture(harness, base, { version = '1.0.0', roots = null } =
       if (name === 'freedom-manifest.json') {
         const m = JSON.parse(body);
         m.version = version;
+        if (minSpecVersion) m.minSpecVersion = minSpecVersion;
         body = JSON.stringify(m);
       }
       fixture = { body, contentType: TYPES[ext] || 'text/plain', headers };
@@ -254,5 +259,49 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
     await expect(dappsPage.locator('[data-test="dapp-tile"] .key')).toHaveText(ENS_NAME);
+  });
+
+  test('minSpecVersion above the host: a marker on the sheet, the tile and the Info row; nothing is blocked (§4.2)', async ({
+    electronApp,
+    window,
+    harness,
+  }) => {
+    const url = `ipfs://${CID_B}/`;
+    await serveFixture(harness, url, { roots: CID_B, minSpecVersion: '99' });
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    await evalInGuest(
+      window,
+      url,
+      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "ok", (e) => e.code); "sent"'
+    );
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('[data-test="dapp-sheet-needs-newer"]')).toHaveText(
+      'Needs Freedom spec 99 or newer'
+    );
+    // The sheet also shows the manifest description, as author text (N12).
+    await expect(window.locator('[data-test="dapp-sheet-description"]')).toBeVisible();
+    await expect(window.locator('[data-test="dapp-sheet-description"]')).toHaveClass(
+      /dapps-author-text/
+    );
+    await window.locator('#dapp-sheet-approve').click();
+    await expect.poll(() => evalInGuest(window, url, 'window.__g')).toBe('ok');
+    // Added, and calls run: the host cannot know which would fail.
+    const back = await evalInGuest(
+      window,
+      url,
+      'window.dapp.files.write({ root: "private", name: "v.txt", data: "runs", type: "text/plain" }).then(() => window.dapp.files.readText({ root: "private", name: "v.txt" }))'
+    );
+    expect(back).toBe('runs');
+    await navigate(window, 'freedom://dapps');
+    const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
+    await expect(dappsPage.locator('[data-test="dapp-tile"] .badges')).toHaveText(
+      'needs a newer Freedom'
+    );
+    await dappsPage.locator('[data-test="dapp-tile"]').click();
+    await expect(dappsPage.locator('[data-test="dapp-min-spec"]')).toContainText('99 or newer');
+    await expect(dappsPage.locator('[data-test="dapp-min-spec"] .tag')).toHaveText(
+      'newer than this Freedom'
+    );
   });
 });

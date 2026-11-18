@@ -498,6 +498,7 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     signed: Boolean(rec?.publicKey || fetched?.publicKey),
     isFirst: !grants.isAdded(key),
     needsNewerHost: needsNewerHost(manifest),
+    minSpecVersion: manifest?.minSpecVersion || null,
     rows: rows.map((r) => consentRowFor(r.id, r.mrow, r.scope, heldById.get(r.id))),
     unknownProviders: rec?.unknownProviders || fetched?.unknownProviders || [],
   };
@@ -641,6 +642,7 @@ function pendingModel(key) {
     toReference: p.reference,
     signing: { from: rec.publicKey || null, to: p.publicKey || null },
     needsNewerHost: needsNewerHost(p.manifest),
+    minSpecVersion: p.manifest?.minSpecVersion || null,
     addedRows: [
       ...added.map((id) =>
         consentRowFor(
@@ -1322,7 +1324,9 @@ function endSubscriptionsFor(guest, revokedIds) {
 
 function usageFor(key) {
   try {
-    return filesService.usageFor(key);
+    // The pool cap rides along: the details page's allowance chooser never
+    // offers a preset above it (providers/files.md §8.8).
+    return { ...filesService.usageFor(key), poolCap: grants.getPoolCap() };
   } catch {
     return {
       privateUsed: 0,
@@ -1331,6 +1335,7 @@ function usageFor(key) {
       sharedUsed: 0,
       sharedCount: 0,
       sharedAllowance: grants.getSharedAllowance(key),
+      poolCap: grants.getPoolCap(),
     };
   }
 }
@@ -1348,6 +1353,9 @@ function tileFor(rec) {
     signed: Boolean(rec.publicKey),
     enabled: grant.enabled,
     pending: rec.pending ? rec.pending.kind : null,
+    // SPEC §10.3: the "needs a newer Freedom" badge.
+    needsNewerHost: needsNewerHost(rec.manifest),
+    minSpecVersion: rec.manifest?.minSpecVersion || null,
     addedAt: rec.addedAt,
     capabilityCount: grant.capabilities.length,
     usage: usageFor(rec.key),
@@ -1380,6 +1388,7 @@ function siteStateForGuest(guest) {
       icon: rec.icon,
       signed: Boolean(rec.publicKey),
       needsNewerHost: needsNewerHost(rec.manifest),
+      minSpecVersion: rec.manifest?.minSpecVersion || null,
       pending: rec.pending ? rec.pending.kind : null,
       capabilities: grant.capabilities,
       manifestCapabilityIds: rec.capabilityIds || [],
@@ -1400,6 +1409,7 @@ function siteStateForGuest(guest) {
     icon: r.icon,
     signed: Boolean(r.publicKey),
     needsNewerHost: needsNewerHost(r.manifest),
+    minSpecVersion: r.manifest?.minSpecVersion || null,
     pending: null,
     capabilities: [],
     manifestCapabilityIds: r.capabilityIds,

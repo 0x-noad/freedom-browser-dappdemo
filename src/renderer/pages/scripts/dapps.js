@@ -39,7 +39,15 @@
 
   let currentKey = null;
   let details = null;
-  const MB = 1024 * 1024;
+  const GB = 1024 * 1024 * 1024;
+  // providers/files.md §8.8: the allowance presets; the pane holds the cap's.
+  const ALLOWANCE_PRESETS = [1, 2, 4, 8].map((n) => n * GB);
+  /** SPEC §11 N12: manifest text as the author's words, set apart from the host's. */
+  const authorText = (tag, text, cls) => {
+    const n = el(tag, `${cls ? `${cls} ` : ''}author-text`, text);
+    n.title = "The dapp's own words";
+    return n;
+  };
 
   // `#<encodedKey>` is the details page; `#<encodedKey>/remove` is the same
   // page with the §8.4 remove confirm already up (the chrome's key-change
@@ -65,31 +73,31 @@
     const icon = el('span', 'icon');
     paintIcon(icon, d.icon, d.name);
     b.appendChild(icon);
-    b.appendChild(el('div', 'name', d.name));
+    b.appendChild(authorText('div', d.name, 'name'));
     b.appendChild(el('div', 'key', d.key));
     b.appendChild(el('div', 'version', d.version ? `v${d.version}` : ''));
-    const badges = el('div', 'badges');
-    if (d.pending)
-      badges.appendChild(
-        el(
-          'span',
-          'tag tag-warn',
-          d.pending === 'update'
-            ? 'update pending'
-            : d.pending === 'key-change'
-              ? 'key changed'
-              : d.pending === 'invalid'
-                ? 'manifest invalid'
-                : 'manifest missing'
-        )
-      );
-    if (!d.enabled) badges.appendChild(el('span', 'tag', 'paused'));
-    if (d.signed) badges.appendChild(el('span', 'tag tag-signed', 'signed'));
-    if (badges.childElementCount) b.appendChild(badges);
+    // SPEC §10.3: at most one badge.
+    const badge = tileBadge(d);
+    if (badge) {
+      const badges = el('div', 'badges');
+      badges.appendChild(el('span', badge.warn ? 'tag tag-warn' : 'tag', badge.text));
+      b.appendChild(badges);
+    }
     b.addEventListener('click', () => {
       location.hash = encodeURIComponent(d.key);
     });
     return b;
+  }
+
+  /** SPEC §10.3: "update pending", "paused", "manifest missing" / "manifest invalid", "signing key changed", "needs a newer Freedom". */
+  function tileBadge(d) {
+    if (d.pending === 'update') return { text: 'update pending', warn: true };
+    if (d.pending === 'key-change') return { text: 'signing key changed', warn: true };
+    if (d.pending === 'invalid') return { text: 'manifest invalid', warn: true };
+    if (d.pending) return { text: 'manifest missing', warn: true };
+    if (!d.enabled) return { text: 'paused', warn: false };
+    if (d.needsNewerHost) return { text: 'needs a newer Freedom', warn: true };
+    return null;
   }
 
   async function loadLauncher() {
@@ -114,9 +122,12 @@
     const r = el('div', 'row');
     r.dataset.test = `cap-row-${row.id}`;
     const main = el('div', 'row-main');
-    main.appendChild(el('div', 'row-title', `${row.id} · ${row.label}`));
+    const title = el('div', 'row-title', `${row.id} · ${row.label}`);
+    // SPEC §12.3: the experimental tag marks the row here as on the sheet.
+    if (row.experimental) title.appendChild(el('span', 'tag tag-warn', 'experimental'));
+    main.appendChild(title);
+    if (row.why) main.appendChild(authorText('div', row.why, 'row-help'));
     const help = [];
-    if (row.why) help.push(row.why);
     if (row.scope && (row.scope.types?.length || row.scope.authors?.length))
       help.push(`scope: ${JSON.stringify(row.scope)}`);
     help.push(`tier: ${row.tier}`);
@@ -184,21 +195,12 @@
     paintIcon($('d-icon'), d.icon, d.name);
     $('d-name').textContent = d.name;
     $('d-key').textContent = d.key;
-    $('d-meta').replaceChildren();
-    const meta = $('d-meta');
-    meta.appendChild(document.createTextNode(`v${d.version || '?'} · ${d.scheme}`));
-    if (d.realm === 'dev') meta.appendChild(el('span', 'tag tag-dev', 'dev'));
-    meta.appendChild(
-      el('span', d.publicKey ? 'tag tag-signed' : 'tag', d.publicKey ? 'signed' : 'unsigned')
-    );
-    if (!d.enabled) meta.appendChild(el('span', 'tag', 'paused'));
-    // SPEC §4.2: shown, never blocking.
-    $('d-needs-newer').classList.toggle('hidden', !d.needsNewerHost);
-    $('d-needs-newer').textContent = d.needsNewerHost
-      ? `This dapp needs a newer Freedom (specVersion ${d.minSpecVersion})`
-      : '';
     $('d-description').textContent = d.description || '';
-    $('d-pause').textContent = d.enabled ? 'Pause' : 'Resume';
+    $('d-description').classList.toggle('hidden', !d.description);
+    const meta = $('d-meta');
+    meta.replaceChildren();
+    if (d.realm === 'dev') meta.appendChild(el('span', 'tag tag-dev', 'dev'));
+    if (!d.enabled) meta.appendChild(el('span', 'tag', 'paused'));
 
     const pend = $('d-pending');
     if (d.pendingModel) {
@@ -212,29 +214,48 @@
       pend.classList.remove('hidden');
     } else pend.classList.add('hidden');
 
+    // Info (SPEC §10.4): everything read-only. URL fields open in a new tab
+    // on a click only; author text is the dapp's own words (N12).
     const facts = $('d-facts');
     facts.replaceChildren();
+    fact(facts, 'Version', d.version || '?');
     fact(facts, 'Root reference', d.reference || 'reference unavailable', true);
     fact(facts, 'Signing key', d.publicKey || 'unsigned', true);
-    if (d.homepage) fact(facts, 'Homepage', d.homepage);
+    if (d.homepage) {
+      facts.appendChild(el('dt', null, 'Homepage'));
+      const dd = el('dd');
+      dd.appendChild(openLink(d.homepage, d.homepage));
+      facts.appendChild(dd);
+    }
     if (d.source) {
       facts.appendChild(el('dt', null, 'Source'));
       const dd = el('dd');
-      // providers/radicle.md §9.2: a `rad:` source links to the repository page.
-      if (/^rad:/i.test(d.source)) dd.appendChild(openLink(d.source, d.source));
-      else dd.textContent = d.source;
+      // providers/radicle.md §9.2: a `rad:` source opens the repository page.
+      dd.appendChild(openLink(d.source, d.source));
       facts.appendChild(dd);
     }
-    if (d.author)
-      fact(facts, 'Author', d.author.url ? `${d.author.name} (${d.author.url})` : d.author.name);
-    if (d.minSpecVersion) fact(facts, 'Needs specVersion', d.minSpecVersion);
+    if (d.author) {
+      facts.appendChild(el('dt', null, 'Author'));
+      const dd = el('dd');
+      dd.appendChild(authorText('span', d.author.name || ''));
+      if (d.author.url) {
+        dd.appendChild(document.createTextNode(' '));
+        dd.appendChild(openLink(d.author.url, d.author.url));
+      }
+      facts.appendChild(dd);
+    }
+    if (d.minSpecVersion) {
+      // SPEC §4.2: marked when above the host's; nothing is blocked.
+      facts.appendChild(el('dt', null, 'Needs Freedom spec'));
+      const dd = el('dd');
+      dd.dataset.test = 'dapp-min-spec';
+      dd.appendChild(document.createTextNode(`${d.minSpecVersion} or newer`));
+      if (d.needsNewerHost) dd.appendChild(el('span', 'tag tag-warn', 'newer than this Freedom'));
+      facts.appendChild(dd);
+    }
     fact(facts, 'Added', fmtTime(d.addedAt));
     fact(facts, 'Declared capabilities', d.manifestCapabilityIds.join(', ') || 'none');
     if (d.unknownProviders?.length) fact(facts, 'Unknown providers', d.unknownProviders.join(', '));
-
-    const caps = $('d-caps');
-    caps.replaceChildren(...d.rows.map((r) => capRow(d, r)));
-    if (!d.rows.length) caps.appendChild(el('p', 'muted', 'No capabilities granted'));
 
     const data = $('d-data');
     data.replaceChildren();
@@ -257,25 +278,6 @@
       'Shared files',
       `${fmtBytes(d.usage.sharedUsed)} of ${fmtBytes(d.usage.sharedAllowance)} allowance · ${d.usage.sharedCount} files`
     );
-    // providers/files.md §9.2: the shared allowance is set here as in freedom://files.
-    data.appendChild(el('dt', null, 'Shared allowance'));
-    const allowance = el('dd');
-    const input = document.createElement('input');
-    input.type = 'number';
-    input.className = 'num';
-    input.min = '0';
-    input.step = '1';
-    input.id = 'd-allowance';
-    input.value = Math.round(d.usage.sharedAllowance / MB);
-    const save = el('button', 'btn small', 'Save');
-    save.type = 'button';
-    save.id = 'd-allowance-save';
-    save.addEventListener('click', async () => {
-      await api().filesSetAllowance(d.key, Number(input.value) * MB);
-      loadDetails();
-    });
-    allowance.append(input, document.createTextNode(' MiB '), save);
-    data.appendChild(allowance);
     const link = el('dd');
     link.appendChild(
       openLink('Open in freedom://files', `freedom://files/author/${encodeURIComponent(d.key)}`)
@@ -286,21 +288,30 @@
     const sw = $('d-swarm');
     sw.replaceChildren();
     if (d.swarm) renderSwarm(sw, d.swarm);
+
+    // Settings (SPEC §10.4), in order: Enabled, Capabilities, Storage,
+    // Seeded repositories, Wallet, Remove dapp.
+    const enabled = $('d-enabled');
+    enabled.checked = d.enabled;
+    enabled.onchange = async () => {
+      await api().dappsSetEnabled(d.key, enabled.checked);
+      loadDetails();
+    };
+
+    const caps = $('d-caps');
+    caps.replaceChildren(...d.rows.map((r) => capRow(d, r)));
+    if (!d.rows.length) caps.appendChild(el('p', 'muted', 'No capabilities granted'));
+
+    renderStorage($('d-storage'), d);
+
     const rad = $('d-radicle');
     rad.replaceChildren();
     if (d.radicle) {
-      rad.appendChild(el('h3', null, 'Radicle'));
+      rad.appendChild(el('h3', 'sub', 'Seeded repositories'));
       const ul = el('ul');
-      ul.appendChild(
-        el(
-          'li',
-          null,
-          `connection: ${d.radicle.connected ? 'connected' : 'none'}; signing: ${d.radicle.signing ? 'granted' : 'no'}`
-        )
-      );
       if (d.radicle.seeds?.length) {
         for (const rid of d.radicle.seeds) {
-          const li = el('li', null, `seeded: ${rid} `);
+          const li = el('li', null, `${rid} `);
           const btn = el('button', 'btn small', 'Unseed');
           btn.type = 'button';
           btn.addEventListener('click', async () => {
@@ -310,12 +321,12 @@
           li.appendChild(btn);
           ul.appendChild(li);
         }
-      } else ul.appendChild(el('li', null, 'no repositories seeded by this dapp'));
+      } else ul.appendChild(el('li', 'muted', 'no repositories seeded by this dapp'));
       rad.appendChild(ul);
     }
     const w = $('d-wallet');
     w.replaceChildren();
-    w.appendChild(el('h3', null, 'Wallet'));
+    w.appendChild(el('h3', 'sub', 'Wallet'));
     if (d.wallet) {
       const p = el(
         'div',
@@ -352,11 +363,53 @@
     if (openRemove) openRemoveConfirm();
   }
 
+  /**
+   * providers/files.md §8.8, §9.2: the shared allowance as a preset chooser
+   * (1, 2, 4, 8 GB), never above the pool cap; the current figure is kept as
+   * an extra option when it is none of the presets. Lowering it deletes
+   * nothing: writes fail 4300 until usage falls under it.
+   */
+  function renderStorage(box, d) {
+    box.replaceChildren();
+    const row = el('div', 'row');
+    row.dataset.test = 'dapp-storage-row';
+    const main = el('div', 'row-main');
+    main.appendChild(el('div', 'row-title', 'Shared allowance'));
+    main.appendChild(
+      el(
+        'div',
+        'row-help',
+        `${fmtBytes(d.usage.sharedUsed)} used of ${fmtBytes(d.usage.sharedAllowance)} · the pool cap is ${fmtBytes(d.usage.poolCap)}, set in the Dapps pane · lowering it deletes nothing`
+      )
+    );
+    row.appendChild(main);
+    const ctl = el('div', 'row-controls');
+    const select = document.createElement('select');
+    select.id = 'd-allowance';
+    select.dataset.test = 'dapp-allowance';
+    const current = d.usage.sharedAllowance;
+    const options = ALLOWANCE_PRESETS.filter((b) => b <= d.usage.poolCap);
+    if (!options.includes(current)) options.push(current);
+    for (const bytes of options.sort((a, b) => a - b)) {
+      const o = document.createElement('option');
+      o.value = String(bytes);
+      o.textContent = ALLOWANCE_PRESETS.includes(bytes) ? fmtBytes(bytes) : `${fmtBytes(bytes)} (custom)`;
+      o.selected = bytes === current;
+      select.appendChild(o);
+    }
+    select.addEventListener('change', async () => {
+      await api().filesSetAllowance(d.key, Number(select.value));
+      loadDetails();
+    });
+    ctl.appendChild(select);
+    row.appendChild(ctl);
+    box.appendChild(row);
+  }
+
   // providers/swarm.md §9.2: identity, feeds and the publish history.
   function renderSwarm(sw, swarm) {
-    sw.appendChild(el('h3', null, 'Swarm'));
+    sw.appendChild(el('h3', 'sub', 'Swarm'));
     const ul = el('ul');
-    ul.appendChild(el('li', null, `connection: ${swarm.connected ? 'connected' : 'none'}`));
     const id = swarm.identity;
     const idLi = el('li', null, 'publisher identity: ');
     if (id) {
@@ -412,10 +465,6 @@
     $('d-launch').addEventListener('click', async () => {
       const url = await api().dappsCanonicalUrl(currentKey);
       if (url) api().openInNewTab(url);
-    });
-    $('d-pause').addEventListener('click', async () => {
-      await api().dappsSetEnabled(currentKey, !details.enabled);
-      loadDetails();
     });
     $('d-clear-activity').addEventListener('click', async () => {
       await api().dappsClearActivity(currentKey);

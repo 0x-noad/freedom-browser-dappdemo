@@ -6,7 +6,6 @@
 
   const $ = (id) => document.getElementById(id);
   const api = () => (typeof freedomAPI !== 'undefined' ? freedomAPI : null);
-  const MB = 1024 * 1024;
 
   const fmtBytes = (n) => {
     if (!Number.isFinite(n)) return '–';
@@ -131,7 +130,8 @@
     selected = new Set([...selected].filter((k) => shared.some((f) => keyOf(f) === k)));
     $('pool-usage').textContent =
       `${fmtBytes(r.summary.poolUsed)} of ${fmtBytes(r.summary.poolCap)} used · ${r.summary.poolCount} files`;
-    $('pool-cap').value = Math.round(r.summary.poolCap / MB);
+    $('pool-cap-line').textContent =
+      `${fmtBytes(r.summary.poolCap)} cap · ${fmtBytes(r.summary.poolUsed)} used · set in the Dapps pane (Total dapp storage)`;
     $('realm-tag').hidden = realm !== 'dev';
     $('realm-tag').textContent = 'dev';
     $('realm-tag').className = 'tag tag-dev';
@@ -158,16 +158,14 @@
       );
       row.appendChild(main);
       const ctl = el('div', 'row-controls');
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.className = 'num';
-      input.min = '0';
-      input.value = Math.round(usage.sharedAllowance / MB);
-      input.addEventListener('change', async () => {
-        await api().filesSetAllowance(d.key, Number(input.value) * MB);
-        loadAllowances();
+      // The allowance is set on the details page (providers/files.md §9.2).
+      const a = el('a', 'back-link', 'Set on the details page');
+      a.href = '#';
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        api().openInNewTab(`freedom://dapps/${encodeURIComponent(d.key)}`);
       });
-      ctl.append(input, document.createTextNode(' MB allowance'));
+      ctl.appendChild(a);
       row.appendChild(ctl);
       box.appendChild(row);
     }
@@ -358,9 +356,9 @@
       selected = new Set();
       loadShared();
     });
-    $('pool-cap').addEventListener('change', async () => {
-      await api().filesSetPoolCap(Number($('pool-cap').value) * MB);
-      loadShared();
+    $('agent-log-clear').addEventListener('click', async () => {
+      await api().dappsClearActivity('agent');
+      loadAgent();
     });
     $('agent-read').addEventListener('change', saveAgentRead);
     $('agent-read-scope-save').addEventListener('click', async () => {

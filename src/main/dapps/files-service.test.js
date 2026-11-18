@@ -336,6 +336,12 @@ describe('FilesService', () => {
     expect(grants.getPoolCap()).toBe(0);
     grants.setSharedAllowance('name.eth', 1000);
     grants.setPoolCap(5);
+    // providers/files.md §8.8: an allowance never exceeds the cap, and a cap
+    // raised later gives the stored figure back.
+    expect(grants.getSharedAllowance('name.eth')).toBe(5);
+    grants.setPoolCap(2000);
+    expect(grants.getSharedAllowance('name.eth')).toBe(1000);
+    grants.setPoolCap(5);
     await expect(filesService.write(ctx, {
         root: 'shared',
         name: 'x.txt',

@@ -436,3 +436,35 @@ input.text {
   font-size: 13px;
   margin-top: 8px;
 }
+
+/* SPEC §11 N12: manifest text is the author's words, set apart from the host's. */
+.author-text {
+  font-style: italic;
+  color: var(--text-secondary, inherit);
+}
+.author-text::before {
+  content: '\201C';
+}
+.author-text::after {
+  content: '\201D';
+}
+h1.author-text {
+  font-style: italic;
+  color: inherit;
+}
+.details-head-text .description {
+  margin: 4px 0 0;
+  font-size: 13px;
+  max-width: 60ch;
+}
+.details-head-text .description.hidden {
+  display: none;
+}
+.row-title .tag {
+  margin-left: 8px;
+}
+.details-footer {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border, rgba(127, 127, 127, 0.3));
+}
