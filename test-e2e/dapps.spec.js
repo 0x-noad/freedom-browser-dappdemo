@@ -20,42 +20,7 @@ test.afterAll(async () => {
   await new Promise((r) => server.close(r));
 });
 
-async function allowRealHttp(electronApp) {
-  await electronApp.evaluate(({ session }) => {
-    session.defaultSession.protocol.unhandle('http');
-  });
-}
-
-async function navigate(window, url) {
-  const input = window.locator('[data-test="address-input"]');
-  await input.click();
-  await input.fill(url);
-  await input.press('Enter');
-}
-
-async function waitForGuest(electronApp, url) {
-  await expect
-    .poll(
-      () =>
-        electronApp.evaluate(({ webContents }, u) => {
-          const w = webContents.getAllWebContents().find((x) => x.getURL() === u);
-          return Boolean(w && !w.isLoading());
-        }, url),
-      { timeout: 15000 }
-    )
-    .toBe(true);
-}
-
-async function evalInGuest(window, url, code) {
-  return window.evaluate(
-    ({ u, c }) => {
-      const wv = [...document.querySelectorAll('webview')].find((w) => w.getURL() === u);
-      if (!wv) throw new Error(`no webview for ${u}`);
-      return wv.executeJavaScript(c);
-    },
-    { u: url, c: code }
-  );
-}
+const { allowRealHttp, navigate, waitForGuest, evalInGuest, pageFor } = require('./dapps-helpers');
 
 test.describe('window.dapp in the development realm', () => {
   test('detection, consent sheet, Files fixture, decline cache and pause', async ({
@@ -761,11 +726,3 @@ test.describe('the consent sheet is bound to its tab', () => {
   });
 });
 
-async function pageFor(electronApp, suffix) {
-  await expect
-    .poll(() => electronApp.windows().some((w) => w.url().includes(suffix)), { timeout: 15000 })
-    .toBe(true);
-  const page = electronApp.windows().find((w) => w.url().includes(suffix));
-  await page.waitForLoadState('domcontentloaded');
-  return page;
-}

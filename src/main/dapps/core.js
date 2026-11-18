@@ -1982,5 +1982,10 @@ module.exports = {
     describeSender,
     runConsent,
     applyAdd,
+    // The harness empties the per-key budgets (§7.12) so the fixtures' slow
+    // checks run in seconds instead of pacing themselves against the minute.
+    resetBudgets() {
+      for (const b of [callBudget, byteBudget, writeBudget, web3FetchBudget]) b.reset();
+    },
   },
 };
