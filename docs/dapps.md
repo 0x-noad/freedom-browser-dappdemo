@@ -109,6 +109,19 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   async and its mutating calls run one at a time. Without a worker the same
   code runs on the main thread.
 
+## Running the suite
+
+`npm run test:dapps` (scripts/test-dapps.js) runs every automated check in
+order with no one at the keyboard: lint, the dapps, Swarm, Radicle and renderer
+unit suites with the fixture tools, the harness specs (`test-e2e/dapps*.spec.js`,
+including the fixtures' manual checks, the slow Files checks and the §8.1
+store warnings), and the local live runs: Swarm on `bee dev` behind
+`test-dapps/_tools/bee-dev-shim.js` with deferred uploads (the whole write
+battery, GSOC included), Radicle on the isolated node, IPFS on a throwaway
+Kubo, and the wallet connection with a seeded vault. `--network` adds the
+mainnet web3 case. A missing prerequisite skips its stage with the reason;
+the summary lands in `test-results/dapps-suite.md`.
+
 ## Not done yet
 
 - Live origin checks all pass: `ipfs://`, `ipns://` and the ipns update
@@ -133,6 +146,9 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
 - The shipped Radicle seed and unseed prompts name the RID only, not the
   repository's name (providers/radicle.md §9.1); the Agent's `dapp_files_read`
   returns text inline only up to 256 KiB and attaches larger text files.
+- Not automated: the Freedom Agent's prompts on a tab it holds (the Agent's
+  Files tools are unit-tested; the pane prompt for an Agent add and a Radicle
+  write from an Agent-held tab need a live Agent).
 - Upstream, not this branch: a `--profile-dir` launch (and any profile
   outside the catalog) puts Radicle's home under the profile, and when its
   control-socket path passes the Unix limit the identity status call fails,

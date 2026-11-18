@@ -7,8 +7,9 @@
 // plus the fixture tools), harness (the Playwright harness specs for
 // window.dapp), live-swarm (the fixture on a `bee dev` node behind the shim),
 // live-radicle (the fixture on the isolated Radicle node), live-ipfs (the
-// fixture on a throwaway Kubo), and with --network also live-web3 (an ERC-8244
-// app read from Ethereum mainnet). A stage whose prerequisite is missing is
+// fixture on a throwaway Kubo), live-wallet (the wallet connection of an added
+// dapp with a seeded vault), and with --network also live-web3 (an ERC-8244 app
+// read from Ethereum mainnet). A stage whose prerequisite is missing is
 // skipped with the reason; every other stage runs, and the exit status is
 // non-zero when any stage failed. The summary is printed and written to
 // test-results/dapps-suite.md.
@@ -112,6 +113,10 @@ const STAGES = [
       const g = gitPathPrefix();
       return g.prefix ? { PATH: `${g.prefix}:${process.env.PATH}` } : {};
     },
+  },
+  {
+    name: 'live-wallet',
+    cmd: ['npx', ['playwright', 'test', '--project=live', 'test-e2e/live/dapps-wallet.spec.js']],
   },
   {
     name: 'live-ipfs',

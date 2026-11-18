@@ -29,7 +29,7 @@ const repoRoot = path.resolve(__dirname, '..');
 // Launch options for one app instance against `userDataDir`. Which binary is
 // launched (source tree vs FREEDOM_E2E_EXECUTABLE) and whether the sandbox is
 // opted out of is decided in packaged-launch.js, shared with live-fixtures.js.
-function launchOptions(userDataDir) {
+function launchOptions(userDataDir, launchEnv = null) {
   return {
     ...packagedLaunchTarget(),
     cwd: repoRoot,
@@ -41,6 +41,7 @@ function launchOptions(userDataDir) {
       // Force a deterministic locale so menu accelerators don't drift
       // by region (CmdOrCtrl resolves to Cmd on darwin regardless).
       LANG: 'en_US.UTF-8',
+      ...(launchEnv || {}),
     },
     // A freshly installed package has a cold asar and cold shared libraries;
     // give its first launch more room than a warm source run needs.
@@ -52,8 +53,8 @@ function launchOptions(userDataDir) {
 // `relaunchApp` fixture rather than directly so every app a spec opens is
 // closed at teardown. A packaged run is driven over CDP rather than through
 // Playwright's Electron launcher; see packaged-launch.js.
-function launchApp(userDataDir) {
-  return launchTarget(launchOptions(userDataDir));
+function launchApp(userDataDir, launchEnv = null) {
+  return launchTarget(launchOptions(userDataDir, launchEnv));
 }
 
 // Teardown deadline for one instance (see close-app.js). A packaged app has
@@ -94,6 +95,9 @@ const test = base.extend({
   // (e.g., bookmarks bar visible, theme=light) without the racing
   // problem above.
   seedSettings: [null, { option: true }],
+  // Extra environment for the app process (switches the main process reads at
+  // startup, e.g. FREEDOM_TEST_CREDENTIAL_STORE).
+  launchEnv: [null, { option: true }],
   // Existing Agent/chrome qualification opts in explicitly. Use null to test
   // a genuine fresh profile without any stored AI choice, or false for off.
   aiEnabled: [true, { option: true }],
@@ -114,8 +118,8 @@ const test = base.extend({
     }
   },
 
-  electronApp: async ({ userDataDir }, use) => {
-    const app = await launchApp(userDataDir);
+  electronApp: async ({ userDataDir, launchEnv }, use) => {
+    const app = await launchApp(userDataDir, launchEnv);
 
     await use(app);
 
@@ -127,11 +131,11 @@ const test = base.extend({
   // Close the running instance first (`await electronApp.close()`): Freedom
   // holds a per-profile lock, so a second instance on a live profile just
   // asks the first one to focus itself and exits.
-  relaunchApp: async ({ userDataDir }, use) => {
+  relaunchApp: async ({ userDataDir, launchEnv }, use) => {
     const started = [];
 
     await use(async () => {
-      const app = await launchApp(userDataDir);
+      const app = await launchApp(userDataDir, launchEnv);
       started.push(app);
       return app;
     });

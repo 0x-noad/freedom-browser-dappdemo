@@ -53,6 +53,15 @@ function keyProtection() {
 
 /** The credential store's protection right now, ignoring what the key file says. */
 function storeProtection() {
+  // The harness asks for a weak or absent store to see the §8.1 warnings;
+  // honoured only where the test harness itself may run (test-mode.js).
+  const forced = process.env.FREEDOM_TEST_CREDENTIAL_STORE;
+  if (
+    (forced === 'weak' || forced === 'none') &&
+    require('../test-mode').isTestModeRequested()
+  ) {
+    return forced;
+  }
   try {
     if (!safeStorage?.isEncryptionAvailable?.()) return 'none';
     const backend = safeStorage.getSelectedStorageBackend?.();

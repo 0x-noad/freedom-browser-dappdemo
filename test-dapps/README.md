@@ -29,13 +29,32 @@ something to show.
 
 `test-e2e/dapps.spec.js` drives `core`, `files`, `signed`, `swarm` (unified
 sheet and grant projection only), `nomanifest` and `legacy` through the
-Playwright harness, and `test-e2e/dapps-ipfs.spec.js` drives `ipfs` under the
+Playwright harness; `test-e2e/dapps-ipfs.spec.js` drives `ipfs` under the
 harness's `ipfs:` / `ipns:` stubs (raw CID, IPNS with and without the roots
-header, an Ethereum name):
+header, an Ethereum name); `dapps-ui.spec.js` makes the core and files pages'
+manual checks assertions (indicator states, the connect prompt before Add and
+`4100 not_in_manifest` after, the developer setting going off, the sheet's
+header and scope line, the launcher tile, the details page's usage and rows,
+the shared file's author and sort in `freedom://files`, the remove confirm);
+`dapps-files-slow.spec.js` runs the files page's slow checks with the budgets
+emptied from the main process; `dapps-store-warning.spec.js` forces a weak or
+absent credential store (`FREEDOM_TEST_CREDENTIAL_STORE`) and checks the §8.1
+warnings. The Swarm and Radicle pages' manual checks live in the live specs
+(`test-e2e/live/dapps-swarm.spec.js`, `dapps-radicle.spec.js`), the wallet
+connection in `test-e2e/live/dapps-wallet.spec.js`.
 
 ```bash
-npx playwright test --project=harness test-e2e/dapps.spec.js test-e2e/dapps-ipfs.spec.js
+npx playwright test --project=harness test-e2e/dapps*.spec.js
 ```
+
+**Everything, unattended:** `npm run test:dapps` runs lint, the unit suites,
+the harness specs and the local live runs (Swarm on `bee dev` behind the
+shim, Radicle on the isolated node, IPFS on a throwaway Kubo, the wallet
+connection) in order, skips a stage whose prerequisite is missing and says
+why, and writes `test-results/dapps-suite.md`. `--only`, `--skip` and
+`--network` (adds the mainnet web3 case) select stages. Not automated: the
+Freedom Agent's prompts on a tab it holds, and GSOC delivery on the real
+network (deterministic on the dev node, observed in two funded runs of six).
 
 ## Live run on IPFS, fully local
 

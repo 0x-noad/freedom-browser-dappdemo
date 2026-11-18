@@ -429,11 +429,22 @@ describe('feed writes with a locked vault', () => {
     window.swarmProvider.execute.mockResolvedValue({ result: { ok: true } });
     showSwarmFeedApproval.mockImplementation((_key, _params, resolve) => resolve());
     showVaultUnlock.mockResolvedValue();
+    // An added dapp holds its feed rows (the row check runs before the grant).
+    window.dapps = {
+        get: jest.fn().mockResolvedValue({
+          enabled: true,
+          rows: [
+            { id: 'swarm:feeds', enabled: true },
+            { id: 'swarm:signing', enabled: true },
+          ],
+        }),
+      };
   });
 
   afterAll(() => {
     delete window.swarmFeedStore;
     delete window.identity;
+    delete window.dapps;
   });
 
   const writeEntry = async ({ agentOwned = false } = {}) => {
@@ -557,9 +568,31 @@ describe('rows a unified dapp does not hold (providers/swarm.md §7)', () => {
 
   test('a feed write without swarm:feeds is 4100 feed_not_granted, no prompt', async () => {
     mockIsAddedDapp.mockImplementation(() => true);
+    window.dapps = { get: jest.fn().mockResolvedValue({ enabled: true, rows: [] }) };
     const [{ error }] = await send('swarm_writeFeedEntry', { name: 'blog' });
     expect(error).toMatchObject({ code: 4100, data: { reason: 'feed_not_granted' } });
     expect(showSwarmFeedApproval).not.toHaveBeenCalled();
+    delete window.dapps;
+  });
+
+  test('swarm:feeds revoked while swarm:signing stands: the shared shipped grant does not prompt', async () => {
+    // The shipped store keeps one feed grant for both rows; the row decides.
+    mockIsAddedDapp.mockImplementation(() => true);
+    window.swarmFeedStore = { hasFeedGrant: jest.fn().mockResolvedValue(true) };
+    window.identity = { getStatus: jest.fn().mockResolvedValue({ isUnlocked: true }) };
+    window.dapps = {
+      get: jest.fn().mockResolvedValue({ enabled: true, rows: [{ id: 'swarm:signing', enabled: true }] }),
+    };
+    const [{ error }] = await send('swarm_createFeed', { name: 'after-revoke' });
+    expect(error).toMatchObject({ code: 4100, data: { reason: 'feed_not_granted' } });
+    expect(showSwarmFeedApproval).not.toHaveBeenCalled();
+    expect(window.swarmProvider.execute).not.toHaveBeenCalled();
+    // The signing row still works.
+    const [{ error: signingError }] = await send('swarm_getSigningIdentity');
+    expect(signingError).toBeNull();
+    delete window.swarmFeedStore;
+    delete window.identity;
+    delete window.dapps;
   });
 
   test('a shipped (non-dapp) origin is still prompted for the grant', async () => {

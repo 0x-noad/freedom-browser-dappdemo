@@ -311,6 +311,13 @@ async function handleFeedSigningRequest(method, params, permissionKey, autoAppro
   const vaultLocked = !vaultStatus?.isUnlocked;
   let autoApproved = false;
 
+  // An added dapp holds feeds and signing as separate rows, while the shipped
+  // store keeps one feed grant for both: the row decides, not the grant
+  // (providers/swarm.md §7), so a revoked row is refused here and never
+  // prompts, however the other row stands.
+  if (isAddedDapp(permissionKey) && !(await holdsEnabledRow(permissionKey, `swarm:${autoApproveType}`))) {
+    throw rowNotHeld('feed_not_granted', `swarm:${autoApproveType}`);
+  }
   if (!hasFeedAccess) {
     if (isAddedDapp(permissionKey)) throw rowNotHeld('feed_not_granted', `swarm:${autoApproveType}`);
     await new Promise((resolve, reject) => {

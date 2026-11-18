@@ -109,10 +109,27 @@ test.describe('live window.dapp with the Radicle provider', () => {
   );
 
   test('dev:radicle: unified sheet, seed and unseed the isolated fixture repo, identity', async ({
+    electronApp,
     window,
     radicleEnv,
   }, testInfo) => {
     const { rid, fixturesPort } = radicleEnv;
+    const pageFor = async (suffix) => {
+      await expect
+        .poll(() => electronApp.windows().some((w) => w.url().includes(suffix)), {
+          timeout: 15_000,
+        })
+        .toBe(true);
+      const page = electronApp.windows().find((w) => w.url().includes(suffix));
+      await page.waitForLoadState('domcontentloaded');
+      return page;
+    };
+    const go = async (target) => {
+      const input = window.locator('[data-test="address-input"]');
+      await input.click();
+      await input.fill(target);
+      await input.press('Enter');
+    };
 
     await expect
       .poll(async () => (await window.evaluate(() => window.radicle.getStatus())).status, {
@@ -140,6 +157,21 @@ test.describe('live window.dapp with the Radicle provider', () => {
     await expect(
       window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id^="radicle:"]')
     ).toHaveCount(2);
+    // Both rows carry an always-allow toggle (off); the signing row says the
+    // dapp will author content as the user and that writes cannot be recalled
+    // (providers/radicle.md §9.1, the registry's mandatory disclosure).
+    for (const id of ['radicle:node', 'radicle:signing']) {
+      const toggle = window.locator(
+        `#dapp-sheet-rows .dapps-sheet-row[data-id="${id}"] input[data-role="always-allow"]`
+      );
+      await expect(toggle).toHaveCount(1);
+      await expect(toggle).not.toBeChecked();
+    }
+    await expect(
+      window.locator('.dapps-sheet-row[data-id="radicle:signing"] .dapps-sheet-row-disclosure')
+    ).toHaveText(
+      'This dapp will author content as you on the Radicle network. Writes cannot be recalled once announced.'
+    );
     await window.locator('#dapp-sheet-approve').click();
     await expect
       .poll(() => evalInActiveWebview(window, READ_ROWS), { timeout: 15_000 })
@@ -231,5 +263,104 @@ test.describe('live window.dapp with the Radicle provider', () => {
     testInfo.annotations.push({ type: 'issues', description: String(issues).slice(0, 2000) });
     expect(String(issues)).toContain(issueId);
     expect(String(issues)).toContain('FreedomBrowserDappSpec conformance check');
+
+    // The details page (providers/radicle.md §9.2). The run unseeded the
+    // fixture repo, which the identity had seeded itself, so nothing is
+    // listed under the dapp yet; the header links `source` to the repo page.
+    const key = `dev:radicle:${fixturesPort}`;
+    await go(`freedom://dapps/${encodeURIComponent(key)}`);
+    const details = await pageFor('/pages/dapps.html');
+    await expect(details.locator('#d-key')).toHaveText(key);
+    const sourceLink = details.locator('#d-facts a', {
+      hasText: 'rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5',
+    });
+    await expect(sourceLink).toHaveCount(1);
+    await expect(details.locator('#d-radicle')).not.toContainText(rid);
+
+    // Seeding it again from the dapp, now that nobody seeds it, records it for
+    // the dapp: listed with Unseed. The per-repo prompt is approved as it comes.
+    await go(url);
+    await expect
+      .poll(
+        () => evalInActiveWebview(window, 'document.querySelector("#detect")?.textContent || ""'),
+        {
+          timeout: 30_000,
+        }
+      )
+      .toMatch(/window\.dapp and window\.radicle present/);
+    let seedDone = false;
+    const seedPrompts = approveNodePrompts(window, () => seedDone);
+    try {
+      const seeded = await evalInActiveWebview(
+        window,
+        `window.radicle.seed({ rid: ${JSON.stringify(rid)} }).then((r) => "seeded " + r.seeded, (e) => "error " + e.code)`
+      );
+      expect(seeded).toBe('seeded true');
+    } finally {
+      seedDone = true;
+    }
+    expect((await seedPrompts).some((p) => /seed/i.test(p))).toBe(true);
+    await go(`freedom://dapps/${encodeURIComponent(key)}`);
+    const details2 = await pageFor('/pages/dapps.html');
+    await expect(details2.locator('#d-radicle')).toContainText(rid);
+    await expect(details2.locator('#d-radicle button', { hasText: 'Unseed' })).toHaveCount(1);
+
+    // Revoking radicle:node leaves the repository seeded; removing the dapp
+    // offers to unseed it with keep selected (§8.4).
+    await details2
+      .locator('[data-test="cap-row-radicle:node"] button', { hasText: 'Revoke' })
+      .click();
+    await expect(details2.locator('[data-test="cap-row-radicle:node"]')).toHaveCount(0);
+    await details2.locator('#d-remove').click();
+    await expect(details2.locator('#rc-unseed-row')).toBeVisible();
+    await expect(details2.locator('#rc-unseed')).not.toBeChecked();
+    await expect(details2.locator('#rc-unseed-label')).toContainText(
+      'Also stop seeding the 1 Radicle repositories it asked for (kept by default)'
+    );
+    await details2.locator('#rc-cancel').click();
+    await go(url);
+    await expect
+      .poll(
+        () => evalInActiveWebview(window, 'document.querySelector("#detect")?.textContent || ""'),
+        {
+          timeout: 30_000,
+        }
+      )
+      .toMatch(/window\.dapp and window\.radicle present/);
+    const status = await evalInActiveWebview(
+      window,
+      `window.radicle.getSeedStatus({ rid: ${JSON.stringify(rid)} }).then((s) => s.state, (e) => "error " + e.code)`
+    );
+    expect(status).not.toMatch(/^error/);
+    expect(status).not.toBe('unseeded');
+
+    // Both rows revoked: requestAccess goes back to the unified sheet with the
+    // two Radicle rows, never the shipped connect prompt (P33); reject is 4001.
+    await go(`freedom://dapps/${encodeURIComponent(key)}`);
+    const details3 = await pageFor('/pages/dapps.html');
+    await details3
+      .locator('[data-test="cap-row-radicle:signing"] button', { hasText: 'Revoke' })
+      .click();
+    await expect(details3.locator('[data-test="cap-row-radicle:signing"]')).toHaveCount(0);
+    await go(url);
+    await expect
+      .poll(
+        () => evalInActiveWebview(window, 'document.querySelector("#detect")?.textContent || ""'),
+        {
+          timeout: 30_000,
+        }
+      )
+      .toMatch(/window\.dapp and window\.radicle present/);
+    await evalInActiveWebview(
+      window,
+      'window.__a = undefined; window.radicle.requestAccess().then(() => { window.__a = "connected"; }, (e) => { window.__a = "rejected " + e.code; }); "sent"'
+    );
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10_000 });
+    await expect(window.locator('#sidebar-radicle-consent')).toBeHidden();
+    await expect(
+      window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id^="radicle:"]')
+    ).toHaveCount(2);
+    await window.locator('#dapp-sheet-reject').click();
+    await expect.poll(() => evalInActiveWebview(window, 'window.__a')).toBe('rejected 4001');
   });
 });
