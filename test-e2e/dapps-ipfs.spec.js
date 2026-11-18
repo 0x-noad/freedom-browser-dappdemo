@@ -5,11 +5,8 @@
 // reference, the reference-driven update notice on ipns, and the
 // manifest-hash fallback when no root reference is available.
 
-const path = require('path');
-const fs = require('fs');
 const { test, expect } = require('./fixtures');
 
-const FIXTURE_DIR = path.join(__dirname, '..', 'test-dapps', 'ipfs');
 // Any well-formed CIDv1 (dag-pb, base32) and IPNS key (libp2p-key, base36) do:
 // the harness answers by URL prefix and never decodes them.
 const CID_A = 'bafybeid76gtf2xtr3qw76hejhdpcivawx2bcigyyylmkwr7ou55ovhurje';
@@ -18,83 +15,13 @@ const IPNS_KEY = 'k51qzi5uqu5dkkciu33khkzbcmxtyhn376i1e83tya8kuy7z9euedzyr5nhoew
 const IPNS_KEY_NO_ROOTS = 'k51qzi5uqu5dlmhj7u4wu8x7ms6i2h33xq0a5m0bsmlyy4k4oa5f7w8g2t7k9c';
 const ENS_NAME = 'ipfsdapp.eth';
 
-const TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-};
-
-/** Serves test-dapps/ipfs at `base` (ending in /) through the harness stub. */
-async function serveFixture(
-  harness,
-  base,
-  { version = '1.0.0', roots = null, minSpecVersion = null } = {}
-) {
-  const headers = roots ? { 'X-Ipfs-Roots': roots, 'X-Ipfs-Path': `/ipfs/${roots}/` } : {};
-  for (const name of fs.readdirSync(FIXTURE_DIR)) {
-    const ext = path.extname(name);
-    let fixture;
-    if (ext === '.png') {
-      fixture = {
-        bodyBase64: fs.readFileSync(path.join(FIXTURE_DIR, name)).toString('base64'),
-        contentType: 'image/png',
-        headers,
-      };
-    } else {
-      let body = fs.readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
-      if (name === 'freedom-manifest.json') {
-        const m = JSON.parse(body);
-        m.version = version;
-        if (minSpecVersion) m.minSpecVersion = minSpecVersion;
-        body = JSON.stringify(m);
-      }
-      fixture = { body, contentType: TYPES[ext] || 'text/plain', headers };
-    }
-    await harness.setContentFixture(`${base}${name}`, fixture);
-    if (name === 'index.html') await harness.setContentFixture(base, fixture);
-  }
-}
-
-async function navigate(window, url) {
-  const input = window.locator('[data-test="address-input"]');
-  await input.click();
-  await input.fill(url);
-  await input.press('Enter');
-}
-
-async function waitForGuest(electronApp, url) {
-  await expect
-    .poll(
-      () =>
-        electronApp.evaluate(({ webContents }, u) => {
-          const w = webContents.getAllWebContents().find((x) => x.getURL() === u);
-          return Boolean(w && !w.isLoading());
-        }, url),
-      { timeout: 15000 }
-    )
-    .toBe(true);
-}
-
-async function evalInGuest(window, url, code) {
-  return window.evaluate(
-    ({ u, c }) => {
-      const wv = [...document.querySelectorAll('webview')].find((w) => w.getURL() === u);
-      if (!wv) throw new Error(`no webview for ${u}`);
-      return wv.executeJavaScript(c);
-    },
-    { u: url, c: code }
-  );
-}
-
-async function pageFor(electronApp, suffix) {
-  await expect
-    .poll(() => electronApp.windows().some((w) => w.url().includes(suffix)), { timeout: 15000 })
-    .toBe(true);
-  const page = electronApp.windows().find((w) => w.url().includes(suffix));
-  await page.waitForLoadState('domcontentloaded');
-  return page;
-}
+const {
+  serveIpfsFixture: serveFixture,
+  navigate,
+  waitForGuest,
+  evalInGuest,
+  pageFor,
+} = require('./dapps-helpers');
 
 /** Requests files:private from the page and adds on the sheet. */
 async function addDapp(window, url) {
@@ -303,5 +230,63 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(dappsPage.locator('[data-test="dapp-min-spec"] .tag')).toHaveText(
       'newer than this Freedom'
     );
+  });
+
+  test('an added dapp whose build loses its manifest: missing and invalid block calls and show on every surface (§5.6)', async ({
+    electronApp,
+    window,
+    harness,
+  }) => {
+    const url = `ipns://${IPNS_KEY}/`;
+    await serveFixture(harness, url, { roots: CID_A });
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    await addDapp(window, url);
+    expect(await listPrivate(window, url)).toBe('resolved');
+
+    // A new root with no manifest at all: `missing`.
+    await serveFixture(harness, url, { roots: CID_B, manifest: 'absent' });
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    await expect.poll(() => listPrivate(window, url), { timeout: 15000 }).toBe('4100 no_manifest');
+    await expect(window.locator('#dapps-banner-state')).toHaveText('Manifest missing');
+    await navigate(window, 'freedom://dapps');
+    const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
+    await expect(dappsPage.locator('[data-test="dapp-tile"] .badges')).toHaveText(
+      'manifest missing'
+    );
+    await dappsPage.locator('[data-test="dapp-tile"]').click();
+    await expect(dappsPage.locator('#d-pending')).toContainText('no valid manifest');
+    // Acknowledging the notice keeps the record and changes nothing about the block.
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    await window.locator('#dapp-indicator').click();
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Manifest missing');
+    await window.locator('#dapp-sheet-approve').click();
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
+    expect(await listPrivate(window, url)).toBe('4100 no_manifest');
+    expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({
+      version: '1.0.0',
+      reference: `ipfs:${CID_A}`,
+    });
+
+    // A build whose manifest does not parse: `invalid`.
+    await serveFixture(harness, url, { roots: CID_B, manifest: 'invalid' });
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    await expect.poll(() => listPrivate(window, url), { timeout: 15000 }).toBe('4100 no_manifest');
+    await expect(window.locator('#dapps-banner-state')).toHaveText('Manifest invalid');
+    await navigate(window, 'freedom://dapps');
+    const dappsPage2 = await pageFor(electronApp, '/pages/dapps.html');
+    await expect(dappsPage2.locator('[data-test="dapp-tile"] .badges')).toHaveText(
+      'manifest invalid'
+    );
+
+    // The recorded build again: the recorded manifest serves, calls run.
+    await serveFixture(harness, url, { roots: CID_A });
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    await expect.poll(() => listPrivate(window, url), { timeout: 15000 }).toBe('resolved');
   });
 });

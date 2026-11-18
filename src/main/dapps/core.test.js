@@ -97,14 +97,22 @@ const manifestV1 = {
 let tmpDir;
 let fetchResponses;
 let nextHostId = 1;
+const fetchCalls = [];
 function makeSession() {
   return {
-    fetch: async (url) => {
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, init });
       const r = fetchResponses[url] || { status: 404, body: Buffer.alloc(0) };
+      const headers = Object.fromEntries(
+        Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v])
+      );
       return {
         ok: r.status >= 200 && r.status < 300,
         status: r.status,
-        headers: { forEach: (fn) => Object.entries(r.headers || {}).forEach(([k, v]) => fn(v, k)) },
+        headers: {
+          forEach: (fn) => Object.entries(headers).forEach(([k, v]) => fn(v, k)),
+          get: (k) => headers[String(k).toLowerCase()] ?? null,
+        },
         arrayBuffer: async () =>
           r.body.buffer.slice(r.body.byteOffset, r.body.byteOffset + r.body.byteLength),
       };
@@ -868,5 +876,66 @@ describe('window.dapp core', () => {
     expect(sh.free).toBe(Math.min(sh.limit - sh.used, sh.pool.free));
     grants.revoke('dev:core:8080', ['files:read-shared']);
     expect((await request(guest, 'files_getQuota', { root: 'shared' })).result).not.toHaveProperty('pool');
+  });
+});
+
+describe('dapp_fetch on a web3:// origin (§7.14)', () => {
+  const WEB3 = 'web3://0x1111111111111111111111111111111111111111/';
+  beforeEach(() => {
+    fetchCalls.length = 0;
+    core._internals.resetBudgets();
+  });
+
+  test('a redirect is handed back as it came, never followed', async () => {
+    const guest = makeGuest(WEB3);
+    fetchResponses[`${WEB3}go`] = {
+      status: 302,
+      headers: { Location: 'http://127.0.0.1:1633/bzz/x', 'Set-Cookie': 'a=b' },
+      body: Buffer.alloc(0),
+    };
+    const r = await request(guest, 'dapp_fetch', { url: `${WEB3}go` });
+    expect(r.error).toBeUndefined();
+    expect(r.result.status).toBe(302);
+    expect(r.result.headers.location).toBe('http://127.0.0.1:1633/bzz/x');
+    // The cookie header never reaches the page; the fetch asked for no following.
+    expect(r.result.headers['set-cookie']).toBeUndefined();
+    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls[0].init.redirect).toBe('manual');
+    expect(fetchCalls.some((c) => c.url.startsWith('http:'))).toBe(false);
+  });
+
+  test('a body over the size limit is -32602 payload_too_large with data.limit', async () => {
+    const guest = makeGuest(WEB3);
+    const limit = 50 * 1024 * 1024;
+    fetchResponses[`${WEB3}big`] = {
+      status: 200,
+      headers: { 'Content-Length': String(limit + 1) },
+      body: Buffer.alloc(0),
+    };
+    const r = await request(guest, 'dapp_fetch', { url: `${WEB3}big` });
+    expect(r.error).toMatchObject({
+      code: -32602,
+      data: { reason: 'payload_too_large', limit },
+    });
+  });
+
+  test('only dweb schemes are fetchable; a web3 target has a budget of 30 per minute', async () => {
+    const guest = makeGuest(WEB3);
+    expect((await request(guest, 'dapp_fetch', { url: 'https://example.com/' })).error).toMatchObject({
+      code: -32602,
+      data: { reason: 'invalid_params' },
+    });
+    fetchResponses[`${WEB3}d.json`] = { status: 200, headers: {}, body: Buffer.from('{}') };
+    for (let i = 0; i < 30; i++) {
+      expect((await request(guest, 'dapp_fetch', { url: `${WEB3}d.json` })).result.status).toBe(200);
+    }
+    const over = await request(guest, 'dapp_fetch', { url: `${WEB3}d.json` });
+    expect(over.error.code).toBe(-32005);
+    expect(over.error.data.retryAfterMs).toBeGreaterThan(0);
+  });
+
+  test('dapp_fetch is absent on every other origin', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    expect((await request(guest, 'dapp_fetch', { url: `${WEB3}x` })).error.code).toBe(4200);
   });
 });

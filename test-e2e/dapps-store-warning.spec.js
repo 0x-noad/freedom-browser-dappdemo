@@ -58,3 +58,50 @@ for (const [store, paneText, detailsText] of [
     });
   });
 }
+
+test.describe('credential store: unavailable', () => {
+  test.use({
+    seedSettings: { dappsDeveloperRealm: true },
+    launchEnv: { FREEDOM_TEST_CREDENTIAL_STORE: 'unavailable' },
+  });
+
+  test('adding works, files fail 4900 store_unavailable, and the pane, the explorer and the provider say so', async ({
+    electronApp,
+    window,
+  }) => {
+    await allowRealHttp(electronApp);
+    const url = `http://core.localhost:${port}/`;
+    const key = `dev:core:${port}`;
+    await navigate(window, url);
+    const { waitForGuest } = require('./dapps-helpers');
+    await waitForGuest(electronApp, url);
+    // A site without a record learns nothing about the store (§6.2).
+    const before = await evalInGuest(
+      window,
+      url,
+      'window.dapp.getProviders().then((p) => p.providers.find((x) => x.id === "files"))'
+    );
+    expect(before).not.toHaveProperty('status');
+    await addDapp(electronApp, window, url, [{ id: 'files:private' }]);
+    const written = await evalInGuest(
+      window,
+      url,
+      'window.dapp.files.write({ root: "private", name: "k.txt", data: "x", type: "text/plain" }).then(() => "ok", (e) => e.code + " " + (e.data && e.data.reason || ""))'
+    );
+    expect(written).toBe('4900 store_unavailable');
+    const after = await evalInGuest(
+      window,
+      url,
+      'window.dapp.getProviders().then((p) => p.providers.find((x) => x.id === "files"))'
+    );
+    expect(after).toMatchObject({ status: 'unavailable', reason: 'store_unavailable' });
+    await expect(window.locator('#dapps-summary-grid')).toContainText('Files store');
+    await expect(window.locator('#dapps-summary-grid')).toContainText('unavailable');
+    await navigate(window, 'freedom://files');
+    const filesPage = await pageFor(electronApp, '/pages/files.html');
+    await expect(filesPage.locator('#store-unavailable')).toBeVisible();
+    await navigate(window, `freedom://dapps/${encodeURIComponent(key)}`);
+    const page = await pageFor(electronApp, '/pages/dapps.html');
+    await expect(page.locator('#d-key')).toHaveText(key);
+  });
+});

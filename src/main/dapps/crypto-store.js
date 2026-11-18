@@ -106,6 +106,17 @@ function writeKeyFile(keyPath, key) {
 /** Returns the 32-byte key, creating and wrapping it on first use. Throws when unavailable. */
 function getProfileKey() {
   if (cachedKey) return cachedKey;
+  // The harness asks for an unusable store (a key file that cannot be read)
+  // to see the store_unavailable surfaces; honoured where the test harness
+  // itself may run (test-mode.js).
+  if (
+    process.env.FREEDOM_TEST_CREDENTIAL_STORE === 'unavailable' &&
+    require('../test-mode').isTestModeRequested()
+  ) {
+    unavailableReason = 'store_unavailable';
+    unavailableSince = Date.now();
+    throw new Error(unavailableReason);
+  }
   if (unavailableReason) {
     if (Date.now() - unavailableSince < RETRY_MS) throw new Error(unavailableReason);
     unavailableReason = null;

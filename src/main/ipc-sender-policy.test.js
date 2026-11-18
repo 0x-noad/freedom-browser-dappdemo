@@ -410,3 +410,44 @@ describe('installation', () => {
     expect(requires).toEqual(['./uv-threadpool', 'electron', './ipc-sender-policy']);
   });
 });
+
+describe('the dapps channels (src/main/dapps/core.js)', () => {
+  // The pages manage the user's grants and files; the chrome does too and
+  // also answers prompts; a guest page or a sub-frame gets nothing. The
+  // window.dapp request channel is for any top-level dapp document.
+  const pageOnly = ['dapps:revoke', 'dapps:remove', 'dapps:files-set-pool-cap', 'dapps:set-agent-access'];
+  const chromeOnly = ['dapps:prompt-answer', 'dapps:add', 'dapps:request-provider-rows', 'dapps:site-state'];
+
+  test('freedom://dapps and freedom://files reach the management channels', () => {
+    for (const channel of pageOnly) {
+      expect(isSenderAllowed(channel, page('dapps.html'))).toBe(true);
+      expect(isSenderAllowed(channel, page('files.html'))).toBe(true);
+      expect(isSenderAllowed(channel, chrome())).toBe(true);
+    }
+  });
+
+  test('a dapp page, a dev-realm page and a sub-frame of a page are refused', () => {
+    for (const channel of [...pageOnly, ...chromeOnly]) {
+      expect(isSenderAllowed(channel, web('http://core.localhost:8768/'))).toBe(false);
+      expect(isSenderAllowed(channel, web('bzz://abc.eth/'))).toBe(false);
+      expect(isSenderAllowed(channel, page('dapps.html', { subFrame: true }))).toBe(false);
+      expect(isSenderAllowed(channel, web('https://evil.example/', { noFrame: true }))).toBe(false);
+    }
+  });
+
+  test('the prompt answer and the pane actions are the chrome\'s alone', () => {
+    for (const channel of chromeOnly) {
+      expect(isSenderAllowed(channel, chrome())).toBe(true);
+      expect(isSenderAllowed(channel, page('dapps.html'))).toBe(false);
+      expect(isSenderAllowed(channel, page('files.html'))).toBe(false);
+    }
+  });
+
+  test('dapp:request is open to any guest document; main derives the key from the frame and refuses the rest', () => {
+    expect(isSenderAllowed('dapp:request', web('http://core.localhost:8768/'))).toBe(true);
+    expect(isSenderAllowed('dapp:inject-info', web('bzz://abc.eth/'))).toBe(true);
+    // A sub-frame passes the policy; core.js describeSender answers it with
+    // `inject: false` or 4100 (core.test.js), so the policy need not know frames.
+    expect(isSenderAllowed('dapp:request', web('https://evil.example/', { subFrame: true }))).toBe(true);
+  });
+});
