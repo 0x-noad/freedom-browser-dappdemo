@@ -200,15 +200,24 @@ Two cases:
    `swarm_requestAccess` shows the shipped connect prompt, which waits for
    the user (reject gives 4001).
 
-What the dev node cannot do: Bee's dev mode refuses direct (non-deferred)
-uploads, which is how Freedom's publish, feed and GSOC paths upload, so the
-fixture's publish check and its `publishChunk` → `readData` check reach the
-node and fail there; the spec asserts that exact failure as the known limit,
-and the read-back of the published reference is skipped. Feeds and signing need the publisher identity in the
-vault, which the fresh test profile has no vault for, so those rows are left
-unticked.
+What the dev node can and cannot do. Bee's dev mode refuses direct
+(non-deferred) uploads, so `live-swarm.js` sets
+`FREEDOM_SWARM_DEFERRED_UPLOADS=1` for the run (`src/main/swarm/upload-mode.js`,
+read in the source tree only): the publish, chunk and single-owner-chunk
+uploads go deferred, and with that `publishData`, the publish hook and the
+`bzz://` read-back of the published reference pass. Dev mode has no chunk or
+SOC store at all (`POST /chunks` and `POST /soc` answer "operation (is) not
+supported in dev mode", Bee 2.7.0), so `publishChunk` → `readData`, the feed
+round-trip and the GSOC send are asserted to fail with exactly that; every row
+is ticked, the run starts with a seeded, locked vault, and the feed, signing
+and messaging prompts (the vault unlock included) still appear and are
+approved. Those three checks need a real node: `--node` below, or a local
+cluster such as fdp-play (Docker).
 
-Live result, 2026-11-12: both cases pass (Bee 2.7.0 dev mode, Freedom v0.8.8
+Live result, 2026-11-18, with deferred uploads: publish hook and read-back pass
+on the dev node, the three store-less checks fail as asserted, the P33 case
+(`requestAccess` from an added dapp opens the unified sheet) passes.
+Earlier, 2026-11-12: both cases pass (Bee 2.7.0 dev mode, Freedom v0.8.8
 fork). The run exposed one gap, now fixed: a connected dapp calling a
 messaging or feed method without that row got the shipped grant prompt
 instead of `4100 *_not_granted` (providers/swarm.md §7).

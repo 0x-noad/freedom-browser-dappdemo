@@ -30,13 +30,19 @@
 // seeds that decision); with a usable batch on it the write checks run too and
 // are asserted to pass.
 //
-// On the dev node only files:private and swarm:publish are ticked on the
-// sheet: signing and feeds need the publisher identity in the vault, which
-// the fresh test profile has no vault for, and messaging is left unheld so
-// the fixture's last check sees the 4100 refusal. The publish check reaches
-// the node through the per-call prompt in the Dapps pane (approved here) and
-// fails there, since Bee's dev mode refuses the direct (non-deferred) upload
-// Freedom's publish path makes; that failure is asserted as the known limit.
+// The dev node runs the same battery as a funded one: every row ticked, a
+// seeded vault for the publisher key, every per-call prompt approved. Bee's
+// dev mode refuses direct uploads, so live-swarm.js also sets
+// FREEDOM_SWARM_DEFERRED_UPLOADS=1 (src/main/swarm/upload-mode.js) and the
+// publish, chunk and single-owner-chunk uploads go deferred for that run;
+// with that, publishData and the bzz:// read-back of its reference pass. What
+// dev mode still has no store for, deferred or not, is `POST /chunks` and
+// `POST /soc` ("operation (is) not supported in dev mode", observed with Bee
+// 2.7.0 on 2026-11-18), so publishChunk → readData, the feed round-trip and
+// the GSOC send are asserted to fail with exactly that; their prompts still
+// appear and are approved. On a funded node every check passes except, at
+// times, GSOC delivery back to the node's own subscription, which the
+// network makes or does not.
 
 const fs = require('fs');
 const path = require('path');
@@ -56,7 +62,7 @@ const NAVIGATION_TIMEOUT_MS = 120_000;
 const PAGE_RENDER_TIMEOUT_MS = 180_000;
 // Real uploads, two feed writes and a GSOC round-trip (up to 60 s) on a
 // funded node take longer than the dev node's refusals.
-const RUN_TIMEOUT_MS = FUNDED_NODE ? 300_000 : 120_000;
+const RUN_TIMEOUT_MS = LOCAL_NODE || FUNDED_NODE ? 300_000 : 120_000;
 
 // Only the Swarm node is needed; IPFS, Radicle and Tor stay off.
 test.use({
@@ -66,7 +72,7 @@ test.use({
     startRadicleAtLaunch: false,
     startTorAtLaunch: false,
   },
-  seedVault: FUNDED_NODE ? VAULT_PASSWORD : null,
+  seedVault: LOCAL_NODE || FUNDED_NODE ? VAULT_PASSWORD : null,
 });
 
 const evalInActiveWebview = (window, snippet) =>
@@ -147,7 +153,7 @@ const READ_ROWS = `
 
 const LAST_CHECK = 'a Swarm method without its row rejects 4100';
 // Rows left unticked on the dev node (see the header).
-const LOCAL_UNTICKED = ['swarm:feeds', 'swarm:signing', 'swarm:messaging'];
+const SWARM_ROWS = ['swarm:publish', 'swarm:feeds', 'swarm:signing', 'swarm:messaging'];
 
 // Approves every per-call prompt the battery raises, in order, and returns
 // what each one named: `publish: <site> <type> <size>`, `feed: <wants> <name>`,
@@ -276,15 +282,6 @@ test.describe('live window.dapp on bzz://', () => {
     await expect(
       window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id="files:private"]')
     ).toHaveCount(1);
-    if (LOCAL_NODE) {
-      for (const id of LOCAL_UNTICKED) {
-        await window
-          .locator(
-            `#dapp-sheet-rows .dapps-sheet-row[data-id="${id}"] input[type="checkbox"]:not([data-role])`
-          )
-          .setChecked(false);
-      }
-    }
     await window.locator('#dapp-sheet-approve').click();
     await expect
       .poll(() => evalInActiveWebview(window, READ_ROWS), { timeout: 15_000 })
@@ -319,26 +316,29 @@ test.describe('live window.dapp on bzz://', () => {
       console.log(`[dapps-swarm live] ${r.result.padEnd(4)} ${r.name} — ${r.detail}`);
 
     const byName = (prefix) => rows.find((r) => r.name.startsWith(prefix));
-    // The only failure the dev node is allowed: its refusal of the direct
-    // upload. On a funded node, a GSOC message the network did not deliver
-    // back within the fixture's budget is tolerated: the subscribe, the
-    // per-send prompts and the sends themselves are asserted below, but
-    // delivery to a light node's own subscription is the network's to make.
+    // Tolerated failures. Funded node: a GSOC message not delivered back
+    // within the fixture's budget (the subscribe, the per-send prompts and the
+    // sends themselves are asserted below; delivery to a light node's own
+    // subscription is the network's to make). Dev node: the three checks whose
+    // upload needs the chunk or SOC store dev mode does not have.
     const gsocUndelivered = (r) =>
       FUNDED_NODE && r.name.startsWith('swarm_subscribe (gsoc)') && /no message within/.test(r.detail);
+    const DEV_MODE_REFUSED = ['swarm_readData', 'swarm_createFeed', 'swarm_subscribe (gsoc)'];
     const devModeRefusal = (r) =>
       LOCAL_NODE &&
-      (r.name.startsWith('publish hook') || r.name.startsWith('swarm_readData')) &&
-      /dev mode/.test(r.detail);
-    const allowedFailure = (r) => devModeRefusal(r) || gsocUndelivered(r);
+      DEV_MODE_REFUSED.some((p) => r.name.startsWith(p)) &&
+      /not supported in dev mode/.test(r.detail);
+    const allowedFailure = (r) => gsocUndelivered(r) || devModeRefusal(r);
     expect(rows.filter((r) => r.result === 'fail' && !allowedFailure(r))).toEqual([]);
-    if (FUNDED_NODE) {
+    if (LOCAL_NODE || FUNDED_NODE) {
       // What the details page records after the run (providers/swarm.md §9.2):
       // the app-scoped publisher identity, the feed and the publish history.
       const details = await window.evaluate((k) => window.dapps.get(k), `bzz://${FIXTURE_REF}`);
       testInfo.annotations.push({ type: 'details', description: JSON.stringify(details?.swarm) });
       console.log(`[dapps-swarm live] details.swarm: ${JSON.stringify(details?.swarm)}`);
       expect(details.swarm).toMatchObject({ connected: true });
+      // The feed record is Freedom's own and is kept even where the dev node
+      // refused the feed's first chunk.
       expect(details.swarm.feeds.map((f) => f.name)).toContain('spec-check');
       expect(details.swarm.publishHistory.length).toBeGreaterThan(0);
       expect(details.activity.some((e) => e.provider === 'swarm')).toBe(true);
@@ -349,42 +349,26 @@ test.describe('live window.dapp on bzz://', () => {
     await expect(window.locator('#sidebar-swarm-connect')).toBeHidden();
 
     const caps = byName('swarm_getCapabilities');
-    if (LOCAL_NODE) {
-      // The publish row was held: the per-call prompt appeared once and the
-      // upload reached the node, which refused it (Bee dev mode). Feeds,
-      // signing and messaging were not held, so the fixture skipped their
-      // checks and its last check saw the 4100 refusal for messaging.
-      expect(caps).toMatchObject({ result: 'pass' });
-      // publishData and publishChunk each prompted and each met the refusal.
-      expect(seen.filter((s) => s.startsWith('publish:'))).toHaveLength(2);
-      for (const prefix of ['publish hook', 'swarm_readData']) {
-        expect(byName(prefix)).toMatchObject({ result: 'fail' });
-        expect(byName(prefix).detail).toMatch(/operation not supported in dev mode/);
-      }
-      expect(byName('the published reference serves')).toMatchObject({ result: 'skip' });
-      expect(byName(LAST_CHECK)).toMatchObject({ result: 'pass' });
-      for (const prefix of [
-        'swarm_createFeed',
-        'swarm_getSigningIdentity',
-        'swarm_subscribe (gsoc)',
-      ]) {
-        expect(byName(prefix)).toBeUndefined();
-      }
-    } else if (FUNDED_NODE || caps.result === 'pass') {
-      // A funded node: every write check ran and passed, each behind its
+    if (LOCAL_NODE || FUNDED_NODE || caps.result === 'pass') {
+      // A node with a usable batch: every write check ran, each behind its
       // per-call prompt; messaging is held, so the 4100 check is skipped.
       expect(caps).toMatchObject({ result: 'pass' });
-      for (const prefix of [
-        'publish hook',
-        'the published reference serves',
-        'swarm_readData',
-        'swarm_createFeed',
-        'swarm_getSigningIdentity',
-      ]) {
+      for (const prefix of ['publish hook', 'the published reference serves', 'swarm_getSigningIdentity']) {
         expect(byName(prefix)).toMatchObject({ result: 'pass' });
       }
+      for (const prefix of ['swarm_readData', 'swarm_createFeed']) {
+        if (LOCAL_NODE) {
+          expect(byName(prefix)).toMatchObject({ result: 'fail' });
+          expect(byName(prefix).detail).toMatch(/not supported in dev mode/);
+        } else {
+          expect(byName(prefix)).toMatchObject({ result: 'pass' });
+        }
+      }
       const gsoc = byName('swarm_subscribe (gsoc)');
-      if (gsoc.result !== 'pass') {
+      if (LOCAL_NODE) {
+        expect(gsoc).toMatchObject({ result: 'fail' });
+        expect(gsoc.detail).toMatch(/not supported in dev mode/);
+      } else if (gsoc.result !== 'pass') {
         expect(gsocUndelivered(gsoc)).toBe(true);
         console.log(`[dapps-swarm live] GSOC delivery not observed: ${gsoc.detail.split('\n')[0]}`);
         testInfo.annotations.push({ type: 'gsoc', description: 'delivery not observed' });
@@ -408,16 +392,18 @@ test.describe('live window.dapp on bzz://', () => {
     });
   });
 
-  test('no Swarm row ticked: the key stays unconnected and requestAccess shows the shipped prompt', async ({
+  test('no Swarm row ticked: the key stays unconnected and requestAccess opens the unified sheet again', async ({
     window,
   }) => {
-    // providers/swarm.md §11 checklist: a dapp added without any Swarm row is
-    // a plain site to the Swarm provider.
+    // providers/swarm.md §3, §11 checklist: a dapp added without any Swarm
+    // row is unconnected, and its swarm_requestAccess goes back to the
+    // unified sheet with the manifest's Swarm rows, never the shipped
+    // connect prompt (P33).
     await waitForSwarmNode(window);
     await openDapp(window, `bzz://${FIXTURE_REF}/`);
     await evalInActiveWebview(window, 'document.querySelector("#connect").click(); "clicked"');
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 15_000 });
-    for (const id of ['swarm:publish', ...LOCAL_UNTICKED]) {
+    for (const id of SWARM_ROWS) {
       await window
         .locator(
           `#dapp-sheet-rows .dapps-sheet-row[data-id="${id}"] input[type="checkbox"]:not([data-role])`
@@ -437,12 +423,15 @@ test.describe('live window.dapp on bzz://', () => {
       window,
       'window.__a = undefined; window.swarm.requestAccess().then((r) => { window.__a = "connected " + JSON.stringify(r); }, (e) => { window.__a = "rejected " + e.code; }); "sent"'
     );
-    await expect(window.locator('#sidebar-swarm-connect')).toBeVisible({ timeout: 10_000 });
-    // Nothing settles the prompt but the user.
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10_000 });
+    await expect(window.locator('#sidebar-swarm-connect')).toBeHidden();
+    await expect(
+      window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id^="swarm:"]')
+    ).toHaveCount(4);
+    // Nothing settles the sheet but the user.
     await window.waitForTimeout(6_000);
     expect(await evalInActiveWebview(window, 'window.__a')).toBeUndefined();
-    await expect(window.locator('#sidebar-swarm-connect')).toBeVisible();
-    await window.locator('#swarm-connect-reject').click();
+    await window.locator('#dapp-sheet-reject').click();
     await expect.poll(() => evalInActiveWebview(window, 'window.__a')).toBe('rejected 4001');
     expect(await window.evaluate((k) => window.swarmPermissions.getPermission(k), key)).toBeNull();
   });

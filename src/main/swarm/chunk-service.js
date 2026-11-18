@@ -8,6 +8,7 @@
 const { PrivateKey, BeeResponseError, Identifier, EthAddress } = require('@ethersphere/bee-js');
 const { getBee, selectBestBatch, toHex } = require('./swarm-service');
 const { noUsableBatchError } = require('./batch-errors');
+const { deferredUploads } = require('./upload-mode');
 
 function spanToResult(span) {
   const value = span.toBigInt();
@@ -92,7 +93,7 @@ async function uploadSingleOwnerChunk(bee, batchId, soc) {
       'content-type': 'application/octet-stream',
       'swarm-postage-batch-id': batchId,
       'swarm-pin': 'true',
-      'swarm-deferred-upload': 'false',
+      'swarm-deferred-upload': deferredUploads() ? 'true' : 'false',
     },
     body: makeSocUploadBody(soc),
   });
@@ -117,7 +118,7 @@ async function publishChunk(data, options = {}) {
   const chunk = bee.makeContentAddressedChunk(data, options.span);
   const batchId = await selectChunkBatch();
 
-  await bee.chunk.upload(batchId, chunk, { pin: true, deferred: false });
+  await bee.chunk.upload(batchId, chunk, { pin: true, deferred: deferredUploads() });
 
   return {
     reference: toHex(chunk.address),

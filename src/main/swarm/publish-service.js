@@ -13,6 +13,7 @@ const { File } = require('buffer');
 const { ipcMain, dialog, BrowserWindow } = require('electron');
 const { getBee, selectBestBatch, toHex } = require('./swarm-service');
 const { noUsableBatchError, isNoUsableBatchError } = require('./batch-errors');
+const { deferredUploads } = require('./upload-mode');
 const { addEntry, updateEntry } = require('./publish-history');
 const { isPrivateWebContents } = require('../private/private-windows');
 const { createProfileTempDir } = require('../profile-paths');
@@ -120,7 +121,7 @@ async function publishData(data, options = {}) {
   // Use file.upload so the content gets a manifest and is browsable via bzz://
   const result = await bee.file.upload(batchId, data, options.name || 'data', {
     pin: true,
-    deferred: false,
+    deferred: deferredUploads(),
     contentType: options.contentType || 'text/plain',
     ...options.uploadOptions,
     ...encryptOption(options),

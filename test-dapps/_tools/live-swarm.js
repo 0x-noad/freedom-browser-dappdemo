@@ -201,7 +201,11 @@ async function main() {
       reference = await uploadFixture(batchID);
     }
     console.log('[live-swarm] running test-e2e/live/dapps-swarm.spec.js');
-    const mode = nodeUrl ? { FREEDOM_LIVE_SWARM_FUNDED: '1' } : { FREEDOM_LIVE_SWARM_LOCAL: '1' };
+    // The dev node refuses direct uploads: the publish, chunk and SOC paths go
+    // deferred for this run (src/main/swarm/upload-mode.js).
+    const mode = nodeUrl
+      ? { FREEDOM_LIVE_SWARM_FUNDED: '1' }
+      : { FREEDOM_LIVE_SWARM_LOCAL: '1', FREEDOM_SWARM_DEFERRED_UPLOADS: '1' };
     // Spawned asynchronously: a blocking spawn would stall this process's
     // event loop, and with it the proxy the node under test is reached through.
     const status = await new Promise((resolve, reject) => {
