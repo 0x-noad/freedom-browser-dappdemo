@@ -43,10 +43,23 @@
     });
   };
   $('#write').onclick = async () => {
+    let issueId = null;
     await test('radicle_createIssue writes as the user (irrevocable once announced)', async () => {
       if (!rid()) throw skip('enter a RID');
       const r = await radicle.createIssue({ rid: rid(), title: 'FreedomBrowserDappSpec conformance check', description: `Written by examples/radicle at ${new Date().toISOString()}. Safe to close.` });
+      issueId = r.id;
       return `issue id=${r.id}`;
+    });
+    await test('radicle_commentIssue posts a comment on it as you (per-call prompt)', async () => {
+      if (!issueId) throw skip('no issue to comment on');
+      const c = await radicle.commentIssue({ rid: rid(), issueId, body: `Comment from examples/radicle at ${new Date().toISOString()}.` });
+      return `comment ${c && c.id ? `id=${c.id}` : JSON.stringify(c).slice(0, 60)}`;
+    });
+    await test('radicle_editIssueState closes it as you (per-call prompt)', async () => {
+      if (!issueId) throw skip('no issue to close');
+      const s = await radicle.editIssueState({ rid: rid(), issueId, state: 'closed' });
+      eq(s.state, 'closed', 'state');
+      return `state=${s.state}`;
     });
   };
 
@@ -83,6 +96,13 @@
     await test('radicle_listSeededRepos works under the connection grant', async () => {
       const l = await radicle.listSeededRepos();
       return `${l.length} seeded repo(s)`;
+    });
+    await test('radicle_getNodeStatus works under the connection grant; the nid shows only once signing is held', async () => {
+      const s = await radicle.getNodeStatus();
+      const hasNid = typeof s.nid === 'string' && s.nid.length > 0;
+      if (has('radicle:signing')) assert(hasNid, 'nid expected with radicle:signing');
+      else assert(!hasNid, 'nid must stay behind radicle:signing');
+      return `running=${s.running ?? s.status ?? '?'} peers=${s.peers ?? '?'}${hasNid ? ` nid=${s.nid.slice(0, 12)}…` : ''}`;
     });
 
     if (has('radicle:signing')) {

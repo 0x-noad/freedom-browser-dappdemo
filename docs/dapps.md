@@ -182,7 +182,16 @@ the summary lands in `test-results/dapps-suite.md`.
   returns text inline only up to 256 KiB and attaches larger text files.
 - Not automated: the Freedom Agent's prompts on a tab it holds (the Agent's
   Files tools are unit-tested; the pane prompt for an Agent add and a Radicle
-  write from an Agent-held tab need a live Agent).
+  write from an Agent-held tab need a live Agent); the surfaces that open an
+  OS dialog (Add files and Export in `freedom://files`, Export private data,
+  the private folder's Export); `swarm_sendPss` (needs a peer to target),
+  `swarm_disconnect` and `radicle_disconnect` (they end the battery's own
+  connection), and `radicle_commentPatch` (the fixture repository has no
+  patch). Everything else the host does for dapps runs in `npm run
+  test:dapps`: the development realm's wipe and port keys, private windows,
+  missing and invalid manifests on an added dapp, the unusable store,
+  `dapp_fetch`'s redirect, size and budget rules, the IPC policy per sender,
+  and every other Swarm and Radicle method through the fixture batteries.
 - Upstream, not this branch: a `--profile-dir` launch (and any profile
   outside the catalog) puts Radicle's home under the profile, and when its
   control-socket path passes the Unix limit the identity status call fails,

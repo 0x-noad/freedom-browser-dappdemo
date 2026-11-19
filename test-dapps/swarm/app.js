@@ -86,6 +86,8 @@
     const needsPostage = () => { if (!canPublish) throw skip('node cannot publish: no usable postage batch'); };
 
     let published = null;
+    let chunkRef = null;
+    let feedId = null;
     if (has('swarm:publish') && has('files:private')) {
       await test('publish hook: swarm_publishData of a stored file’s bytes marks the file published (verified: true)', async () => {
         needsPostage();
@@ -122,9 +124,36 @@
         needsPostage();
         const data = `raw-check ${Date.now()}`;
         const { reference } = await swarm.publishChunk({ data });
+        chunkRef = reference;
         const r = await swarm.readData({ reference });
         eq(r.encoding, 'base64', 'encoding'); eq(atob(r.data), data, 'bytes');
         return `${atob(r.data).length} bytes from ${reference.slice(0, 12)}…`;
+      });
+
+      await test('swarm_readChunk returns the chunk’s payload and span (public tier)', async () => {
+        if (!chunkRef) throw skip('nothing published as a chunk');
+        const c = await swarm.readChunk({ reference: chunkRef });
+        eq(c.encoding, 'base64', 'encoding'); assert(atob(c.data).startsWith('raw-check'), 'payload');
+        return `span=${JSON.stringify(c.span)}`;
+      });
+
+      await test('swarm_publishFiles publishes a collection with an index document (per-call prompt); swarm_getUploadStatus reports its tag', async () => {
+        needsPostage();
+        const enc = new TextEncoder();
+        const r = await swarm.publishFiles({
+          files: [
+            { path: 'index.html', bytes: enc.encode(`<!doctype html><title>spec-check</title><p>files ${Date.now()}</p>`), contentType: 'text/html' },
+            { path: 'data/a.txt', bytes: enc.encode('a'), contentType: 'text/plain' },
+          ],
+          indexDocument: 'index.html',
+        });
+        assert(/^[0-9a-f]{64}$/.test(r.reference), 'reference');
+        let served = 'not fetched';
+        try { const res = await fetch(`bzz://${r.reference}/`); served = res.ok ? 'index served' : `HTTP ${res.status}`; }
+        catch (e) { served = `fetch refused: ${e.message}`; }
+        let status = 'no tag returned';
+        if (r.tagUid) { const st = await swarm.getUploadStatus({ tagUid: r.tagUid }); status = `tag ${r.tagUid}: ${JSON.stringify(st).slice(0, 60)}`; }
+        return `bzz://${r.reference.slice(0, 12)}… ${served}; ${status}`;
       });
     }
 
@@ -132,10 +161,21 @@
       await test('swarm_createFeed + writeFeedEntry + readFeedEntry round-trip', async () => {
         needsPostage();
         const f = await swarm.createFeed({ name: 'spec-check' });
+        feedId = f.feedId;
         const { index } = await swarm.writeFeedEntry({ name: 'spec-check', data: 'entry ' + Date.now() });
         const e = await swarm.readFeedEntry({ name: 'spec-check' });
         eq(e.index, index, 'latest index');
         return `feedId=${f.feedId} identity=${f.identityMode} index=${index}`;
+      });
+
+      await test('swarm_updateFeed points the feed at a published reference (per-call prompt); readFeedEntry sees the next index', async () => {
+        needsPostage();
+        if (!feedId || !chunkRef) throw skip('no feed or no reference to point at');
+        const before = await swarm.readFeedEntry({ name: 'spec-check' });
+        const u = await swarm.updateFeed({ feedId, reference: chunkRef });
+        const after = await swarm.readFeedEntry({ name: 'spec-check' });
+        assert(after.index > before.index, `index advanced (${before.index} → ${after.index})`);
+        return `index ${before.index} → ${after.index}${u && u.index !== undefined ? ` (updateFeed said ${u.index})` : ''}`;
       });
     }
 
@@ -144,6 +184,18 @@
         const i = await swarm.getSigningIdentity();
         assert(/^0x[0-9a-fA-F]{40}$/.test(i.owner), 'owner address');
         return `${i.identityMode} ${i.owner.slice(0, 10)}…`;
+      });
+
+      await test('swarm_writeSingleOwnerChunk signs a chunk with the app-scoped identity (per-call prompt); swarm_readSingleOwnerChunk reads it back (public)', async () => {
+        needsPostage();
+        const identifier = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+        const data = 'soc-check ' + Date.now();
+        const w = await swarm.writeSingleOwnerChunk({ identifier, data });
+        assert(/^[0-9a-f]{64}$/.test(w.reference), 'reference');
+        const r = await swarm.readSingleOwnerChunk({ owner: w.owner, identifier });
+        eq(atob(r.data), data, 'payload');
+        eq(String(r.owner).toLowerCase(), String(w.owner).toLowerCase(), 'owner');
+        return `${w.reference.slice(0, 12)}… owner ${String(w.owner).slice(0, 10)}…`;
       });
     }
 

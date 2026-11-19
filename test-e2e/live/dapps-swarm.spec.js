@@ -383,8 +383,12 @@ test.describe('live window.dapp on bzz://', () => {
         'publish hook',
         'the published reference serves',
         'swarm_readData',
+        'swarm_readChunk',
+        'swarm_publishFiles',
         'swarm_createFeed',
+        'swarm_updateFeed',
         'swarm_getSigningIdentity',
+        'swarm_writeSingleOwnerChunk',
       ]) {
         expect(byName(prefix)).toMatchObject({ result: 'pass' });
       }
@@ -398,16 +402,22 @@ test.describe('live window.dapp on bzz://', () => {
       // publishData and publishChunk: one per-call prompt each, naming the
       // site, the type and the size (providers/swarm.md §9.1).
       const publishPrompts = seen.filter((s) => s.startsWith('publish:'));
-      expect(publishPrompts).toHaveLength(2);
+      expect(publishPrompts).toHaveLength(3);
       expect(publishPrompts[0]).toMatch(/^publish: bzz:\/\/[0-9a-f]{64} text\/plain \d+ B$/);
       expect(publishPrompts[1]).toMatch(/^publish: bzz:\/\/[0-9a-f]{64} Swarm chunk \d+ B$/);
+      // publishFiles: the collection's prompt names the site and its size too.
+      expect(publishPrompts[2]).toMatch(/^publish: bzz:\/\/[0-9a-f]{64} .+ \d+(\.\d+)? (B|KB)$/);
       // The feed prompts name the feed; the first met the locked vault and
       // unlocked it; the signing-identity prompt names the identity.
       expect(seen).toContain('feed: unlocked the vault');
+      // createFeed, writeFeedEntry and updateFeed each prompted; the signing
+      // identity and the single-owner chunk write prompted too.
       expect(
         seen.filter((s) => /^feed: wants to create and manage feeds spec-check$/.test(s)).length
-      ).toBeGreaterThanOrEqual(1);
-      expect(seen.some((s) => /^feed: wants to use your publisher identity/.test(s))).toBe(true);
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        seen.filter((s) => /^feed: wants to use your publisher identity/.test(s)).length
+      ).toBeGreaterThanOrEqual(2);
       // Every GSOC send prompted (always-allow is off), naming the kind and topic.
       const sends = seen.filter((s) => s.startsWith('messaging:'));
       expect(sends.length).toBeGreaterThanOrEqual(1);
@@ -549,8 +559,12 @@ test.describe('live window.dapp on bzz://', () => {
     for (const prefix of [
       'publish hook',
       'swarm_readData',
+      'swarm_readChunk',
+      'swarm_publishFiles',
       'swarm_createFeed',
+      'swarm_updateFeed',
       'swarm_getSigningIdentity',
+      'swarm_writeSingleOwnerChunk',
     ]) {
       expect(rows.find((r) => r.name.startsWith(prefix))).toMatchObject({ result: 'pass' });
     }

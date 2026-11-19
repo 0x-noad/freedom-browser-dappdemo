@@ -238,21 +238,30 @@ test.describe('live window.dapp with the Radicle provider', () => {
           message: 'Waiting for the write check to settle',
           timeout: 60_000,
         })
-        .toBe(before + 1);
+        .toBe(before + 3);
     } finally {
       writeDone = true;
     }
     const writeSeen = await writePrompts;
-    const writeRow = (await evalInActiveWebview(window, READ_ROWS))[before];
+    const writeRows = (await evalInActiveWebview(window, READ_ROWS)).slice(before);
+    const writeRow = writeRows[0];
+    for (const r of writeRows.slice(1))
+      console.log(`[dapps-radicle live] ${r.result.padEnd(4)} ${r.name} — ${r.detail}`);
     console.log(
       `[dapps-radicle live] ${writeRow.result.padEnd(4)} ${writeRow.name} — ${writeRow.detail}`
     );
     for (const p of writeSeen) console.log(`[dapps-radicle live] prompt: ${p}`);
     expect(writeRow).toMatchObject({ result: 'pass' });
     expect(writeRow.detail).toMatch(/^issue id=[0-9a-f]{40}$/);
-    expect(writeSeen).toHaveLength(1);
+    // Three signed writes, three prompts: the issue, the comment, the state change.
+    expect(writeSeen).toHaveLength(3);
     expect(writeSeen[0]).toMatch(/Open this issue as you\?/);
     expect(writeSeen[0]).toMatch(/Title: FreedomBrowserDappSpec conformance check/);
+    expect(writeSeen[1]).toMatch(/Post this comment as you\?/);
+    expect(writeSeen[2]).toMatch(/Change this issue as you\?/);
+    expect(writeRows[1]).toMatchObject({ result: 'pass' });
+    expect(writeRows[2]).toMatchObject({ result: 'pass' });
+    expect(writeRows[2].detail).toBe('state=closed');
 
     const issueId = writeRow.detail.slice('issue id='.length);
     // rid is already `rad:z…`; the scheme's URN form is rad:<rid-without-prefix>/<path>.
