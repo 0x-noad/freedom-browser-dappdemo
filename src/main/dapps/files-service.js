@@ -510,6 +510,28 @@ class FilesService extends EventEmitter {
     if (pool > cap) throw E.quota('pool_quota', cap, pool);
   }
 
+  /**
+   * providers/files.md §8.8: what the storage prompt would show for a shared
+   * write of `size` bytes under `name` (replacing a file of that name if one
+   * exists), or null when no prompt is due: the write fits the allowance, the
+   * allowance already equals the cap (the cap is set in the pane), or the
+   * write would not fit the pool either. Whether the user was asked recently
+   * or has touched the page is the caller's question.
+   */
+  storagePromptFor(ctx, name, size) {
+    const bucket = this.bucketFor(ctx, 'shared', false) || {};
+    const replaced = typeof name === 'string' && bucket[name] ? bucket[name].size : 0;
+    const allowance = grants.getSharedAllowance(ctx.key);
+    const cap = grants.getPoolCap();
+    if (allowance >= cap) return null;
+    const { used } = this.sharedUsage(ctx.realm, ctx.key);
+    const needed = used - replaced + size;
+    if (needed <= allowance) return null;
+    const pool = this.poolUsage(ctx.realm).used - replaced + size;
+    if (pool > cap) return null;
+    return { allowance, used, size, cap, needed };
+  }
+
   delete(ctx, { root, name } = {}) {
     this.requireRoot(root);
     this.requireName(name);

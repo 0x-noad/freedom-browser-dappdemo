@@ -478,3 +478,30 @@
   font: inherit;
   font-size: 12px;
 }
+
+/* SPEC §4.6: the unsigned warning in the sheet header. */
+.dapps-unsigned {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+/* providers/files.md §8.8: the storage prompt's presets. */
+.dapps-storage-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.dapps-storage-preset {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+.dapps-storage-preset:hover {
+  border-color: var(--accent, currentColor);
+}

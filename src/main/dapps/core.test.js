@@ -485,7 +485,12 @@ describe('window.dapp core', () => {
       data: { reason: 'update_pending' },
     });
     const m = (await request(guest2, 'dapp_getManifest')).result;
-    expect(m).toMatchObject({ version: '1.0.0', updatePending: true, pendingVersion: '2.0.0' });
+    expect(m).toMatchObject({
+      version: '1.0.0',
+      pending: 'update',
+      updatePending: true,
+      pendingVersion: '2.0.0',
+    });
 
     const model = core.pendingModel('dev:core:8080');
     expect(model.addedRows.map((r) => r.id)).toEqual(['files:write-shared']);
@@ -787,6 +792,13 @@ describe('window.dapp core', () => {
       { force: true }
     );
     expect(dappsStore.get('dev:core:8080').pending.kind).toBe('missing');
+    // §7.4: the record is still returned, and `pending` says why calls are blocked.
+    expect((await request(guest, 'dapp_getManifest')).result).toMatchObject({
+      version: '1.0.0',
+      reference: 'ipfs:bafyrecorded',
+      pending: 'missing',
+      updatePending: false,
+    });
     expect(core.resolvePending('dev:core:8080', 'approve')).toEqual({ ok: true, acknowledged: true });
     const rec = dappsStore.get('dev:core:8080');
     expect(rec.reference).toBe('ipfs:bafyrecorded');
@@ -870,6 +882,164 @@ describe('window.dapp core', () => {
       webContents.getAllWebContents = () => [];
       shipped.providerStatuses.mockReturnValue({ swarm: { status: 'available' }, radicle: { status: 'available' } });
     }
+  });
+
+  test('a requested scope must be compatible with the manifest\'s (§6.4, P56)', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await request(guest, 'dapp_getManifest');
+    // An exact type under the manifest's wildcard narrows the grant.
+    const g = await addCore(guest, [{ id: 'files:read-shared', scope: { types: ['image/png'] } }]);
+    expect(g.capabilities[0].scope).toEqual({ types: ['image/png'] });
+    // Equal plus narrower entries are compatible; an omitted filter means the
+    // manifest's; a type outside the manifest's wildcard is not_in_manifest.
+    chromeSent.length = 0;
+    expect(
+      (await addCore(guest, [{ id: 'files:read-shared', scope: { types: ['image/*', 'image/png'] } }]))
+        .capabilities[0].scope
+    ).toEqual({ types: ['image/*', 'image/png'] });
+    expect(
+      (await addCore(guest, [{ id: 'files:read-shared', scope: { authors: ['user'] } }]))
+        .capabilities[0].scope
+    ).toEqual({ types: ['image/*'], authors: ['user'] });
+    expect(
+      (
+        await request(guest, 'dapp_requestCapabilities', {
+          capabilities: [{ id: 'files:read-shared', scope: { types: ['application/pdf'] } }],
+        })
+      ).error
+    ).toMatchObject({ code: 4100, data: { reason: 'not_in_manifest' } });
+    // The scoped row says its scope in plain words (providers/files.md §9.1).
+    const rows = chromeSent.filter(([, p]) => p.kind === 'consent').map(([, p]) => p.model.rows[0]);
+    expect(rows.map((r) => r.label)).toEqual([
+      'Read images and PNG files in your shared folder',
+      'Read your own images in your shared folder',
+    ]);
+  });
+
+  test('a rotation endorsed by the recorded key is an ordinary update; any other key change is a warning (§4.6, §5.7, P57)', async () => {
+    const { signManifest } = require('./manifest-signature');
+    const crypto = require('crypto');
+    const seedA = crypto.randomBytes(32);
+    const seedB = crypto.randomBytes(32);
+    const seedC = crypto.randomBytes(32);
+    const url = 'http://core.localhost:8080/freedom-manifest.json';
+    const serve = (m) => {
+      fetchResponses[url] = { status: 200, body: MANIFEST_BYTES(m) };
+    };
+    const check = () =>
+      core._internals.checkSite(
+        { key: 'dev:core:8080', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
+        makeSession(),
+        { force: true }
+      );
+    const signedA = signManifest(manifestV1, seedA);
+    serve(signedA);
+    const guest = makeGuest('http://core.localhost:8080/');
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:private' }]);
+    expect(dappsStore.get('dev:core:8080').publicKey).toBe(signedA.publicKey);
+
+    // B, endorsed by A: an update, grants survive, the record moves to B on OK.
+    const rotated = signManifest({ ...manifestV1, version: '1.1.0' }, seedB, seedA);
+    serve(rotated);
+    await check();
+    let rec = dappsStore.get('dev:core:8080');
+    expect(rec.pending).toMatchObject({ kind: 'update', keyRotated: true });
+    expect((await request(guest, 'dapp_getManifest')).result).toMatchObject({
+      pending: 'update',
+      updatePending: true,
+    });
+    expect(core.pendingModel('dev:core:8080').signing).toEqual({
+      from: signedA.publicKey,
+      to: rotated.publicKey,
+      rotated: true,
+    });
+    expect(core.resolvePending('dev:core:8080', 'approve', []).applied).toBe(true);
+    rec = dappsStore.get('dev:core:8080');
+    expect(rec.publicKey).toBe(rotated.publicKey);
+    expect(grants.getGrant('dev:core:8080').capabilities.map((c) => c.id)).toEqual(['files:private']);
+    expect(activity.get('dev:core:8080')[0].target).toContain('signing key rotated');
+
+    // C endorsed by A (not the recorded key any more): one hop only, a key change.
+    serve(signManifest({ ...manifestV1, version: '1.2.0' }, seedC, seedA));
+    await check();
+    expect(dappsStore.get('dev:core:8080').pending).toMatchObject({ kind: 'key-change' });
+    expect((await request(guest, 'dapp_getManifest')).result).toMatchObject({
+      pending: 'key-change',
+      updatePending: false,
+    });
+    expect(grants.getGrant('dev:core:8080').capabilities).toEqual([]);
+  });
+
+  test('a shared write over the allowance raises the storage prompt; a preset lets it through, Not now is 4300 and cached (files.md §8.8, P58)', async () => {
+    const GiB = 1024 * 1024 * 1024;
+    const guest = makeGuest('http://core.localhost:8080/');
+    await request(guest, 'dapp_getManifest');
+    fetchResponses['http://core.localhost:8080/freedom-manifest.json'] = {
+      status: 200,
+      body: MANIFEST_BYTES({
+        ...manifestV1,
+        capabilities: { files: { 'write-shared': { why: 'Writes.' } } },
+      }),
+    };
+    core._internals.siteCache.clear();
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:write-shared' }]);
+    grants.setSharedAllowance('dev:core:8080', 1024);
+    let gestureAt = Date.now();
+    core._internals.setGestureProbe(() => gestureAt);
+    const write = (name) =>
+      request(guest, 'files_write', {
+        root: 'shared',
+        name,
+        data: 'x'.repeat(2048),
+        type: 'text/plain',
+      });
+    chromeSent.length = 0;
+    const p1 = write('a.txt');
+    await new Promise((r) => setTimeout(r, 10));
+    const [, prompt] = chromeSent[chromeSent.length - 1];
+    expect(prompt.kind).toBe('storage');
+    expect(prompt.model).toMatchObject({
+      key: 'dev:core:8080',
+      fileName: 'a.txt',
+      size: 2048,
+      allowance: 1024,
+      used: 0,
+      needed: 2048,
+      cap: 8 * GiB,
+      presets: [GiB, 2 * GiB, 4 * GiB, 8 * GiB],
+    });
+    await handlers['dapps:prompt-answer']({}, { token: prompt.token, answer: { outcome: 'set', bytes: GiB } });
+    expect((await p1).result.size).toBe(2048);
+    expect(grants.getSharedAllowance('dev:core:8080')).toBe(GiB);
+    // Only the figure changed: no grant, no activity beyond the write itself.
+    expect(activity.get('dev:core:8080').map((e) => e.action)).toEqual(['write', 'added']);
+
+    // Not now: 4300 dapp_quota, and the decline is cached for the document.
+    grants.setSharedAllowance('dev:core:8080', 1024);
+    chromeSent.length = 0;
+    const p2 = write('b.txt');
+    await new Promise((r) => setTimeout(r, 10));
+    const [, prompt2] = chromeSent[chromeSent.length - 1];
+    expect(prompt2.kind).toBe('storage');
+    await handlers['dapps:prompt-answer']({}, { token: prompt2.token, answer: { outcome: 'decline' } });
+    expect((await p2).error).toMatchObject({ code: 4300, data: { reason: 'dapp_quota' } });
+    chromeSent.length = 0;
+    expect((await write('c.txt')).error).toMatchObject({ code: 4300, data: { reason: 'dapp_quota' } });
+    expect(chromeSent).toHaveLength(0);
+
+    // Navigation forgets the decline; without a recent gesture the write fails as before, no prompt.
+    guest.emit('did-navigate');
+    gestureAt = Date.now() - 61000;
+    expect((await write('d.txt')).error).toMatchObject({ code: 4300, data: { reason: 'dapp_quota' } });
+    expect(chromeSent).toHaveLength(0);
+    // Nor when the allowance already equals the cap, or the write would not fit the pool.
+    gestureAt = Date.now();
+    grants.setPoolCap(1024);
+    expect((await write('e.txt')).error).toMatchObject({ code: 4300, data: { reason: 'dapp_quota' } });
+    expect(chromeSent).toHaveLength(0);
+    core._internals.setGestureProbe(() => null);
   });
 
   test('files_getQuota shows the pool only to a dapp holding a shared row (N3)', async () => {

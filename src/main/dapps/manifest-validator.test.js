@@ -139,6 +139,34 @@ describe('validateManifest', () => {
     ).toBe(true);
   });
 
+  test('$schema is allowed in the served file only (§4.2, P60)', () => {
+    const url = 'https://freedom.example/schemas/freedom-manifest-2.schema.json';
+    expect(validateManifest({ ...base(), $schema: url }).ok).toBe(true);
+    expect(validateManifest({ ...base(), $schema: url }, { scheme: 'ipfs' }).ok).toBe(true);
+    expect(validateManifest({ ...base(), $schema: 1 }).ok).toBe(false);
+    const web3 = { ...base(), icon: 'data:image/png;base64,AAAA', $schema: url };
+    expect(validateManifest(web3, { scheme: 'web3', form: 'inline' }).errors).toEqual([
+      '$schema: not allowed in an inline manifest',
+    ]);
+    const inline = Buffer.from(JSON.stringify(web3));
+    expect(parseManifest(inline, { scheme: 'web3', form: 'inline' }).ok).toBe(false);
+  });
+
+  test('rotation needs publicKey and the two multibase fields (§4.6, P57)', () => {
+    const key = 'z' + 'A'.repeat(44);
+    const sig = 'z' + 'A'.repeat(88);
+    expect(validateManifest({ ...base(), rotation: { from: key, signature: sig } }).errors).toEqual([
+      'rotation: needs publicKey',
+    ]);
+    const signed = { ...base(), publicKey: key, signature: sig };
+    expect(validateManifest({ ...signed, rotation: { from: key, signature: sig } }).ok).toBe(true);
+    expect(validateManifest({ ...signed, rotation: { from: key } }).ok).toBe(false);
+    expect(validateManifest({ ...signed, rotation: { from: key, signature: sig, x: 1 } }).ok).toBe(
+      false
+    );
+    expect(validateManifest({ ...signed, rotation: 'yes' }).ok).toBe(false);
+  });
+
   test('more than 64 capabilities is rejected', () => {
     const m = base();
     m.capabilities = {};

@@ -38,6 +38,9 @@ const truncateKey = (key) =>
 const monogram = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?';
 
 /** SPEC §4.2: the host is older than the manifest's minSpecVersion. */
+// SPEC §4.6: the one warning an unsigned dapp carries wherever its signing state is named.
+const UNSIGNED_WARNING = 'This dapp is not signed by its author.';
+
 const needsNewerLine = (minSpecVersion) =>
   minSpecVersion
     ? `Needs Freedom spec ${minSpecVersion} or newer`
@@ -406,10 +409,18 @@ function rowElement(row, { ticked, showAlways }) {
     why.title = "The dapp's own words";
     wrap.appendChild(why);
   }
+  // providers/files.md §9.1: the row's own words carry the scope in plain
+  // language (the label); the exact types and the authors' keys sit beneath,
+  // so a name on the label has its key one line down.
   if (row.scope && (row.scope.types?.length || row.scope.authors?.length)) {
     const parts = [];
-    if (row.scope.types?.length) parts.push(`Only: ${row.scope.types.join(', ')}`);
-    if (row.scope.authors?.length) parts.push(`from: ${row.scope.authors.join(', ')}`);
+    if (row.scope.types?.length) parts.push(`Types: ${row.scope.types.join(', ')}`);
+    if (row.scope.authors?.length) {
+      const authors = row.scopeAuthors?.length
+        ? row.scopeAuthors.map((a) => (a.name ? `${a.id} (${a.name})` : a.id))
+        : row.scope.authors;
+      parts.push(`Authors: ${authors.join(', ')}`);
+    }
     wrap.appendChild(el('div', 'dapps-sheet-row-scope', parts.join('; ')));
   }
   if (row.disclosure) wrap.appendChild(el('div', 'dapps-sheet-row-disclosure', row.disclosure));
@@ -465,11 +476,15 @@ function fillHeader(model, title) {
     t.dataset.kind = 'dev';
     els.tags.appendChild(t);
   }
-  if (model.signed || (model.signing && model.signing.to)) {
-    const t = el('span', 'dapps-tag', 'signed');
+  const signed = Boolean(model.signed || (model.signing && model.signing.to));
+  if (signed) {
+    const t = el('span', 'dapps-tag', model.signing?.rotated ? 'signed · key rotated' : 'signed');
     t.dataset.kind = 'signed';
     els.tags.appendChild(t);
   }
+  // SPEC §4.6, §6.5: the header names the signing state; unsigned is a warning.
+  if (els.unsigned) els.unsigned.hidden = signed;
+  els.approve.hidden = false;
   // SPEC §6.5, §4.2: the marker is part of the header; nothing is blocked.
   if (model.needsNewerHost) {
     const t = el('span', 'dapps-tag', needsNewerLine(model.minSpecVersion));
@@ -519,6 +534,43 @@ function showConsentSheet(prompt) {
 }
 
 
+/**
+ * providers/files.md §8.8: a shared write over the dapp's allowance asks the
+ * user for a figure. One tap on a preset sets the allowance and the write
+ * proceeds; Not now, the timeout or a closed sidebar fail it as `4300`.
+ */
+function showStoragePrompt(prompt) {
+  const { model } = prompt;
+  fillHeader(model, `${model.name || 'This dapp'} needs more storage`);
+  els.intro.textContent = `Writing ${model.fileName} (${fmtBytes(model.size)}) needs ${fmtBytes(model.needed)} of shared storage; the dapp's allowance is ${fmtBytes(model.allowance)} (${fmtBytes(model.used)} used). Total dapp storage is ${fmtBytes(model.cap)}, set in this pane.`;
+  els.rows.replaceChildren();
+  const presets = el('div', 'dapps-storage-presets');
+  presets.dataset.test = 'dapp-storage-presets';
+  for (const bytes of model.presets) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'dapps-storage-preset';
+    b.dataset.bytes = String(bytes);
+    b.textContent = `Allow ${fmtBytes(bytes)}`;
+    b.onclick = () => answer({ outcome: 'set', bytes });
+    presets.appendChild(b);
+  }
+  els.rows.appendChild(presets);
+  els.notes.replaceChildren();
+  els.notes.appendChild(
+    el('p', null, 'This sets the allowance on the details page; it grants nothing else.')
+  );
+  els.approve.hidden = true;
+  els.reject.textContent = 'Not now';
+  els.reject.onclick = () => answer({ outcome: 'decline' });
+  if (promptIsForActiveTab(prompt)) presentSheet();
+}
+
+function showPrompt(prompt) {
+  if (prompt.kind === 'storage') showStoragePrompt(prompt);
+  else showConsentSheet(prompt);
+}
+
 /** §6.7: a sheet is bound to its tab; a prompt from another tab waits in the indicator. */
 function promptIsForActiveTab(prompt) {
   if (!prompt || prompt.tabWebContentsId === undefined || prompt.tabWebContentsId === null)
@@ -548,7 +600,7 @@ function answer(value) {
 function showCurrentSheet() {
   if (!currentPrompt) return;
   // Re-render rather than re-show: a notice may have reused the sheet's markup.
-  if (currentPrompt.kind === 'consent' && currentPrompt.token) showConsentSheet(currentPrompt);
+  if (currentPrompt.token) showPrompt(currentPrompt);
   else presentSheet();
 }
 
@@ -621,7 +673,12 @@ async function showPendingNotice(key) {
       hideSheet();
     };
   } else {
-    els.intro.textContent = `Version ${model.fromVersion || '?'} → ${model.toVersion || '?'}. Tick any new access you allow; nothing new is granted silently.`;
+    // SPEC §5.3: the notice opens with one plain sentence; an unsigned dapp's
+    // carries the §4.6 warning (also shown in the header).
+    const opening = model.signed
+      ? "This dapp's contents have been changed by its author."
+      : `This dapp has changed since you added it. ${UNSIGNED_WARNING}`;
+    els.intro.textContent = `${opening} Version ${model.fromVersion || '?'} → ${model.toVersion || '?'}. Tick any new access you allow; nothing new is granted silently.`;
     // Added rows and widened scopes alike: unticked until the user ticks them (§5.3).
     for (const row of model.addedRows)
       els.rows.appendChild(rowElement(row, { ticked: false, showAlways: true }));
@@ -640,7 +697,18 @@ async function showPendingNotice(key) {
           `Scope changed in the manifest: ${model.changedScope.join(', ')}. A wider scope is a row above to tick; a narrower one bounds the grant on OK. Always-allow is reset either way.`
         )
       );
-    els.notes.appendChild(el('p', null, `Signing: ${model.signing.to ? 'signed' : 'unsigned'}`));
+    // §5.7: the signing state, saying so when the key rotated with the old key's endorsement.
+    els.notes.appendChild(
+      el(
+        'p',
+        null,
+        model.signing.to
+          ? model.signing.rotated
+            ? 'Signing: signed; the signing key rotated, endorsed by the previous key'
+            : 'Signing: signed by the same key'
+          : `Signing: ${UNSIGNED_WARNING}`
+      )
+    );
     const refs = el(
       'p',
       'dapps-diff-refs',
@@ -701,6 +769,7 @@ export function initDappsUi() {
     key: document.getElementById('dapp-sheet-key'),
     copy: document.getElementById('dapp-sheet-copy'),
     tags: document.getElementById('dapp-sheet-tags'),
+    unsigned: document.getElementById('dapp-sheet-unsigned'),
     icon: document.getElementById('dapp-sheet-icon'),
     name: document.getElementById('dapp-sheet-name'),
     description: document.getElementById('dapp-sheet-description'),
@@ -735,7 +804,7 @@ export function initDappsUi() {
   api().onPrompt((payload) => {
     if (!payload || !payload.token) return;
     currentPrompt = payload;
-    if (payload.kind === 'consent') showConsentSheet(payload);
+    showPrompt(payload);
     refreshSiteState();
   });
   api().onPromptWithdrawn(({ token }) => {
@@ -793,14 +862,19 @@ export function initDappsUi() {
     if (currentPrompt && currentPrompt.token && !localNotice) {
       const forThisTab = promptIsForActiveTab(currentPrompt);
       if (sheetVisible() && !forThisTab) hideSheet();
-      else if (!sheetVisible() && forThisTab && currentPrompt.kind === 'consent')
-        showConsentSheet(currentPrompt);
+      else if (!sheetVisible() && forThisTab) showPrompt(currentPrompt);
     }
     refreshSiteState();
   });
   document.addEventListener('sidebar-opened', () => {
     refreshSiteState();
     refreshSummary();
+  });
+  // providers/files.md §8.8: closing the sidebar answers the storage prompt
+  // with Not now (a consent sheet, by contrast, keeps waiting, §6.7).
+  document.addEventListener('sidebar-closed', () => {
+    if (currentPrompt && currentPrompt.token && currentPrompt.kind === 'storage')
+      answer({ outcome: 'decline' });
   });
   window.addEventListener('settings:updated', (e) => {
     settingsCache = e.detail || settingsCache;

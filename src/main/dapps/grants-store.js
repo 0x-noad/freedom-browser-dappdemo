@@ -27,6 +27,9 @@ const { isDevKey } = require('./dapp-key');
 const GiB = 1024 * 1024 * 1024;
 const DEFAULT_POOL_CAP = 8 * GiB;
 const DEFAULT_ALLOWANCE = 1 * GiB;
+// providers/files.md §8.8: the allowance presets of the details page and the
+// storage prompt (the pane holds the cap's own, 4 / 8 / 16 / 32 GB).
+const ALLOWANCE_PRESETS = [1, 2, 4, 8].map((n) => n * GiB);
 
 const store = createJsonStore('dapp-grants.json', () => ({
   version: 1,
@@ -261,6 +264,7 @@ function _reset() {
 module.exports = {
   DEFAULT_POOL_CAP,
   DEFAULT_ALLOWANCE,
+  ALLOWANCE_PRESETS,
   getGrant,
   isAdded,
   heldRow,

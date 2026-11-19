@@ -122,7 +122,7 @@
       "alwaysAllow": "eligible",
       "needsIdentityVault": true,
       "scope": null,
-      "consentString": "Sign Swarm chunks with that identity",
+      "consentString": "Sign Swarm chunks with an identity for this dapp",
       "methods": ["swarm_getSigningIdentity", "swarm_writeSingleOwnerChunk"],
       "methodsNote": "Always-allow = autoApprove.signing.",
       "events": []

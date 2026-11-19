@@ -143,13 +143,59 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   shown in `freedom://files` as **Agent log** with its own Clear; a dapp's
   activity log never carries Agent entries.
 
+## After the spec's 2026-11-19 commits (P43–P62)
+
+- `dapp_getManifest` carries `pending` (`update`, `missing`, `invalid` or
+  `key-change`) while a §5 notice is unanswered, and `updatePending` is its
+  `update` case alone; an added dapp gets its record back even while the new
+  build's manifest is missing or invalid (§7.4, P48).
+- A requested scope must be compatible with the manifest's (§6.4, P56):
+  equal or narrower, an exact type under a manifest wildcard, authors a
+  subset; a filter the request omits means the manifest's. The grant carries
+  the requested scope (the sheet answers with ids and ticks only).
+- Key rotation (§4.6, §5.7, P57): a manifest whose `rotation.from` is the
+  recorded key and verifies is an ordinary update whose notice says the key
+  rotated; OK records the new key and every grant survives. One hop: a
+  rotation endorsed by any other key is the key-change warning as before.
+  `manifest-signature.js` signs with `rotateFrom` and verifies `rotation`;
+  the fetcher reports a verified rotation as `rotation: { from }` and ignores
+  one that does not verify.
+- `$schema` (a string) is accepted in the served manifest and ignored;
+  inline on `web3://` it is a manifest error (§4.2, P60).
+- The storage prompt (providers/files.md §8.8, P58): a `shared` write,
+  `writeJson` or copy over the allowance, when the allowance is below the
+  cap and the write fits the pool, asks in the Dapps pane ("<name> needs
+  more storage") with the presets above the allowance that fit the write
+  (the cap itself when it is not a preset); one tap sets the allowance and
+  the write proceeds. Not now, the 300 s timeout or closing the sidebar
+  reject `4300 dapp_quota` and cache the decline for the document. No prompt
+  without a user gesture in the last 60 s (the guest's input stream,
+  `external-protocol.js` `lastUserGestureAt`), under Agent custody, on
+  `private`, or when nothing would fit.
+- A scoped `files:read-shared` row says its scope in plain words
+  (providers/files.md §9.1, P61): "Read PNG, JPEG and MP3 files in your
+  shared folder", "Read images in your shared folder", "Read files from
+  Gallery in your shared folder", "Read your own files in your shared
+  folder"; the exact types and the authors' keys (with names) sit beneath.
+- The update notice opens with a plain sentence (§5.3, P62): signed, same
+  key or rotated, "This dapp's contents have been changed by its author.";
+  unsigned, "This dapp has changed since you added it." plus the §4.6
+  warning "This dapp is not signed by its author.", which an unsigned dapp
+  also carries on the consent-sheet header and in the details page's Signing
+  key row.
+- Copied from the spec: `registry.json` (the `swarm:signing` consent string,
+  P55). Already as the spec says: the tile badge "needs a newer Freedom"
+  (P43), the activity-log list (P44), `*_requestAccess` 300 s when it opens
+  the sheet (P49), quota defaults for a site without a record even with the
+  store unavailable (P50), the Files `limits` keys (P51).
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in
 order with no one at the keyboard: lint, the dapps, Swarm, Radicle and renderer
 unit suites with the fixture tools, the harness specs (`test-e2e/dapps*.spec.js`,
 including the fixtures' manual checks, the slow Files checks and the §8.1
-store warnings), and the local live runs: Swarm on `bee dev` behind
+store warnings and the storage prompt), and the local live runs: Swarm on `bee dev` behind
 `test-dapps/_tools/bee-dev-shim.js` with deferred uploads (the whole write
 battery, GSOC included), Radicle on the isolated node, IPFS on a throwaway
 Kubo, and the wallet connection with a seeded vault. `--network` adds the

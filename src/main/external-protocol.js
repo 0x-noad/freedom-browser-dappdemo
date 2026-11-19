@@ -355,6 +355,18 @@ function trackUserGestures(contents) {
  * the same budget, as Chromium's single transient activation is spent by
  * whichever of the two asks first.
  */
+/**
+ * When `contents` last saw an activating input, in ms since epoch, or null.
+ * Unlike `consumeUserGesture` this spends nothing: the Files storage prompt
+ * (providers/files.md §8.8) only asks whether the user has touched the page
+ * lately, and the gesture must stay for the external-protocol check.
+ */
+function lastUserGestureAt(contents) {
+  if (!contents) return null;
+  const at = lastUserGesture.get(contents);
+  return typeof at === 'number' ? at : null;
+}
+
 function consumeUserGesture(contents, now = Date.now()) {
   if (!contents) return false;
   const at = lastUserGesture.get(contents);
@@ -450,6 +462,7 @@ module.exports = {
   isActivatingInput,
   trackUserGestures,
   consumeUserGesture,
+  lastUserGestureAt,
   handlerNameForScheme,
   launchExternal,
   openFromAddressBar,

@@ -124,11 +124,15 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
   await expect(
     window.locator('.dapps-sheet-row[data-id="files:read-shared"] .dapps-sheet-row-scope')
   ).toContainText('image/*, application/json');
-  for (const id of ['files:private', 'files:read-shared', 'files:write-shared']) {
+  for (const id of ['files:private', 'files:write-shared']) {
     await expect(window.locator(`.dapps-sheet-row[data-id="${id}"]`)).toContainText(
       cap(id).consentString
     );
   }
+  // providers/files.md §9.1: a scoped read row says its scope in plain words.
+  await expect(window.locator('.dapps-sheet-row[data-id="files:read-shared"]')).toContainText(
+    'Read images and JSON files in your shared folder'
+  );
   expect(await window.locator('#dapp-sheet-rows input[data-role="always-allow"]').count()).toBe(0);
   await window.locator('#dapp-sheet-approve').click();
   await expect(sheet).toBeHidden();

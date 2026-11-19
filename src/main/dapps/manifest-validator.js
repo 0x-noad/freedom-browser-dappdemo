@@ -57,6 +57,8 @@ const TOP_FIELDS = new Set([
   'minSpecVersion',
   'publicKey',
   'signature',
+  'rotation',
+  '$schema',
 ]);
 
 const URL_RE = /^[a-z][a-z0-9+.-]*:\/\/[^\s]+$/;
@@ -191,6 +193,13 @@ function validateManifest(value, opts = {}) {
   for (const k of Object.keys(value)) {
     if (!TOP_FIELDS.has(k)) errors.push(`${k}: unknown field`);
   }
+  // §4.2: `$schema` is the editor's hint, ignored by the host, allowed in the
+  // served file only; inline on web3:// it is a manifest error.
+  if (value.$schema !== undefined) {
+    if (typeof value.$schema !== 'string') errors.push('$schema: must be a string');
+    else if (opts.form === 'inline' || opts.scheme === 'web3')
+      errors.push('$schema: not allowed in an inline manifest');
+  }
   if (value.schema !== 'freedom-manifest/2') errors.push('schema: must be "freedom-manifest/2"');
   str(errors, value, 'name', LIMITS.name, true);
   str(errors, value, 'description', LIMITS.description, true);
@@ -249,6 +258,20 @@ function validateManifest(value, opts = {}) {
     if (value.signature !== undefined && !SIGNATURE_RE.test(String(value.signature)))
       errors.push('signature: must be multibase base58btc');
   }
+  if (value.rotation !== undefined) {
+    // §4.6: the previous key's endorsement of `publicKey`; needs `publicKey`.
+    if (value.publicKey === undefined) errors.push('rotation: needs publicKey');
+    if (!isPlainObject(value.rotation)) errors.push('rotation: must be an object');
+    else {
+      for (const k of Object.keys(value.rotation)) {
+        if (k !== 'from' && k !== 'signature') errors.push(`rotation.${k}: unknown field`);
+      }
+      if (!PUBLIC_KEY_RE.test(String(value.rotation.from)))
+        errors.push('rotation.from: must be multibase base58btc');
+      if (!SIGNATURE_RE.test(String(value.rotation.signature)))
+        errors.push('rotation.signature: must be multibase base58btc');
+    }
+  }
 
   if (errors.length) return { ok: false, errors };
   return { ok: true, manifest: value, capabilityIds: ids, unknownProviders };
@@ -269,7 +292,7 @@ function parseManifest(bytes, { scheme, form = 'served' } = {}) {
   } catch {
     return { ok: false, errors: ['manifest: not JSON'] };
   }
-  return validateManifest(parsed, { scheme });
+  return validateManifest(parsed, { scheme, form });
 }
 
 /**

@@ -58,6 +58,17 @@ const FILES_WRITE_METHODS = new Set([
 let settingsStore = null;
 let isPrivateWebContents = () => false;
 let isAgentPage = () => false;
+// providers/files.md §8.8: the storage prompt is shown only when the page saw
+// a user gesture in the last minute; the guest's input stream is tracked by
+// external-protocol.js for the same reason.
+const STORAGE_GESTURE_WINDOW_MS = 60000;
+let lastUserGestureAt = (guest) => {
+  try {
+    return require('../external-protocol').lastUserGestureAt(guest);
+  } catch {
+    return null;
+  }
+};
 const broker = new PromptBroker();
 const callBudget = new RateLimiter({ maxCalls: 600 });
 const byteBudget = new RateLimiter({ maxCalls: Infinity, maxBytes: 512 * 1024 * 1024 });
@@ -103,13 +114,18 @@ function devRealmOn() {
 function docState(guest) {
   let s = docStates.get(guest);
   if (!s) {
-    s = { declined: 0, subscriptions: new Map(), nextSub: 1 };
+    s = { declined: 0, storageDeclined: false, subscriptions: new Map(), nextSub: 1 };
     docStates.set(guest, s);
   }
   if (!watchedGuests.has(guest)) {
     watchedGuests.add(guest);
     const reset = () => {
-      docStates.set(guest, { declined: 0, subscriptions: new Map(), nextSub: 1 });
+      docStates.set(guest, {
+        declined: 0,
+        storageDeclined: false,
+        subscriptions: new Map(),
+        nextSub: 1,
+      });
     };
     guest.on('did-navigate', reset);
     guest.on('destroyed', () => docStates.delete(guest));
@@ -232,11 +248,17 @@ function reconcile(desc, rec, result) {
     rec.pending.status === result.status;
   if (pendingSame) return;
   let kind;
+  let keyRotated = false;
   if (result.status !== 'ok') kind = result.status === 'absent' ? 'missing' : 'invalid';
-  else if ((rec.publicKey || null) !== (result.publicKey || null)) kind = 'key-change';
-  else kind = 'update';
+  else if ((rec.publicKey || null) !== (result.publicKey || null)) {
+    // §4.6, §5.7: a rotation whose `from` is the recorded key (and verified in
+    // the fetcher) is an ordinary update; anything else is a key change.
+    keyRotated = Boolean(rec.publicKey && result.rotation && result.rotation.from === rec.publicKey);
+    kind = keyRotated ? 'update' : 'key-change';
+  } else kind = 'update';
   const pending = {
     kind,
+    keyRotated,
     status: result.status,
     reference: result.reference || null,
     manifest: result.manifest || null,
@@ -387,19 +409,92 @@ filesService.on('changed', (e) => {
 // Consent (§6.4–§6.7)
 // ---------------------------------------------------------------------------
 
+// providers/files.md §9.1: common names for the types a scoped read row names;
+// a type the host has no name for is shown as written.
+const TYPE_NAMES = {
+  'image/*': 'images',
+  'audio/*': 'audio',
+  'video/*': 'videos',
+  'text/*': 'text files',
+  'font/*': 'fonts',
+  'image/png': 'PNG',
+  'image/jpeg': 'JPEG',
+  'image/gif': 'GIF',
+  'image/webp': 'WebP',
+  'image/svg+xml': 'SVG',
+  'image/avif': 'AVIF',
+  'audio/mpeg': 'MP3',
+  'audio/ogg': 'Ogg audio',
+  'audio/wav': 'WAV',
+  'audio/flac': 'FLAC',
+  'audio/mp4': 'M4A',
+  'video/mp4': 'MP4',
+  'video/webm': 'WebM',
+  'application/pdf': 'PDF',
+  'application/json': 'JSON',
+  'application/zip': 'ZIP',
+  'text/plain': 'plain text',
+  'text/markdown': 'Markdown',
+  'text/html': 'HTML',
+  'text/csv': 'CSV',
+  'font/woff2': 'WOFF2',
+};
+const GROUP_TYPES = new Set(['image/*', 'audio/*', 'video/*', 'text/*', 'font/*']);
+
+function joinWords(items) {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** The authors a scope names, each with the added dapp's name when there is one (§9.1). */
+function scopeAuthorsFor(scope) {
+  if (!Array.isArray(scope?.authors) || !scope.authors.length) return [];
+  return scope.authors.map((id) => {
+    if (id === 'user' || id === 'agent') return { id, name: null };
+    const rec = dappsStore.get(id);
+    return { id, name: rec ? rec.manifest?.name || rec.name || null : null };
+  });
+}
+
+/**
+ * providers/files.md §9.1: the `files:read-shared` row's own words say its
+ * scope in plain language: "Read PNG, JPEG and MP3 files in your shared
+ * folder", "Read images in your shared folder", "Read files from Gallery in
+ * your shared folder", "Read your own files in your shared folder".
+ */
+function readSharedLabel(scope, fallback) {
+  const types = Array.isArray(scope?.types) ? scope.types : [];
+  const authors = scopeAuthorsFor(scope);
+  if (!types.length && !authors.length) return fallback;
+  let what = 'files';
+  if (types.length) {
+    const names = types.map((t) => TYPE_NAMES[t] || t);
+    what = types.every((t) => GROUP_TYPES.has(t)) ? joinWords(names) : `${joinWords(names)} files`;
+  }
+  if (authors.length === 1 && authors[0].id === 'user') return `Read your own ${what} in your shared folder`;
+  if (authors.length === 1 && authors[0].id === 'agent')
+    return `Read Freedom Agent's ${what} in your shared folder`;
+  const from = authors.length
+    ? ` from ${joinWords(authors.map((a) => (a.id === 'user' ? 'you' : a.id === 'agent' ? 'Freedom Agent' : a.name || a.id)))}`
+    : '';
+  return `Read ${what}${from} in your shared folder`;
+}
+
 function consentRowFor(id, manifestRow, scope, held) {
   const cap = registry.getCapability(id);
   const provider = registry.providerOf(id);
   const meta = registry.providers[provider];
+  const label = cap?.consentString || id;
   return {
     id,
     provider,
     providerName: meta?.displayName || provider,
     experimental: meta ? meta.status !== 'stable' : false,
-    label: cap?.consentString || id,
+    label: id === 'files:read-shared' ? readSharedLabel(scope, label) : label,
     why: manifestRow?.why || '',
     tier: cap?.tier || null,
     scope: scope || null,
+    scopeAuthors: id === 'files:read-shared' ? scopeAuthorsFor(scope) : [],
     disclosure: cap?.mandatoryDisclosure || null,
     sheetNote: meta?.sheetNote || null,
     alwaysAllowEligible: registry.alwaysAllowEligible(id),
@@ -415,13 +510,13 @@ function manifestRowFor(manifest, id) {
   return manifest?.capabilities?.[provider]?.[name] || null;
 }
 
-/** True when every value `inner` names is allowed by `outer` (an absent list allows everything). */
+/** True when every value `inner` names is allowed by `outer` (an absent list allows everything; §6.4 compatibility). */
 function scopeWithin(inner, outer) {
   for (const field of ['types', 'authors']) {
     const out = outer?.[field];
     if (!Array.isArray(out) || out.length === 0) continue;
     const inn = inner?.[field];
-    if (!Array.isArray(inn) || inn.some((v) => !out.includes(v))) return false;
+    if (!Array.isArray(inn) || inn.some((v) => !scopeValueAllowed(field, v, out))) return false;
   }
   return true;
 }
@@ -442,20 +537,42 @@ function requireScopeShape(id, scope) {
   return scope;
 }
 
-/** The effective scope of a request against its manifest row, or throws not_in_manifest. */
+/**
+ * True when `value` is admitted by the scope list `allowed` (§6.4): equal to
+ * an entry, or, for `types`, an exact type under one of its wildcards
+ * (`image/png` under `image/*`). A wildcard is admitted only by itself.
+ */
+function scopeValueAllowed(field, value, allowed) {
+  if (allowed.includes(value)) return true;
+  if (field !== 'types' || typeof value !== 'string' || value.endsWith('/*')) return false;
+  const slash = value.indexOf('/');
+  return slash > 0 && allowed.includes(`${value.slice(0, slash)}/*`);
+}
+
+/**
+ * The effective scope of a request against its manifest row (§6.4): a
+ * requested scope must be compatible with the manifest's, equal or narrower,
+ * admitting nothing the manifest's does not; a filter the request omits means
+ * the manifest's filter, not everything. Throws `not_in_manifest` otherwise.
+ */
 function effectiveScope(id, requested, manifestRow) {
   const m = manifestRow?.scope || null;
   if (!requested) return m;
   if (!m) return requested;
+  const out = {};
   for (const field of ['types', 'authors']) {
-    if (Array.isArray(m[field]) && m[field].length) {
-      const req = requested[field];
-      if (!Array.isArray(req) || req.some((v) => !m[field].includes(v))) {
-        throw E.unauthorized('not_in_manifest');
-      }
+    const allowed = Array.isArray(m[field]) && m[field].length ? m[field] : null;
+    const req = Array.isArray(requested[field]) && requested[field].length ? requested[field] : null;
+    if (!req) {
+      if (allowed) out[field] = allowed;
+      continue;
     }
+    if (allowed && req.some((v) => !scopeValueAllowed(field, v, allowed))) {
+      throw E.unauthorized('not_in_manifest');
+    }
+    out[field] = req;
   }
-  return requested;
+  return Object.keys(out).length ? out : null;
 }
 
 async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
@@ -523,7 +640,15 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     endSubscriptionsFor(guest, unticked);
     activity.record(key, { provider: 'core', action: 'revoked', target: unticked.join(', ') });
   }
-  applyAdd(desc, gov, ticked);
+  // The sheet answers with ids and ticks; the scope each row carries is the
+  // one the request asked for, as bounded by the manifest (§6.4), not
+  // whatever the chrome echoed back.
+  const scopes = new Map(rows.map((r) => [r.id, r.scope]));
+  applyAdd(
+    desc,
+    gov,
+    ticked.map((t) => ({ ...t, scope: scopes.get(t.id) }))
+  );
   return grants.getGrant(key);
 }
 
@@ -640,7 +765,8 @@ function pendingModel(key) {
     toVersion: p.manifest?.version || '',
     fromReference: rec.reference,
     toReference: p.reference,
-    signing: { from: rec.publicKey || null, to: p.publicKey || null },
+    signing: { from: rec.publicKey || null, to: p.publicKey || null, rotated: Boolean(p.keyRotated) },
+    signed: Boolean(p.publicKey),
     needsNewerHost: needsNewerHost(p.manifest),
     minSpecVersion: p.manifest?.minSpecVersion || null,
     addedRows: [
@@ -778,7 +904,7 @@ function resolvePending(key, outcome, answeredRows = []) {
   activity.record(key, {
     provider: 'core',
     action: 'updated',
-    target: `${rec.manifest?.version || ''} → ${p.manifest?.version || ''}`,
+    target: `${rec.manifest?.version || ''} → ${p.manifest?.version || ''}${p.keyRotated ? ' (signing key rotated)' : ''}`,
   });
   emitToKey(key, 'updateApplied', { version: p.manifest?.version || '' });
   emitCapabilitiesChanged(key);
@@ -982,14 +1108,16 @@ async function handleCore(guest, desc, method, p) {
       const cached = siteCache.get(key)?.result;
       const src = rec || (cached?.status === 'ok' ? cached : null);
       if (!src) throw E.unauthorized('no_manifest');
+      // §7.4: for an added dapp the record, even while the new build's
+      // manifest is missing or invalid (§5.6); `pending` names the unanswered
+      // §5 notice so a blocked dapp can say why.
       const out = {
         version: src.manifest?.version || '',
         reference: src.reference || '',
         signed: Boolean(src.publicKey),
-        updatePending: Boolean(
-          rec?.pending && (rec.pending.kind === 'update' || rec.pending.kind === 'key-change')
-        ),
+        updatePending: rec?.pending?.kind === 'update',
       };
+      if (rec?.pending) out.pending = rec.pending.kind;
       if (rec?.pending?.manifest?.version) out.pendingVersion = rec.pending.manifest.version;
       return out;
     }
@@ -1188,6 +1316,7 @@ async function handleFiles(guest, desc, method, p) {
         );
       const cap = p.root === 'private' ? LIMITS.PRIVATE_FILE : LIMITS.SHARED_FILE;
       if (declared > cap) throw E.quota('file_too_large', cap, declared);
+      await offerStorage(guest, desc, ctx, p.root, p.name, declared);
       chargeWrite(key, declared);
       const data = toBuffer(p.data);
       const out = await withTimeout(
@@ -1204,6 +1333,14 @@ async function handleFiles(guest, desc, method, p) {
       return out;
     }
     case 'files_writeJson': {
+      let text;
+      try {
+        text = JSON.stringify(p.value);
+      } catch {
+        text = undefined;
+      }
+      if (typeof text === 'string')
+        await offerStorage(guest, desc, ctx, p.root, p.name, Buffer.byteLength(text, 'utf8'));
       const out = await withTimeout(filesService.writeJson(ctx, p), WRITE_TIMEOUT_MS);
       activity.record(key, {
         provider: 'files',
@@ -1236,6 +1373,7 @@ async function handleFiles(guest, desc, method, p) {
       // fails gives the charge back.
       if (!p.from || typeof p.from !== 'object' || !p.to) throw E.invalidParams('invalid_params');
       const src = filesService.locate(ctx, p.from.root, p.from.author, p.from.name);
+      await offerStorage(guest, desc, ctx, p.to.root, p.to.name, src.entry.size);
       const retry = byteBudget.charge(key, src.entry.size);
       if (retry !== null) throw E.rateLimited(retry);
       chargeWrite(key, src.entry.size, () => byteBudget.refund(key, src.entry.size));
@@ -1295,6 +1433,69 @@ async function handleFiles(guest, desc, method, p) {
 }
 
 /** Bytes a write payload will occupy, before any copy is made; null when not a payload. */
+/** The presets the storage prompt offers (providers/files.md §8.8): above the allowance, up to the cap, and enough for the write. */
+function storagePresets(info) {
+  return [...new Set([...grants.ALLOWANCE_PRESETS, info.cap])]
+    .filter((b) => b > info.allowance && b <= info.cap && b >= info.needed)
+    .sort((a, b) => a - b);
+}
+
+/**
+ * providers/files.md §8.8: a `shared` write over the dapp's allowance does not
+ * fail at once when raising the allowance would let it through. Resolves when
+ * the write may go to the store (nothing to ask, the user set a preset, or no
+ * prompt is due and the store will answer `4300` itself); throws `4300
+ * dapp_quota` when the user declined, the prompt timed out or the decline is
+ * cached for this document. Agent custody is refused before this is reached.
+ */
+async function offerStorage(guest, desc, ctx, root, name, size) {
+  if (root !== 'shared') return;
+  const info = filesService.storagePromptFor(ctx, name, size);
+  if (!info) return;
+  const s = docState(guest);
+  if (s.storageDeclined) throw E.quota('dapp_quota', info.allowance, info.needed);
+  const at = lastUserGestureAt(guest);
+  if (typeof at !== 'number' || Date.now() - at > STORAGE_GESTURE_WINDOW_MS) return;
+  const presets = storagePresets(info);
+  if (!presets.length) return;
+  const rec = dappsStore.get(desc.key);
+  const model = {
+    key: desc.key,
+    realm: desc.realm,
+    scheme: desc.scheme,
+    name: rec?.manifest?.name || rec?.name || desc.key,
+    version: rec?.manifest?.version || '',
+    icon: rec?.icon || null,
+    signed: Boolean(rec?.publicKey),
+    fileName: name,
+    size,
+    allowance: info.allowance,
+    used: info.used,
+    needed: info.needed,
+    cap: info.cap,
+    presets,
+  };
+  let answer;
+  try {
+    answer = await broker.request(guest, 'storage', model);
+  } catch (err) {
+    // Another prompt holds the sheet: nothing was asked, the store answers.
+    if (err instanceof DappError && err.data?.reason === 'sheet_busy') return;
+    if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
+    s.storageDeclined = true;
+    throw E.quota('dapp_quota', info.allowance, info.needed);
+  }
+  const bytes = Number(answer?.bytes);
+  if (answer?.outcome === 'set' && presets.includes(bytes)) {
+    // The user set a figure, not a grant: nothing is recorded beyond it.
+    grants.setSharedAllowance(desc.key, bytes);
+    broadcastChanged(desc.key);
+    return;
+  }
+  s.storageDeclined = true;
+  throw E.quota('dapp_quota', info.allowance, info.needed);
+}
+
 function byteLengthOf(data) {
   if (typeof data === 'string') return Buffer.byteLength(data, 'utf8');
   if (Buffer.isBuffer(data) || data instanceof Uint8Array) return data.byteLength;
@@ -2012,6 +2213,10 @@ module.exports = {
     // checks run in seconds instead of pacing themselves against the minute.
     resetBudgets() {
       for (const b of [callBudget, byteBudget, writeBudget, web3FetchBudget]) b.reset();
+    },
+    /** Tests stand in for the guest's input stream (providers/files.md §8.8). */
+    setGestureProbe(fn) {
+      lastUserGestureAt = fn;
     },
   },
 };

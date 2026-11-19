@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { verifyManifestSignature, signManifest } = require('./manifest-signature');
+const { verifyManifestSignature, verifyRotation, signManifest } = require('./manifest-signature');
 const { canonicalize } = require('./canonical-json');
 const { validateManifest } = require('./manifest-validator');
 
@@ -49,5 +49,30 @@ describe('signed manifests', () => {
       ok: false,
       reason: 'bad_public_key',
     });
+  });
+
+  test('rotation: the old key endorses the new publicKey string (§4.6)', () => {
+    const seedA = crypto.randomBytes(32);
+    const seedB = crypto.randomBytes(32);
+    const a = signManifest(manifest, seedA);
+    const rotated = signManifest({ ...manifest, version: '2.0.0' }, seedB, seedA);
+    expect(validateManifest(rotated).ok).toBe(true);
+    expect(rotated.rotation.from).toBe(a.publicKey);
+    expect(verifyManifestSignature(rotated).ok).toBe(true);
+    expect(verifyRotation(rotated)).toEqual({ ok: true, from: a.publicKey });
+    // Another key claiming to be the endorser, or a tampered new key, fails.
+    const c = signManifest(manifest, crypto.randomBytes(32));
+    expect(verifyRotation({ ...rotated, rotation: { ...rotated.rotation, from: c.publicKey } })).toEqual(
+      { ok: false, reason: 'rotation_mismatch' }
+    );
+    expect(verifyRotation({ ...rotated, publicKey: c.publicKey })).toEqual({
+      ok: false,
+      reason: 'rotation_mismatch',
+    });
+    expect(verifyRotation({ ...rotated, rotation: { from: 'zabc', signature: 'zabc' } })).toEqual({
+      ok: false,
+      reason: 'bad_rotation',
+    });
+    expect(() => signManifest(manifest, seedA, seedA)).toThrow(/same key/);
   });
 });

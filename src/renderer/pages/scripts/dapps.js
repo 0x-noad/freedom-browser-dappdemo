@@ -220,7 +220,8 @@
     facts.replaceChildren();
     fact(facts, 'Version', d.version || '?');
     fact(facts, 'Root reference', d.reference || 'reference unavailable', true);
-    fact(facts, 'Signing key', d.publicKey || 'unsigned', true);
+    // SPEC §4.6, §10.4: the key, or the warning an unsigned dapp carries.
+    fact(facts, 'Signing key', d.publicKey || 'This dapp is not signed by its author.', Boolean(d.publicKey));
     if (d.homepage) {
       facts.appendChild(el('dt', null, 'Homepage'));
       const dd = el('dd');

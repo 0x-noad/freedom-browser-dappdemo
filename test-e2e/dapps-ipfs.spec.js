@@ -104,6 +104,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({
       version: '1.0.0',
       reference: `ipfs:${CID_A}`,
+      pending: 'update',
       updatePending: true,
       pendingVersion: '1.1.0',
     });
@@ -111,13 +112,19 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await window.locator('#dapp-indicator').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.1.0');
+    // SPEC §5.3: an unsigned dapp's notice opens with the changed-since sentence and the §4.6 warning.
+    await expect(window.locator('#dapp-sheet-intro')).toContainText(
+      'This dapp has changed since you added it. This dapp is not signed by its author.'
+    );
     await window.locator('#dapp-sheet-approve').click();
     await expect.poll(() => listPrivate(window, url), { timeout: 15000 }).toBe('resolved');
-    expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({
+    const after = await evalInGuest(window, url, 'window.dapp.getManifest()');
+    expect(after).toMatchObject({
       version: '1.1.0',
       reference: `ipfs:${CID_B}`,
       updatePending: false,
     });
+    expect(after.pending).toBeUndefined();
   });
 
   test('ipns without a roots header: reference unavailable, manifest hash drives the notice', async ({

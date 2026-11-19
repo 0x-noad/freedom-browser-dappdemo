@@ -6,3 +6,5 @@
   - A developer setting admits http://<label>.localhost:<port> pages as dapps keyed `dev:<label>:<port>` for local development, with their own data and a one-action wipe
   - Freedom Agent can list, read and (with approval) add shared files through three tools, each behind its own off-by-default switch
   - Dapp files stay available on systems without a real OS keychain, with a persistent warning in the pane and on details pages
+  - A shared write that needs more room than the dapp's allowance asks in the Dapps pane; one tap raises the allowance and the write goes through
+  - A dapp can rotate its signing key with the old key's endorsement without losing its grants; an unsigned dapp is marked as such on every sheet and notice

@@ -69,8 +69,16 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#dapp-sheet-rows')).toContainText(
       'Everything in your shared folder'
     );
+    // providers/files.md §9.1: the scoped row's own words, the types beneath.
     await expect(window.locator('#dapp-sheet-rows')).toContainText(
-      'Only: image/*, application/json'
+      'Read images and JSON files in your shared folder'
+    );
+    await expect(window.locator('#dapp-sheet-rows')).toContainText(
+      'Types: image/*, application/json'
+    );
+    // SPEC §4.6: the fixture is unsigned, and the header says so.
+    await expect(window.locator('[data-test="dapp-sheet-unsigned"]')).toHaveText(
+      'This dapp is not signed by its author.'
     );
     expect(await window.locator('#dapp-sheet-rows input[data-role="always-allow"]').count()).toBe(
       0
@@ -388,6 +396,11 @@ test.describe('window.dapp in the development realm', () => {
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Dapp updated');
+      // SPEC §5.3: a signed dapp's notice opens with the same-author sentence.
+      await expect(window.locator('#dapp-sheet-intro')).toContainText(
+        "This dapp's contents have been changed by its author."
+      );
+      await expect(window.locator('[data-test="dapp-sheet-unsigned"]')).toBeHidden();
       await window.locator('#dapp-sheet-approve').click();
       await expect
         .poll(() =>
@@ -399,7 +412,42 @@ test.describe('window.dapp in the development realm', () => {
         )
         .toBe(1);
 
-      // A different key: the warning withdraws every grant; Re-add shows the full sheet.
+      // A new key endorsed by the old one (§4.6 rotation): an ordinary notice
+      // saying the key rotated; OK keeps the grant and records the new key.
+      const seedR = crypto.createHash('sha256').update('rotated key').digest();
+      fs.writeFileSync(
+        manifestPath,
+        JSON.stringify(signManifest({ ...unsigned, version: '1.5.0' }, seedR, seedA), null, 2)
+      );
+      await navigate(window, url);
+      await waitForGuest(electronApp, url);
+      await expect
+        .poll(() => evalInGuest(window, url, 'window.dapp.getManifest().then((m) => m.pending)'), {
+          timeout: 15000,
+        })
+        .toBe('update');
+      await window.locator('#dapp-indicator').click();
+      await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Dapp updated');
+      await expect(window.locator('#dapp-sheet-tags')).toContainText('key rotated');
+      await expect(window.locator('#dapp-sheet-notes')).toContainText('signing key rotated');
+      await window.locator('#dapp-sheet-approve').click();
+      await expect
+        .poll(() =>
+          evalInGuest(
+            window,
+            url,
+            'window.dapp.getCapabilities().then((g) => g.capabilities.length)'
+          )
+        )
+        .toBe(1);
+      expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({
+        version: '1.5.0',
+        signed: true,
+        updatePending: false,
+      });
+
+      // A different key with no endorsement: the warning withdraws every grant; Re-add shows the full sheet.
       fs.writeFileSync(
         manifestPath,
         JSON.stringify(signManifest({ ...unsigned, version: '2.0.0' }, seedB), null, 2)
@@ -426,6 +474,12 @@ test.describe('window.dapp in the development realm', () => {
           )
         )
         .toBe(0);
+      // §7.4: the blocked dapp can say why.
+      expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({
+        version: '1.5.0',
+        pending: 'key-change',
+        updatePending: false,
+      });
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Signing key changed');

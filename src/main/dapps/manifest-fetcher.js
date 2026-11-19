@@ -13,7 +13,7 @@
 
 const crypto = require('crypto');
 const { parseManifest, extractInlineManifest } = require('./manifest-validator');
-const { verifyManifestSignature } = require('./manifest-signature');
+const { verifyManifestSignature, verifyRotation } = require('./manifest-signature');
 const { processIcon, decodeDataUri, MAX_BYTES: ICON_MAX } = require('./icon');
 const { LIMITS } = require('./manifest-validator');
 const { announceMainProcessFetch } = require('./main-fetches');
@@ -257,10 +257,17 @@ async function fetchManifest(ses, desc, { knownReference = null } = {}) {
   if (!parsed.ok) return { status: 'invalid', reference, errors: parsed.errors };
   const manifest = parsed.manifest;
   let publicKey = null;
+  let rotation = null;
   if (manifest.publicKey) {
     const v = verifyManifestSignature(manifest);
     if (!v.ok) return { status: 'invalid', reference, errors: [`signature: ${v.reason}`] };
     publicKey = v.publicKey;
+    // §4.6: a rotation that does not verify is ignored, not an error; the
+    // record decides whether `from` is the key it holds (§5.7).
+    if (manifest.rotation) {
+      const r = verifyRotation(manifest);
+      if (r.ok) rotation = { from: r.from };
+    }
   }
   const icon = await fetchIcon(ses, desc, manifest);
   return {
@@ -271,6 +278,7 @@ async function fetchManifest(ses, desc, { knownReference = null } = {}) {
     unknownProviders: parsed.unknownProviders,
     reference,
     publicKey,
+    rotation,
     icon,
     name: manifest.name,
   };

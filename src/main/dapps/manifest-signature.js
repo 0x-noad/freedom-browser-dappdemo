@@ -5,7 +5,9 @@
  * signature, both multibase base58btc (`z…`). The signature covers the
  * RFC 8785 canonical JSON of the manifest with `signature` removed. In v1
  * the key is verified against nothing else: it establishes continuity
- * across updates (§5.7), not identity.
+ * across updates (§5.7), not identity. `rotation: { from, signature }` is
+ * the previous key's endorsement of the new one: `signature` is `from`'s
+ * Ed25519 signature over the UTF-8 bytes of the new `publicKey` string.
  */
 
 const crypto = require('crypto');
@@ -47,21 +49,66 @@ function verifyManifestSignature(manifest) {
 }
 
 /**
- * Signs a manifest with a 32-byte Ed25519 seed and returns a copy carrying
- * `publicKey` and `signature`. Used by the authoring tool and the tests.
+ * Checks `rotation` on its own (§4.6): `{ ok: true, from }` when `from` signed
+ * the manifest's `publicKey` string, `{ ok: false, reason }` otherwise. Whether
+ * `from` is the key the host recorded is the caller's question (§5.7).
  */
-function signManifest(manifest, seed) {
+function verifyRotation(manifest) {
+  const r = manifest?.rotation;
+  if (!r || typeof r !== 'object') return { ok: false, reason: 'bad_rotation' };
+  const from = multibaseDecode(r.from);
+  const sig = multibaseDecode(r.signature);
+  if (!from || from.length !== 32 || !sig || sig.length !== 64)
+    return { ok: false, reason: 'bad_rotation' };
+  if (typeof manifest.publicKey !== 'string') return { ok: false, reason: 'bad_rotation' };
+  try {
+    const keyObject = crypto.createPublicKey({
+      key: Buffer.concat([SPKI_PREFIX, Buffer.from(from)]),
+      format: 'der',
+      type: 'spki',
+    });
+    const ok = crypto.verify(
+      null,
+      Buffer.from(manifest.publicKey, 'utf8'),
+      keyObject,
+      Buffer.from(sig)
+    );
+    return ok ? { ok: true, from: r.from } : { ok: false, reason: 'rotation_mismatch' };
+  } catch {
+    return { ok: false, reason: 'bad_rotation' };
+  }
+}
+
+function keyFromSeed(seed) {
   const privateKey = crypto.createPrivateKey({
     key: Buffer.concat([PKCS8_PREFIX, Buffer.from(seed)]),
     format: 'der',
     type: 'pkcs8',
   });
   const spki = crypto.createPublicKey(privateKey).export({ format: 'der', type: 'spki' });
-  const raw = spki.subarray(spki.length - 32);
-  const withKey = { ...manifest, publicKey: `z${base58Encode(raw)}` };
+  return { privateKey, publicKey: `z${base58Encode(spki.subarray(spki.length - 32))}` };
+}
+
+/**
+ * Signs a manifest with a 32-byte Ed25519 seed and returns a copy carrying
+ * `publicKey` and `signature`. With `rotateFrom` (the previous seed) the copy
+ * also carries `rotation`, the old key's endorsement of the new one (§4.6).
+ * Used by the authoring tool and the tests.
+ */
+function signManifest(manifest, seed, rotateFrom) {
+  const { privateKey, publicKey } = keyFromSeed(seed);
+  const withKey = { ...manifest, publicKey };
   delete withKey.signature;
+  if (rotateFrom) {
+    const old = keyFromSeed(rotateFrom);
+    if (old.publicKey === publicKey) throw new Error('rotateFrom names the same key');
+    withKey.rotation = {
+      from: old.publicKey,
+      signature: `z${base58Encode(crypto.sign(null, Buffer.from(publicKey, 'utf8'), old.privateKey))}`,
+    };
+  }
   const signature = crypto.sign(null, signedBytes(withKey), privateKey);
   return { ...withKey, signature: `z${base58Encode(signature)}` };
 }
 
-module.exports = { verifyManifestSignature, signManifest, signedBytes };
+module.exports = { verifyManifestSignature, verifyRotation, signManifest, signedBytes };
