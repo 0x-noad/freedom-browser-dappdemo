@@ -214,14 +214,18 @@ describe('window.dapp core', () => {
       expect(prov.methods.length).toBeGreaterThan(0);
     }
     expect(p.providers[0].limits.privateBytes).toBe(536870912);
+    // The limits are this build's fixed figures; the pool cap is the user's.
+    expect(p.providers[0].limits).not.toHaveProperty('poolBytes');
     const m = (await request(guest, 'dapp_getManifest')).result;
     expect(m).toEqual({ version: '1.0.0', reference: '', signed: false, updatePending: false });
     const priv = (await request(guest, 'files_getQuota', { root: 'private' })).result;
     expect(priv).toMatchObject({ limit: 536870912, used: 0, free: 536870912, count: 0 });
+    // The shared defaults do not follow the user's cap either.
+    grants.setPoolCap(5);
     const sh = (await request(guest, 'files_getQuota', { root: 'shared' })).result;
     expect(sh).not.toHaveProperty('pool');
-    expect(sh.used).toBe(0);
-    expect(sh.free).toBe(sh.limit);
+    expect(sh).toMatchObject({ used: 0, limit: 1024 ** 3, free: 1024 ** 3 });
+    grants.setPoolCap(8 * 1024 ** 3);
     expect((await request(guest, 'files_list', { root: 'private' })).error).toMatchObject({
       code: 4100,
       data: { reason: 'unauthorized' },

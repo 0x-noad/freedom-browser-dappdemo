@@ -925,12 +925,13 @@ async function providersResult(withStatus = true) {
       if (st.reason) out.reason = st.reason;
     }
     if (id === 'files') {
+      // The fixed figures of this build only: the pool cap is the user's and
+      // reaches a dapp through files_getQuota behind a shared row (§6.2).
       out.limits = {
         privateBytes: LIMITS.PRIVATE_LIMIT,
         privateFileBytes: LIMITS.PRIVATE_FILE,
         privateCount: LIMITS.PRIVATE_COUNT,
         sharedFileBytes: LIMITS.SHARED_FILE,
-        poolBytes: grants.getPoolCap(),
       };
     }
     return out;
@@ -1095,13 +1096,28 @@ function gateCapabilityCall(desc) {
  * adds (N3), need a shared row.
  */
 function quotaResult(ctx, key, p) {
-  const q = filesService.getQuota(ctx, p);
   if (!grants.isAdded(key)) {
-    const out = { ...q, used: 0, free: q.limit };
-    if ('count' in out) out.count = 0;
-    delete out.pool;
-    return out;
+    // The host's defaults, the same for every user, without opening the
+    // store: an unusable store is the user's state too (§6.2).
+    if (p?.root !== 'private' && p?.root !== 'shared') throw E.invalidParams('invalid_root');
+    if (p.root === 'private') {
+      return {
+        used: 0,
+        limit: LIMITS.PRIVATE_LIMIT,
+        free: LIMITS.PRIVATE_LIMIT,
+        count: 0,
+        countLimit: LIMITS.PRIVATE_COUNT,
+        fileLimit: LIMITS.PRIVATE_FILE,
+      };
+    }
+    return {
+      used: 0,
+      limit: grants.DEFAULT_ALLOWANCE,
+      free: grants.DEFAULT_ALLOWANCE,
+      fileLimit: LIMITS.SHARED_FILE,
+    };
   }
+  const q = filesService.getQuota(ctx, p);
   if (
     q.pool &&
     !grants.heldRow(key, 'files:read-shared') &&

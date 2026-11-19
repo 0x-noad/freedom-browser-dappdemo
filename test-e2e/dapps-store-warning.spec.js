@@ -82,6 +82,13 @@ test.describe('credential store: unavailable', () => {
       'window.dapp.getProviders().then((p) => p.providers.find((x) => x.id === "files"))'
     );
     expect(before).not.toHaveProperty('status');
+    // Nor does the quota: a site without a record gets the defaults, never the 4900.
+    const quota = await evalInGuest(
+      window,
+      url,
+      'window.dapp.files.getQuota({ root: "private" }).then((q) => q, (e) => e.code + " " + (e.data && e.data.reason || ""))'
+    );
+    expect(quota).toMatchObject({ used: 0, count: 0, limit: 536870912 });
     await addDapp(electronApp, window, url, [{ id: 'files:private' }]);
     const written = await evalInGuest(
       window,
