@@ -4,7 +4,7 @@
  * AAD, and the CIDv1 of the plaintext. Pure functions over Buffers and
  * paths, shared by the worker thread (files-worker.js) and the main-thread
  * fallback in files-service.js, so both seal bytes the same way. The same
- * envelope keeps the encrypted index and the activity log (crypto-store.js).
+ * envelope keeps each root's encrypted index (files-service.js).
  */
 
 const crypto = require('crypto');

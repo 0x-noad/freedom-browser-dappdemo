@@ -11,7 +11,7 @@ granted access on one consent sheet in the Dapps sidebar pane.
 | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Dapp key, manifest fetch and validation, root reference, update notices, consent, dispatch | `src/main/dapps/core.js`, `dapp-key.js`, `manifest-fetcher.js`, `manifest-validator.js`, `manifest-signature.js`, `icon.js`                                                  |
 | Stores (`dapps.json`, `dapp-grants.json`, `dapp-activity.json`)                            | `src/main/dapps/dapps-store.js`, `grants-store.js`, `activity-log.js`, `json-store.js`                                                                                       |
-| Files provider (`dapp-files/`: encrypted private folders and shared pool)                  | `src/main/dapps/files-service.js`, `crypto-store.js`, `cid.js`, `mime-sniff.js`, `file-names.js`                                                                             |
+| Files provider (`dapp-files/`: encrypted private folders and shared pool)                  | `src/main/dapps/files-service.js`, `identity-keys.js`, `cid.js`, `mime-sniff.js`, `file-names.js`                                                                             |
 | Prompts drawn by the chrome, one per window                                                | `src/main/dapps/prompt-broker.js`, `src/renderer/lib/dapps-ui.js`                                                                                                            |
 | Shipped-provider integration (Swarm, Radicle, wallet)                                      | `src/main/dapps/shipped-providers.js`; hooks in `src/main/swarm/swarm-provider-ipc.js`, `src/main/swarm/permission-manifests.js`, `src/main/radicle/radicle-provider-ipc.js` |
 | Page shim (`window.dapp`) and the internal pages' API                                      | `src/main/webview-preload.js` (`DAPP_INJECT_SOURCE`, `freedomAPI.dapps*` / `files*`)                                                                                         |
@@ -52,7 +52,7 @@ removes all of it. Fixtures: `test-dapps/README.md`.
 Since the spec's 2026-11-20 revision the two Files data keys derive from the
 identity vault (`src/main/dapps/identity-keys.js`, SPEC.md §8.1): no key file,
 no OS credential store. The earlier `safeStorage`-wrapped profile key
-(`crypto-store.js`, `dapp-files/key.enc`) is unused; see the 2026-11-20
+(`crypto-store.js`, `dapp-files/key.enc`) was removed; see the 2026-11-20
 section below.
 
 ## Audit (2026-11-12)
@@ -195,8 +195,8 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   `freedom-dapp-files/shared/1`, at the first unlock of a session; the
   private key is dropped on lock, the shared key kept until exit
   (`src/main/identity/vault.js` gained `onVaultEvent`). No key file and no
-  OS credential store: `crypto-store.js` is unused (left in place until its
-  removal is confirmed) and the §8.1 keychain warnings are gone. Data written
+  OS credential store: `crypto-store.js` and its test are removed and the
+  §8.1 keychain warnings are gone. Data written
   by earlier builds under the old profile key is unreadable and ignored.
 - `files-service.js` keeps one encrypted index per root (`index.private.enc`,
   `index.shared.enc`) and plain `counters.json` with per-folder byte and
