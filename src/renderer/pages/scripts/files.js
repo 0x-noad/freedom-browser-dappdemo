@@ -328,9 +328,26 @@
   const AGENT_ACTIONS = { agent_list: 'listed', agent_read: 'read', agent_add: 'added' };
 
   async function loadAgentActivity() {
-    const entries = (await api().dappsAgentActivity()) || [];
+    const r = (await api().dappsAgentActivity()) || [];
+    const locked = !Array.isArray(r) && r.locked;
+    const entries = Array.isArray(r) ? r : [];
     const tb = $('agent-activity').querySelector('tbody');
     tb.replaceChildren();
+    if (locked) {
+      // SPEC §6.12, §10.7: the Agent log is under the shared key, unreadable while sealed.
+      const tr = el('tr');
+      const td = el('td', 'muted', 'The Agent log opens after your first unlock. ');
+      const btn = el('button', 'btn small', 'Unlock');
+      btn.type = 'button';
+      btn.dataset.test = 'files-agent-log-unlock';
+      btn.addEventListener('click', async () => {
+        await requestUnlock('Agent log');
+        refresh();
+      });
+      td.appendChild(btn);
+      tr.appendChild(td);
+      tb.appendChild(tr);
+    }
     for (const e of entries) {
       const tr = el('tr');
       tr.appendChild(el('td', 'mono', fmtTime(e.t)));
@@ -340,8 +357,8 @@
       tr.appendChild(el('td', 'mono', e.conversation || ''));
       tb.appendChild(tr);
     }
-    $('agent-activity').classList.toggle('hidden', entries.length === 0);
-    $('agent-activity-empty').classList.toggle('hidden', entries.length > 0);
+    $('agent-activity').classList.toggle('hidden', entries.length === 0 && !locked);
+    $('agent-activity-empty').classList.toggle('hidden', entries.length > 0 || locked);
   }
 
   async function loadPrivate() {

@@ -1788,7 +1788,9 @@ function detailsFor(key) {
     swarm: shipped.swarmDetails(key),
     radicle: shipped.radicleDetails(key),
     wallet: shipped.walletConnection(key),
-    activity: activity.get(key),
+    activity: activity.readable() ? activity.get(key) : [],
+    // SPEC §6.12: the log is under the shared key; while sealed the page shows Unlock.
+    activityLocked: !activity.readable(),
     pendingModel: pendingModel(key),
     identity: identityKeys.getState(),
     store: filesService.storeState(),
@@ -2064,9 +2066,13 @@ function registerDappsIpc(deps = {}) {
     if (gate) return { exported: 0, refused: gate.reason };
     return exportPrivateFolder(BrowserWindow.fromWebContents(event.sender), key);
   });
-  ipcMain.handle('dapps:activity', (event, key) => activity.get(key));
+  ipcMain.handle('dapps:activity', (event, key) =>
+    activity.readable() ? activity.get(key) : { locked: true }
+  );
   // The Freedom Agent's shared-pool reads and adds (providers/files.md §9.4).
-  ipcMain.handle('dapps:agent-activity', () => activity.get(AGENT_ACTIVITY_KEY));
+  ipcMain.handle('dapps:agent-activity', () =>
+    activity.readable() ? activity.get(AGENT_ACTIVITY_KEY) : { locked: true }
+  );
   ipcMain.handle('dapps:clear-activity', (event, key) => {
     activity.clear(key);
     return true;

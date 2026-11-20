@@ -243,8 +243,15 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   the provider's name ("Swarm", "Swarm (dapp-reported)") and a click on a
   file name opens the inspector: the Files facts and one group per provider
   with the reference and a `bzz://` link.
-- The activity log is plain JSON (`dapp-activity.json`): logs are never
-  gated and the data keys exist only while the vault is open.
+- The two activity logs are stored under the shared data key
+  (`dapp-activity.shared.enc`, P78): readable once unsealed, through every
+  later lock, unreadable while sealed, when the details page and the
+  explorer show Unlock in their place; entries recorded while sealed wait in
+  memory; Clear works without the key (the file goes whole). A clear-text
+  `dapp-activity.json` from the interim build is imported once.
+- A Swarm feed or SOC write that ran under always-allow no longer resets the
+  vault's idle timer (`meta.approval === 'auto'`; providers/swarm.md §10
+  item 11, P79); a write the user approved on its prompt still does.
 - Harness: without a vault the dapps specs run on a stand-in identity
   (test mode, or `FREEDOM_TEST_IDENTITY=stub` in an unpackaged build for the
   live project, no vault file: unlocked, deterministic keys);
@@ -253,11 +260,10 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   step, the Add-time unlock, lock and unlock prompts, the cached dismissal,
   `identityChanged`, and the explorer's locked folder.
   `dapps-store-warning.spec.js` is skipped: the surface it covered is gone.
-- Not done: the host's delete-vault confirm does not yet say that dapp data
-  stays on disk and comes back only with the same recovery phrase (§6.11);
-  the shipped Swarm and Radicle signing paths still reset the vault's idle
-  timer through `vault-access.js` (§6.11 says only the user's own acts do;
-  FEEDBACK row).
+- Not done: the delete-vault sentence of §10.6. Upstream v0.8.8 has no
+  user-facing delete-vault screen (the only `deleteVault` call is the
+  onboarding's Touch ID clean-up), so there is nothing to add it to yet
+  (FEEDBACK row 65).
 
 ## Running the suite
 

@@ -345,6 +345,21 @@
 
     const tb = $('d-activity').querySelector('tbody');
     tb.replaceChildren();
+    if (d.activityLocked) {
+      // SPEC §6.12, §10.7: the log is under the shared key, unreadable while sealed.
+      const tr = el('tr');
+      const td = el('td', 'muted', 'The activity log opens after your first unlock. ');
+      const btn = el('button', 'btn small', 'Unlock');
+      btn.type = 'button';
+      btn.dataset.test = 'dapp-activity-unlock';
+      btn.addEventListener('click', async () => {
+        await api().dappsRequestUnlock('Activity log').catch(() => null);
+        loadDetails();
+      });
+      td.appendChild(btn);
+      tr.appendChild(td);
+      tb.appendChild(tr);
+    }
     for (const e of d.activity) {
       const tr = el('tr');
       tr.appendChild(el('td', 'mono', fmtTime(e.t)));
@@ -355,7 +370,7 @@
       tr.appendChild(el('td', null, e.size ? fmtBytes(e.size) : ''));
       tb.appendChild(tr);
     }
-    if (!d.activity.length) {
+    if (!d.activity.length && !d.activityLocked) {
       const tr = el('tr');
       tr.appendChild(el('td', 'muted', 'No activity yet'));
       tb.appendChild(tr);

@@ -531,21 +531,25 @@ async function executeSwarmMethod(method, params, origin, meta) {
       return notConnected();
     }
 
+    // SPEC.md §6.11, providers/swarm.md §10 item 11: a write the user approved
+    // on its prompt keeps the vault alive as any user act does; one that ran
+    // under always-allow (`meta.approval === 'auto'`) never resets the timer,
+    // so a site cannot hold the vault open by writing.
     if (method === 'swarm_publishData') {
       const result = await handlePublishData(params, normalizedOrigin);
-      if (result.result) resetVaultAutoLockTimer();
+      if (result.result && meta?.approval !== 'auto') resetVaultAutoLockTimer();
       return result;
     }
 
     if (method === 'swarm_publishFiles') {
       const result = await handlePublishFiles(params, normalizedOrigin);
-      if (result.result) resetVaultAutoLockTimer();
+      if (result.result && meta?.approval !== 'auto') resetVaultAutoLockTimer();
       return result;
     }
 
     if (method === 'swarm_publishChunk') {
       const result = await handlePublishChunk(params, normalizedOrigin);
-      if (result.result) resetVaultAutoLockTimer();
+      if (result.result && meta?.approval !== 'auto') resetVaultAutoLockTimer();
       return result;
     }
 
@@ -555,31 +559,31 @@ async function executeSwarmMethod(method, params, origin, meta) {
 
     if (method === 'swarm_createFeed') {
       const result = await handleCreateFeed(params, normalizedOrigin);
-      if (result.result) resetVaultAutoLockTimer();
+      if (result.result && meta?.approval !== 'auto') resetVaultAutoLockTimer();
       return result;
     }
 
     if (method === 'swarm_updateFeed') {
       const result = await handleUpdateFeed(params, normalizedOrigin);
-      if (result.result) resetVaultAutoLockTimer();
+      if (result.result && meta?.approval !== 'auto') resetVaultAutoLockTimer();
       return result;
     }
 
     if (method === 'swarm_writeFeedEntry') {
       const result = await handleWriteFeedEntry(params, normalizedOrigin);
-      if (result.result) resetVaultAutoLockTimer();
+      if (result.result && meta?.approval !== 'auto') resetVaultAutoLockTimer();
       return result;
     }
 
     if (method === 'swarm_writeSingleOwnerChunk') {
       const result = await handleWriteSingleOwnerChunk(params, normalizedOrigin);
-      if (result.result) resetVaultAutoLockTimer();
+      if (result.result && meta?.approval !== 'auto') resetVaultAutoLockTimer();
       return result;
     }
 
     if (method === 'swarm_getSigningIdentity') {
       const result = await handleGetSigningIdentity(normalizedOrigin);
-      if (result.result) resetVaultAutoLockTimer();
+      if (result.result && meta?.approval !== 'auto') resetVaultAutoLockTimer();
       return result;
     }
 
