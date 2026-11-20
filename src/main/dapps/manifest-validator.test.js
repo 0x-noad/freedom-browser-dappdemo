@@ -14,7 +14,7 @@ const base = () => ({
   capabilities: {
     files: {
       private: { why: 'Stores your notes on this device.' },
-      'read-shared': { why: 'Imports images other dapps shared.', scope: { types: ['image/*'] } },
+      'read-shared': { why: 'Imports images other dapps shared.' },
       'write-shared': { why: 'Shares notes you export.' },
     },
     swarm: { publish: { why: 'Publishes a note as a page when you ask.' } },
@@ -90,16 +90,15 @@ describe('validateManifest', () => {
     expect(validateManifest(m).ok).toBe(false);
   });
 
-  test('scope only where defined, with MIME pattern checks', () => {
+  test('no capability carries a scope (SPEC.md §6.3): a scope on any Files row is rejected', () => {
     const m = base();
     m.capabilities.files.private.scope = { types: ['image/*'] };
     expect(validateManifest(m).ok).toBe(false);
     const m2 = base();
-    m2.capabilities.files['read-shared'].scope = { types: ['not a mime'] };
-    expect(validateManifest(m2).ok).toBe(false);
-    const m3 = base();
-    m3.capabilities.files['read-shared'].scope = { authors: ['name.eth', 'user'] };
-    expect(validateManifest(m3).ok).toBe(true);
+    m2.capabilities.files['read-shared'].scope = { types: ['image/*'] };
+    expect(validateManifest(m2).errors).toEqual([
+      'capabilities.files.read-shared: this capability takes no scope',
+    ]);
   });
 
   test('icon form depends on scheme', () => {

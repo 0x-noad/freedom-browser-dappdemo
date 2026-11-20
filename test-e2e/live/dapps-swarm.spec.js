@@ -250,6 +250,26 @@ function approvePrompts(window, isDone) {
   })();
 }
 
+/**
+ * Add on the sheet. The seeded vault is sealed at launch and an Add that
+ * commits rows needs it open (SPEC.md §6.11), so the unlock prompt follows
+ * the first Add; it is answered with the vault's password.
+ */
+async function approveSheet(window) {
+  await window.locator('#dapp-sheet-approve').click();
+  const unlock = window.locator('#sidebar-vault-unlock');
+  const shown = await unlock
+    .waitFor({ state: 'visible', timeout: 3_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!shown) return;
+  const link = window.locator('#vault-unlock-password-link');
+  if (await link.isVisible().catch(() => false)) await link.click();
+  await window.locator('#vault-unlock-password-input').fill(VAULT_PASSWORD);
+  await window.locator('#vault-unlock-password-submit').click();
+  await unlock.waitFor({ state: 'hidden', timeout: 10_000 });
+}
+
 async function collectEvidence({ electronApp }, testInfo) {
   try {
     const userData = await electronApp.evaluate(() => process.env.FREEDOM_TEST_USER_DATA);
@@ -314,7 +334,7 @@ test.describe('live window.dapp on bzz://', () => {
     await expect(window.locator('#dapp-sheet-notes')).toContainText(
       'Publishing spends your Swarm postage'
     );
-    await window.locator('#dapp-sheet-approve').click();
+    await approveSheet(window);
     await expect
       .poll(() => evalInActiveWebview(window, READ_ROWS), { timeout: 15_000 })
       .toMatchObject([{ result: 'pass' }]);
@@ -380,7 +400,7 @@ test.describe('live window.dapp on bzz://', () => {
       // per-call prompt; messaging is held, so the 4100 check is skipped.
       expect(caps).toMatchObject({ result: 'pass' });
       for (const prefix of [
-        'publish hook',
+        'publication record',
         'the published reference serves',
         'swarm_readData',
         'swarm_readChunk',
@@ -407,9 +427,10 @@ test.describe('live window.dapp on bzz://', () => {
       expect(publishPrompts[1]).toMatch(/^publish: bzz:\/\/[0-9a-f]{64} Swarm chunk \d+ B$/);
       // publishFiles: the collection's prompt names the site and its size too.
       expect(publishPrompts[2]).toMatch(/^publish: bzz:\/\/[0-9a-f]{64} .+ \d+(\.\d+)? (B|KB)$/);
-      // The feed prompts name the feed; the first met the locked vault and
-      // unlocked it; the signing-identity prompt names the identity.
-      expect(seen).toContain('feed: unlocked the vault');
+      // The feed prompts name the feed; the vault is already open, since the
+      // sheet's Add unlocked it (SPEC.md §6.11), so no feed prompt met a
+      // locked vault; the signing-identity prompt names the identity.
+      expect(seen).not.toContain('feed: unlocked the vault');
       // createFeed, writeFeedEntry and updateFeed each prompted; the signing
       // identity and the single-owner chunk write prompted too.
       expect(
@@ -481,7 +502,7 @@ test.describe('live window.dapp on bzz://', () => {
         )
         .setChecked(false);
     }
-    await window.locator('#dapp-sheet-approve').click();
+    await approveSheet(window);
     await expect
       .poll(() => evalInActiveWebview(window, READ_ROWS), { timeout: 15_000 })
       .toMatchObject([{ result: 'pass' }]);
@@ -526,7 +547,7 @@ test.describe('live window.dapp on bzz://', () => {
         )
         .check();
     }
-    await window.locator('#dapp-sheet-approve').click();
+    await approveSheet(window);
     await expect
       .poll(() => evalInActiveWebview(window, READ_ROWS), { timeout: 15_000 })
       .toMatchObject([{ result: 'pass' }]);
@@ -557,7 +578,7 @@ test.describe('live window.dapp on bzz://', () => {
       /no message within/.test(r.detail);
     expect(rows.filter((r) => r.result === 'fail' && !gsocUndelivered(r))).toEqual([]);
     for (const prefix of [
-      'publish hook',
+      'publication record',
       'swarm_readData',
       'swarm_readChunk',
       'swarm_publishFiles',

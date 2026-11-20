@@ -4,41 +4,32 @@ const os = require('os');
 
 jest.mock('electron', () => ({
   app: { getPath: jest.fn(), isPackaged: false },
-  safeStorage: {
-    isEncryptionAvailable: () => true,
-    getSelectedStorageBackend: () => 'keychain',
-    encryptString: (s) => Buffer.from(`w:${s}`),
-    decryptString: (b) => b.toString().slice(2),
-  },
 }));
 
 const { app } = require('electron');
-const cryptoStore = require('./crypto-store');
 const activity = require('./activity-log');
 
 let tmpDir;
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dapp-activity-'));
   app.getPath.mockReturnValue(tmpDir);
-  cryptoStore._reset();
   activity._reset();
 });
 afterEach(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
-test('entries are kept under the data key: a private file name is nowhere on disk in clear', () => {
+test('entries are kept in clear in the profile directory and survive a reload; Clear empties them', () => {
   activity.record('name.eth', {
     provider: 'files',
     action: 'write',
-    target: 'private/secret-plan.txt',
+    target: 'private/plan.txt',
     size: 3,
   });
   expect(activity.get('name.eth')[0]).toMatchObject({
     action: 'write',
-    target: 'private/secret-plan.txt',
+    target: 'private/plan.txt',
   });
-  const enc = fs.readFileSync(path.join(tmpDir, 'dapp-activity.enc'));
-  expect(enc.toString('latin1')).not.toContain('secret-plan');
-  expect(fs.existsSync(path.join(tmpDir, 'dapp-activity.json'))).toBe(false);
+  // SPEC.md §6.11: logs are never gated by the vault, so the file needs no data key.
+  expect(fs.existsSync(path.join(tmpDir, 'dapp-activity.json'))).toBe(true);
   activity._reset();
   expect(activity.get('name.eth')).toHaveLength(1);
   activity.clear('name.eth');
@@ -46,16 +37,8 @@ test('entries are kept under the data key: a private file name is nowhere on dis
   expect(activity.get('name.eth')).toEqual([]);
 });
 
-test('a log an earlier build kept in clear is imported once and removed', () => {
-  const legacy = path.join(tmpDir, 'dapp-activity.json');
-  fs.writeFileSync(
-    legacy,
-    JSON.stringify({
-      version: 1,
-      log: { 'name.eth': [{ t: Date.now(), action: 'write', target: 'private/old.txt' }] },
-    })
-  );
-  expect(activity.get('name.eth')[0].target).toBe('private/old.txt');
-  expect(fs.existsSync(legacy)).toBe(false);
+test('a log an earlier build kept encrypted is left alone and an empty log starts', () => {
+  fs.writeFileSync(path.join(tmpDir, 'dapp-activity.enc'), Buffer.from('FDF1garbage'));
+  expect(activity.get('name.eth')).toEqual([]);
   expect(fs.existsSync(path.join(tmpDir, 'dapp-activity.enc'))).toBe(true);
 });

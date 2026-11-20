@@ -60,7 +60,7 @@ test.describe('window.dapp in the development realm', () => {
     await evalInGuest(
       window,
       url,
-      'window.__grant = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }, { id: "files:read-shared", scope: { types: ["image/*", "application/json"] } }, { id: "files:write-shared" }] }).then((g) => ({ ok: g }), (e) => ({ err: { code: e.code, reason: e.data && e.data.reason } })); "sent"'
+      'window.__grant = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }, { id: "files:read-shared" }, { id: "files:write-shared" }] }).then((g) => ({ ok: g }), (e) => ({ err: { code: e.code, reason: e.data && e.data.reason } })); "sent"'
     );
     const sheet = window.locator('#sidebar-dapp-sheet');
     await expect(sheet).toBeVisible({ timeout: 10000 });
@@ -69,13 +69,11 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#dapp-sheet-rows')).toContainText(
       'Everything in your shared folder'
     );
-    // providers/files.md §9.1: the scoped row's own words, the types beneath.
+    // providers/files.md §9.1: the row's own words name the whole pool; no scope line.
     await expect(window.locator('#dapp-sheet-rows')).toContainText(
-      'Read images and JSON files in your shared folder'
+      'Read files in your shared folder'
     );
-    await expect(window.locator('#dapp-sheet-rows')).toContainText(
-      'Types: image/*, application/json'
-    );
+    await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row-scope')).toHaveCount(0);
     // SPEC §4.6: the fixture is unsigned, and the header says so.
     await expect(window.locator('[data-test="dapp-sheet-unsigned"]')).toHaveText(
       'This dapp is not signed by its author.'

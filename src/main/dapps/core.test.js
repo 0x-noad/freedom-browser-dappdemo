@@ -73,12 +73,13 @@ const { app } = require('electron');
 const dappsStore = require('./dapps-store');
 const grants = require('./grants-store');
 const activity = require('./activity-log');
-const cryptoStore = require('./crypto-store');
+const identityKeys = require('./identity-keys');
 const { filesService } = require('./files-service');
 const shipped = require('./shipped-providers');
 const core = require('./core');
 
 const MANIFEST_BYTES = (m) => Buffer.from(JSON.stringify(m));
+const OPEN_IDENTITY = { exists: true, sealed: false, locked: false };
 const manifestV1 = {
   schema: 'freedom-manifest/2',
   name: 'Fixture',
@@ -88,7 +89,7 @@ const manifestV1 = {
   capabilities: {
     files: {
       private: { why: 'Keeps data.' },
-      'read-shared': { why: 'Reads.', scope: { types: ['image/*'] } },
+      'read-shared': { why: 'Reads.' },
     },
     swarm: { publish: { why: 'Publishes.' } },
   },
@@ -168,7 +169,8 @@ beforeEach(() => {
   dappsStore._reset();
   grants._reset();
   activity._reset();
-  cryptoStore._reset();
+  identityKeys._reset();
+  identityKeys._setForTests(OPEN_IDENTITY);
   filesService._reset();
   core._internals.siteCache.clear();
   for (const token of [...core._internals.broker.pending.keys()]) {
@@ -248,14 +250,14 @@ describe('window.dapp core', () => {
       data: { reason: 'not_in_manifest' },
     });
     expect(chromeSent).toHaveLength(0);
-    // Scope outside the manifest's is not_in_manifest either.
+    // No capability takes a scope in this revision (§6.3): a scope is invalid_params.
     expect(
       (
         await request(guest, 'dapp_requestCapabilities', {
           capabilities: [{ id: 'files:read-shared', scope: { types: ['text/*'] } }],
         })
       ).error
-    ).toMatchObject({ data: { reason: 'not_in_manifest' } });
+    ).toMatchObject({ code: -32602, data: { reason: 'invalid_params' } });
 
     const pending = request(guest, 'dapp_requestCapabilities', {
       capabilities: [{ id: 'files:private' }, { id: 'swarm:publish' }],
@@ -806,42 +808,24 @@ describe('window.dapp core', () => {
     expect(rec.pending.acknowledged).toBe(true);
   });
 
-  test('an update that widens a held scope offers it as a row to tick; unticked keeps the held scope', async () => {
+  test('an update that adds a row offers it unticked; a scope on a Files row makes the build invalid (§6.3)', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     await addWithRows(guest, ['files:read-shared']);
-    expect(grants.getGrant('dev:core:8080').capabilities[0].scope).toEqual({ types: ['image/*'] });
-    const wider = JSON.parse(JSON.stringify(manifestV1));
-    wider.version = '1.1.0';
-    delete wider.capabilities.files['read-shared'].scope;
+    expect(grants.getGrant('dev:core:8080').capabilities[0].scope).toBeFalsy();
+    const scoped = JSON.parse(JSON.stringify(manifestV1));
+    scoped.version = '1.1.0';
+    scoped.capabilities.files['read-shared'].scope = { types: ['image/*'] };
     fetchResponses['http://core.localhost:8080/freedom-manifest.json'] = {
       status: 200,
-      body: MANIFEST_BYTES(wider),
+      body: MANIFEST_BYTES(scoped),
     };
     await core._internals.checkSite(
       { key: 'dev:core:8080', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
       makeSession(),
       { force: true }
     );
-    const model = core.pendingModel('dev:core:8080');
-    expect(model.kind).toBe('update');
-    expect(model.addedRows.map((r) => [r.id, r.scopeChange, r.scope])).toEqual([
-      ['files:read-shared', true, null],
-    ]);
-    expect(model.addedRows[0].heldScope).toEqual({ types: ['image/*'] });
-    // A bare OK: the wider scope is not applied.
-    expect(core.resolvePending('dev:core:8080', 'approve', [])).toMatchObject({ applied: true });
-    expect(grants.getGrant('dev:core:8080').capabilities[0].scope).toEqual({ types: ['image/*'] });
-    expect(dappsStore.get('dev:core:8080').manifest.version).toBe('1.1.0');
-    // The same update again, ticked this time: applied as a fresh grant.
-    dappsStore.upsert('dev:core:8080', { manifest: manifestV1, manifestHash: 'old', capabilityIds: ['files:private', 'files:read-shared', 'swarm:publish'] });
-    await core._internals.checkSite(
-      { key: 'dev:core:8080', scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' },
-      makeSession(),
-      { force: true }
-    );
-    expect(core.pendingModel('dev:core:8080').addedRows).toHaveLength(1);
-    core.resolvePending('dev:core:8080', 'approve', [{ id: 'files:read-shared', ticked: true }]);
-    expect(grants.getGrant('dev:core:8080').capabilities[0].scope ?? null).toBeNull();
+    expect(dappsStore.get('dev:core:8080').pending).toMatchObject({ kind: 'invalid' });
+    expect(dappsStore.get('dev:core:8080').pending.errors[0]).toContain('takes no scope');
   });
 
   test('providersChanged reaches added dapps when a provider\'s standing moves; status is theirs alone', async () => {
@@ -884,36 +868,151 @@ describe('window.dapp core', () => {
     }
   });
 
-  test('a requested scope must be compatible with the manifest\'s (§6.4, P56)', async () => {
+  test('files:read-shared takes no scope; a shared listing names types; dapp_getIdentityState (§6.3, §4, §7.4)', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     await request(guest, 'dapp_getManifest');
-    // An exact type under the manifest's wildcard narrows the grant.
-    const g = await addCore(guest, [{ id: 'files:read-shared', scope: { types: ['image/png'] } }]);
-    expect(g.capabilities[0].scope).toEqual({ types: ['image/png'] });
-    // Equal plus narrower entries are compatible; an omitted filter means the
-    // manifest's; a type outside the manifest's wildcard is not_in_manifest.
-    chromeSent.length = 0;
-    expect(
-      (await addCore(guest, [{ id: 'files:read-shared', scope: { types: ['image/*', 'image/png'] } }]))
-        .capabilities[0].scope
-    ).toEqual({ types: ['image/*', 'image/png'] });
-    expect(
-      (await addCore(guest, [{ id: 'files:read-shared', scope: { authors: ['user'] } }]))
-        .capabilities[0].scope
-    ).toEqual({ types: ['image/*'], authors: ['user'] });
+    // A site without a record reads the fixed answer, whatever the vault's state.
+    identityKeys._setForTests({ exists: true, sealed: true, locked: true });
+    expect((await request(guest, 'dapp_getIdentityState')).result).toEqual({
+      exists: true,
+      locked: false,
+      sealed: false,
+    });
+    identityKeys._setForTests(OPEN_IDENTITY);
     expect(
       (
         await request(guest, 'dapp_requestCapabilities', {
-          capabilities: [{ id: 'files:read-shared', scope: { types: ['application/pdf'] } }],
+          capabilities: [{ id: 'files:read-shared', scope: { types: ['image/png'] } }],
         })
       ).error
-    ).toMatchObject({ code: 4100, data: { reason: 'not_in_manifest' } });
-    // The scoped row says its scope in plain words (providers/files.md §9.1).
-    const rows = chromeSent.filter(([, p]) => p.kind === 'consent').map(([, p]) => p.model.rows[0]);
-    expect(rows.map((r) => r.label)).toEqual([
-      'Read images and PNG files in your shared folder',
-      'Read your own images in your shared folder',
-    ]);
+    ).toMatchObject({ code: -32602, data: { reason: 'invalid_params' } });
+    const g = await addCore(guest, [{ id: 'files:read-shared' }]);
+    expect(g.capabilities[0]).toMatchObject({ id: 'files:read-shared' });
+    expect(g.capabilities[0].scope).toBeUndefined();
+    expect((await request(guest, 'files_list', { root: 'shared' })).error).toMatchObject({
+      code: -32602,
+      data: { reason: 'types_required' },
+    });
+    expect((await request(guest, 'files_subscribe', { root: 'shared' })).error).toMatchObject({
+      data: { reason: 'types_required' },
+    });
+    expect(
+      (await request(guest, 'files_list', { root: 'shared', types: ['image/*'] })).result.items
+    ).toEqual([]);
+    expect(
+      (await request(guest, 'files_list', { root: 'shared', author: 'self' })).result.items
+    ).toEqual([]);
+    expect(
+      (await request(guest, 'files_subscribe', { root: 'shared', types: ['text/*'], suffix: '.s' }))
+        .result.subscriptionId
+    ).toMatch(/^sub-/);
+    identityKeys._setForTests({ exists: true, sealed: false, locked: true });
+    expect((await request(guest, 'dapp_getIdentityState')).result).toEqual({
+      exists: true,
+      locked: true,
+      sealed: false,
+    });
+  });
+
+  test('the identity vault gates (§6.11): the create-identity step, the unlock prompt, the cached dismissal, the event', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await request(guest, 'dapp_getManifest');
+    // No vault: requestCapabilities opens the create-identity step and waits.
+    identityKeys._setForTests({ exists: false, sealed: true, locked: true });
+    chromeSent.length = 0;
+    let pending = request(guest, 'dapp_requestCapabilities', {
+      capabilities: [{ id: 'files:private' }],
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(chromeSent[chromeSent.length - 1][1]).toMatchObject({ kind: 'create-identity' });
+    await handlers['dapps:prompt-answer']({}, {
+      token: chromeSent[chromeSent.length - 1][1].token,
+      answer: { outcome: 'dismissed' },
+    });
+    expect((await pending).error).toMatchObject({ code: 4100, data: { reason: 'no_identity' } });
+    // Cached for the document until an identity exists: no second step.
+    chromeSent.length = 0;
+    expect(
+      (await request(guest, 'dapp_requestCapabilities', { capabilities: [{ id: 'files:private' }] }))
+        .error
+    ).toMatchObject({ data: { reason: 'no_identity' } });
+    expect(chromeSent).toHaveLength(0);
+    // Every other capability-gated call stays `unauthorized`; the public tier works.
+    expect((await request(guest, 'files_list', { root: 'private' })).error).toMatchObject({
+      data: { reason: 'unauthorized' },
+    });
+    expect((await request(guest, 'files_getQuota', { root: 'private' })).result.used).toBe(0);
+    // A fresh document asks again; the identity comes into being while the
+    // step waits (onboarding completes): it settles into the sheet.
+    guest.emit('did-navigate');
+    pending = request(guest, 'dapp_requestCapabilities', { capabilities: [{ id: 'files:private' }] });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(chromeSent[chromeSent.length - 1][1]).toMatchObject({ kind: 'create-identity' });
+    identityKeys._setForTests(OPEN_IDENTITY);
+    await new Promise((r) => setTimeout(r, 10));
+    const sheet = chromeSent[chromeSent.length - 1][1];
+    expect(sheet.kind).toBe('consent');
+    await handlers['dapps:prompt-answer']({}, {
+      token: sheet.token,
+      answer: { outcome: 'add', rows: [{ id: 'files:private', ticked: true }] },
+    });
+    expect((await pending).result.capabilities.map((c) => c.id)).toEqual(['files:private']);
+
+    // Locked: a private write shows the unlock prompt; getQuota never does.
+    identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+    expect((await request(guest, 'files_getQuota', { root: 'private' })).result.used).toBe(0);
+    chromeSent.length = 0;
+    const write = () =>
+      request(guest, 'files_write', { root: 'private', name: 'a.txt', data: 'hi', type: 'text/plain' });
+    pending = write();
+    await new Promise((r) => setTimeout(r, 10));
+    const unlock = chromeSent[chromeSent.length - 1][1];
+    expect(unlock).toMatchObject({ kind: 'unlock', model: { root: 'private', locked: true } });
+    // The unlock comes from elsewhere (the pane's Unlock): the prompt settles and the write proceeds.
+    identityKeys._setForTests(OPEN_IDENTITY);
+    expect((await pending).result.size).toBe(2);
+    // A dismissed prompt is `locked`, cached for the document; a reload forgets it.
+    identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+    chromeSent.length = 0;
+    pending = write();
+    await new Promise((r) => setTimeout(r, 10));
+    await handlers['dapps:prompt-answer']({}, {
+      token: chromeSent[chromeSent.length - 1][1].token,
+      answer: { outcome: 'dismissed' },
+    });
+    expect((await pending).error).toMatchObject({ code: 4100, data: { reason: 'locked' } });
+    chromeSent.length = 0;
+    expect((await write()).error).toMatchObject({ data: { reason: 'locked' } });
+    expect(chromeSent).toHaveLength(0);
+    // Shared calls are not gated once unsealed; sealed gates them too.
+    expect((await request(guest, 'files_list', { root: 'shared', types: ['text/*'] })).error).toMatchObject({
+      data: { reason: 'unauthorized' },
+    });
+    guest.emit('did-navigate');
+    identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+    pending = write();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(chromeSent[chromeSent.length - 1][1]).toMatchObject({ kind: 'unlock', model: { sealed: true } });
+    identityKeys._setForTests(OPEN_IDENTITY);
+    expect((await pending).result.name).toBe('a.txt');
+    // identityChanged reaches the added dapp's document on every change.
+    const { webContents } = require('electron');
+    webContents.getAllWebContents = () => [guest];
+    guest.send.mockClear();
+    identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+    webContents.getAllWebContents = () => [];
+    expect(guest.send).toHaveBeenCalledWith('dapp:event', {
+      event: 'identityChanged',
+      data: { exists: true, locked: true, sealed: false },
+    });
+    // A widening surface action while locked prompts; a dismissal changes nothing.
+    chromeSent.length = 0;
+    const win = { id: 777, getType: () => 'window', isDestroyed: () => false, send: (c, p) => chromeSent.push([c, p]), on: () => {} };
+    const p2 = handlers['dapps:set-always-allow']({ sender: win }, { key: 'dev:core:8080', id: 'swarm:publish', on: true });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(chromeSent[chromeSent.length - 1][1]).toMatchObject({ kind: 'unlock', tabWebContentsId: null });
+    await handlers['dapps:prompt-answer']({ sender: win }, { token: chromeSent[chromeSent.length - 1][1].token, answer: { outcome: 'dismissed' } });
+    expect((await p2).refused).toBe('locked');
   });
 
   test('a rotation endorsed by the recorded key is an ordinary update; any other key change is a warning (§4.6, §5.7, P57)', async () => {

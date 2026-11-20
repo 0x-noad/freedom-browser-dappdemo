@@ -96,8 +96,13 @@ const test = base.extend({
   // problem above.
   seedSettings: [null, { option: true }],
   // Extra environment for the app process (switches the main process reads at
-  // startup, e.g. FREEDOM_TEST_CREDENTIAL_STORE).
+  // startup, e.g. FREEDOM_TEST_IDENTITY).
   launchEnv: [null, { option: true }],
+  // A password: the run starts with an identity vault already on disk, sealed
+  // (SPEC.md §6.11), so a spec can unlock it with `window.identity.unlock` or
+  // through the unlock prompt. Null: no vault (the dapps specs then run on the
+  // main process's stand-in identity, src/main/dapps/identity-keys.js).
+  seedVault: [null, { option: true }],
   // Existing Agent/chrome qualification opts in explicitly. Use null to test
   // a genuine fresh profile without any stored AI choice, or false for off.
   aiEnabled: [true, { option: true }],
@@ -105,9 +110,26 @@ const test = base.extend({
   // The scratch profile this test's app instances run against. Kept separate
   // from `electronApp` so a spec can shut the app down and start another one
   // on the same on-disk state (see `relaunchApp`).
-  userDataDir: async ({ seedSettings: settingsOverride, aiEnabled }, use) => {
+  userDataDir: async ({ seedSettings: settingsOverride, aiEnabled, seedVault }, use) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'freedom-e2e-'));
     seedSettings(dir, aiEnabled === null ? settingsOverride : { enableAi: aiEnabled, ...settingsOverride });
+    if (seedVault) {
+      const identityDataDir = path.join(dir, 'identity');
+      fs.mkdirSync(identityDataDir, { recursive: true });
+      const identity = require(path.join(__dirname, '..', 'src', 'main', 'identity'));
+      const mnemonic = await identity.createVault(identityDataDir, seedVault);
+      const keys = identity.deriveAllKeys(mnemonic);
+      fs.writeFileSync(
+        path.join(identityDataDir, 'vault-meta.json'),
+        JSON.stringify({
+          userKnowsPassword: true,
+          addresses: { userWallet: keys.userWallet.address, beeWallet: keys.beeWallet.address },
+          activeWalletIndex: 0,
+          derivedWallets: [{ index: 0, name: 'Main Wallet', address: keys.userWallet.address }],
+        }),
+        'utf-8'
+      );
+    }
 
     await use(dir);
 

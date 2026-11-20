@@ -19,9 +19,9 @@ something to show.
 | Folder        | What it checks                                                                                                                                                                                                                                                    | Needs                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `core/`       | SPEC.md core: detection, `dapp_*` methods, error shape, consent, decline cache, events, update notice (bump the version in its manifest and reload)                                                                                                               | nothing                                                                 |
-| `files/`      | every `files_*` method, scopes, conditional writes, type sniffing, quota and rate-limit errors, change events (copied from `FreedomBrowserDappSpec/examples/files`)                                                                                               | nothing                                                                 |
+| `files/`      | every `files_*` method, type-named shared queries, conditional writes, type sniffing, quota and rate-limit errors, change events (copied from `FreedomBrowserDappSpec/examples/files`)                                                                                               | nothing                                                                 |
 | `signed/`     | a signed manifest; re-sign with `_tools/sign-manifest.js` under another seed to raise the signing-key warning                                                                                                                                                     | nothing                                                                 |
-| `swarm/`      | the four Swarm rows on the unified sheet, `swarm_requestAccess` without a second prompt, publishData with the publish hook, publishChunk with readData and readChunk, publishFiles with getUploadStatus, feeds (create, write, update, read), the signing identity and a single-owner chunk written and read back, GSOC messaging (write checks skip on a node without postage)                                        | a running Bee/Ant node with a usable postage batch for the write checks |
+| `swarm/`      | the four Swarm rows on the unified sheet, `swarm_requestAccess` without a second prompt, publishData with the publication record, publishChunk with readData and readChunk, publishFiles with getUploadStatus, feeds (create, write, update, read), the signing identity and a single-owner chunk written and read back, GSOC messaging (write checks skip on a node without postage)                                        | a running Bee/Ant node with a usable postage batch for the write checks |
 | `radicle/`    | the two Radicle rows, node status, seed records, the unseed rule, and three signed writes behind their prompts: an issue, a comment on it and its state change                                                                                                                                                                             | the Radicle integration enabled; a RID (`_tools/radicle-home.js` bakes one) |
 | `ipfs/`       | a dapp on a content-addressed origin: key form (`ipfs://<cid>`, `ipns://<key>`, bare name), the root reference from `X-Ipfs-Roots`, the reference-driven update notice on ipns and the manifest-hash fallback without a roots header; also the live fixture below | nothing in the harness; a pinned copy for the live run                  |
 | `nomanifest/` | a site with no manifest: `window.dapp` exists, public tier only, `4100 no_manifest` on a request                                                                                                                                                                  | nothing                                                                 |
@@ -34,12 +34,16 @@ harness's `ipfs:` / `ipns:` stubs (raw CID, IPNS with and without the roots
 header, an Ethereum name); `dapps-ui.spec.js` makes the core and files pages'
 manual checks assertions (indicator states, the connect prompt before Add and
 `4100 not_in_manifest` after, the developer setting going off, the sheet's
-header and scope line, the launcher tile, the details page's usage and rows,
-the shared file's author and sort in `freedom://files`, the remove confirm);
-`dapps-files-slow.spec.js` runs the files page's slow checks with the budgets
-emptied from the main process; `dapps-store-warning.spec.js` forces a weak or
-absent credential store (`FREEDOM_TEST_CREDENTIAL_STORE`) and checks the §8.1
-warnings. The Swarm and Radicle pages' manual checks live in the live specs
+header without a scope line, the launcher tile, the details page's usage and
+rows, the shared file's author and sort in `freedom://files`, the remove
+confirm); `dapps-files-slow.spec.js` runs the files page's slow checks with
+the budgets emptied from the main process; `dapps-identity.spec.js` runs
+against a real identity vault (the `seedVault` fixture option, or
+`FREEDOM_TEST_IDENTITY=real` for none): the create-identity step, the unlock
+prompt at Add and on a locked private call, the cached dismissal,
+`identityChanged` and the explorer's locked folder. Every other dapps spec
+runs on the harness's stand-in identity (unlocked, deterministic keys), so
+the fixtures need no password. The Swarm and Radicle pages' manual checks live in the live specs
 (`test-e2e/live/dapps-swarm.spec.js`, `dapps-radicle.spec.js`), the wallet
 connection in `test-e2e/live/dapps-wallet.spec.js`.
 

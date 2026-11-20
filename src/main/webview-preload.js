@@ -1425,6 +1425,17 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   dappsExportPrivate: guardDappsPage('dappsExportPrivate', (key) =>
     ipcRenderer.invoke('dapps:export-private', key)
   ),
+  // SPEC §6.11, §10.5: the vault's state, the unlock prompt for a page's own
+  // controls, and deleting a root left by a previous identity.
+  dappsIdentityState: guardDappsPage('dappsIdentityState', () =>
+    ipcRenderer.invoke('dapps:identity-state')
+  ),
+  dappsRequestUnlock: guardDappsPage('dappsRequestUnlock', (label) =>
+    ipcRenderer.invoke('dapps:request-unlock', label)
+  ),
+  filesPurgePrevious: guardDappsPage('filesPurgePrevious', (root) =>
+    ipcRenderer.invoke('dapps:files-purge-previous', root)
+  ),
   dappsActivity: guardDappsPage('dappsActivity', (key) => ipcRenderer.invoke('dapps:activity', key)),
   dappsAgentActivity: guardDappsPage('dappsAgentActivity', () =>
     ipcRenderer.invoke('dapps:agent-activity')
@@ -2251,7 +2262,7 @@ const DAPP_INJECT_SOURCE = `
       delete: (p) => request({ method: 'files_delete', params: p }),
       rename: (p) => request({ method: 'files_rename', params: p }),
       copy: (p) => request({ method: 'files_copy', params: p }),
-      setPublished: (p) => request({ method: 'files_setPublished', params: p }),
+      setPublication: (p) => request({ method: 'files_setPublication', params: p }),
       subscribe: (p) => request({ method: 'files_subscribe', params: p }),
       unsubscribe: (p) => request({ method: 'files_unsubscribe', params: p }),
       getQuota: (p) => request({ method: 'files_getQuota', params: p }),
@@ -2266,6 +2277,7 @@ const DAPP_INJECT_SOURCE = `
       getProviders: () => request({ method: 'dapp_getProviders' }),
       relinquish: (p) => request({ method: 'dapp_relinquish', params: p }),
       getManifest: () => request({ method: 'dapp_getManifest' }),
+      getIdentityState: () => request({ method: 'dapp_getIdentityState' }),
       cancelJob: (p) => request({ method: 'dapp_cancelJob', params: p }),
       files,
       on(event, handler) {

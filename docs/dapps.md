@@ -49,13 +49,11 @@ removes all of it. Fixtures: `test-dapps/README.md`.
 
 ## Encryption at rest
 
-The Files data key is wrapped by Electron's `safeStorage` and kept as
-`dapp-files/key.enc`. On a weak (`basic_text`) or absent credential store the
-provider still works and the pane summary and every details page show a
-persistent "not protected by the OS keychain" warning (SPEC.md §8.1). With no
-store at all the key is kept plain in a user-only file (`FDK0` envelope) and
-is wrapped on the first start that has a store; the key itself is unchanged,
-so stored files need no re-encryption.
+Since the spec's 2026-11-20 revision the two Files data keys derive from the
+identity vault (`src/main/dapps/identity-keys.js`, SPEC.md §8.1): no key file,
+no OS credential store. The earlier `safeStorage`-wrapped profile key
+(`crypto-store.js`, `dapp-files/key.enc`) is unused; see the 2026-11-20
+section below.
 
 ## Audit (2026-11-12)
 
@@ -117,7 +115,7 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   homepage, source and author (URLs open in a new tab on click only; a
   `rad:` source opens the repository page), `minSpecVersion` with a marker
   when above the host's, usage figures with the explorer link, Swarm
-  identity, feeds and publish history, the keychain warning, the activity
+  identity, feeds and publish history, the activity
   log with Clear. **Settings** holds, in order: Enabled (the whole-dapp
   pause), Capabilities (with an experimental tag where the provider is),
   Storage (the shared allowance as 1 / 2 / 4 / 8 GB presets, never above the
@@ -188,6 +186,78 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   (P43), the activity-log list (P44), `*_requestAccess` 300 s when it opens
   the sheet (P49), quota defaults for a site without a record even with the
   store unavailable (P50), the Files `limits` keys (P51).
+
+## After the spec's 2026-11-20 commits (specVersion 1 at f47d5a6)
+
+- **The identity vault is required** (§6.11, §8.1). The dapp data keys are
+  derived in `src/main/dapps/identity-keys.js` from the vault's BIP-39 seed
+  with HKDF-SHA256 and the info strings `freedom-dapp-files/private/1` and
+  `freedom-dapp-files/shared/1`, at the first unlock of a session; the
+  private key is dropped on lock, the shared key kept until exit
+  (`src/main/identity/vault.js` gained `onVaultEvent`). No key file and no
+  OS credential store: `crypto-store.js` is unused (left in place until its
+  removal is confirmed) and the §8.1 keychain warnings are gone. Data written
+  by earlier builds under the old profile key is unreadable and ignored.
+- `files-service.js` keeps one encrypted index per root (`index.private.enc`,
+  `index.shared.enc`) and plain `counters.json` with per-folder byte and
+  file counts, so `files_getQuota`, the pane summary and the explorer's usage
+  work while a root is unreadable. A root whose index does not decrypt under
+  the current identity is `store_unavailable` and shows in `freedom://files`
+  as "from a previous identity" with Delete only. A private folder removed
+  while locked (Remove dapp, Wipe dev data) goes through a tombstone applied
+  when the index next loads; the dev pool wiped while sealed likewise.
+- Gating (§6.11) in `core.js`: a Files call naming `root: "private"` while
+  locked, or either root while sealed (`files_getQuota` and
+  `files_unsubscribe` never), shows the host's unlock prompt as a broker
+  prompt of kind `unlock` (the chrome calls `showVaultUnlock`); an unlock from
+  any source settles it (`broker.settleKind`); a dismissal is `4100 locked`,
+  cached for the document. The order of the 4100 reasons is the spec's: the
+  grant row is checked before the lock. The sheet's Add that commits a new
+  or widened row, approving a notice, re-adding after a key change,
+  always-allow on, Resume, the Agent switches on, raising the cap or an
+  allowance (the storage prompt's accept included), the developer setting
+  on, and a private or sealed export all prompt for unlock first
+  (`gateWidening`); a refusal returns the unchanged state with `refused`.
+  Narrowing actions and Wipe dev data never prompt.
+- Without a vault `dapp_requestCapabilities` and the pane's Add open the
+  create-identity step: a broker prompt of kind `create-identity`, which the
+  chrome answers by opening the host's onboarding; the banner shows **Create
+  identity** with "Dapps keep their data under your identity". A dismissal
+  is `4100 no_identity`, cached for the document until an identity exists.
+  `dapp_getIdentityState` and `identityChanged` (added dapps only); a site
+  without a record reads `{ exists: true, locked: false, sealed: false }`.
+- `files:read-shared` carries no scope (§6.3): a scope on any Files row is a
+  manifest error and `invalid_params` in a request. A shared `files_list` or
+  `files_subscribe` must name `types` (exact or one-family patterns, never
+  `*/*`) unless `author` is `"self"` (`types_required`); `suffix` narrows
+  by name on both roots; any shared file reads by `{ author, name }`. The
+  consent row has no scope line. Freedom Agent's read switch is plain on/off
+  and `dapp_files_list` follows the same rule (`types` required).
+- Publication records (§8.6, §10.5): `entry.publications[provider] = { ref,
+  at, verified }`, `location: "published"` while any exists;
+  `files_setPublication({ root, name, provider, ref })` replaces
+  `files_setPublished` (`unknown_provider`, `invalid_reference`); the Swarm
+  publish path writes `publications.swarm` with `verified: true` on a CID
+  match, skipping a root whose key is not in memory. `files:changed` carries
+  `publication` with its `provider`. The explorer's location column shows
+  the provider's name ("Swarm", "Swarm (dapp-reported)") and a click on a
+  file name opens the inspector: the Files facts and one group per provider
+  with the reference and a `bzz://` link.
+- The activity log is plain JSON (`dapp-activity.json`): logs are never
+  gated and the data keys exist only while the vault is open.
+- Harness: without a vault the dapps specs run on a stand-in identity
+  (test mode, or `FREEDOM_TEST_IDENTITY=stub` in an unpackaged build for the
+  live project, no vault file: unlocked, deterministic keys);
+  `FREEDOM_TEST_IDENTITY=real` or the `seedVault` fixture option turn the
+  real vault on. `test-e2e/dapps-identity.spec.js` covers the create-identity
+  step, the Add-time unlock, lock and unlock prompts, the cached dismissal,
+  `identityChanged`, and the explorer's locked folder.
+  `dapps-store-warning.spec.js` is skipped: the surface it covered is gone.
+- Not done: the host's delete-vault confirm does not yet say that dapp data
+  stays on disk and comes back only with the same recovery phrase (§6.11);
+  the shipped Swarm and Radicle signing paths still reset the vault's idle
+  timer through `vault-access.js` (§6.11 says only the user's own acts do;
+  FEEDBACK row).
 
 ## Running the suite
 

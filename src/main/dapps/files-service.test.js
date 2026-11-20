@@ -13,9 +13,11 @@ jest.mock('electron', () => ({
 }));
 
 const { app } = require('electron');
-const cryptoStore = require('./crypto-store');
+const identityKeys = require('./identity-keys');
 const grants = require('./grants-store');
 const { filesService, LIMITS } = require('./files-service');
+
+const OPEN = { exists: true, sealed: false, locked: false };
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -26,7 +28,8 @@ let tmpDir;
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dapp-files-'));
   app.getPath.mockReturnValue(tmpDir);
-  cryptoStore._reset();
+  identityKeys._reset();
+  identityKeys._setForTests(OPEN);
   grants._reset();
   filesService._reset();
   filesService.removeAllListeners();
@@ -48,7 +51,7 @@ function ctxFor(key, held) {
 
 const ALL = {
   'files:private': {},
-  'files:read-shared': { scope: { types: ['image/*', 'application/json'] } },
+  'files:read-shared': {},
   'files:write-shared': {},
 };
 
@@ -203,38 +206,57 @@ describe('FilesService', () => {
     );
   });
 
-  test('shared: author attribution, scope narrowing, N4 not_found, other author is a different file', async () => {
+  test('shared: author attribution, the broad grant, type-named queries, other author is a different file', async () => {
     const a = ctxFor('a.eth', ALL);
     const b = ctxFor('b.eth', ALL);
     await filesService.writeJson(a, { root: 'shared', name: 'config.json', value: { who: 'a' } });
     await filesService.writeJson(b, { root: 'shared', name: 'config.json', value: { who: 'b' } });
     await filesService.write(a, {
       root: 'shared',
-      name: 'hidden.txt',
+      name: 'notes.txt',
       data: Buffer.from('x'),
       type: 'text/plain',
     });
-    const l = filesService.list(b, { root: 'shared' });
+    // providers/files.md §4: a shared listing names types; none, [] and */* are types_required.
+    for (const params of [{}, { types: [] }, { types: ['*/*'] }, { prefix: 'config' }]) {
+      expect(() => filesService.list(b, { root: 'shared', ...params })).toThrow(
+        expect.objectContaining({ data: { reason: 'types_required' } })
+      );
+    }
+    expect(() => filesService.list(b, { root: 'shared', types: ['nonsense'] })).toThrow(
+      expect.objectContaining({ data: { reason: 'invalid_params' } })
+    );
+    const l = filesService.list(b, { root: 'shared', types: ['application/json'] });
     expect(l.items.map((i) => `${i.author}/${i.name}`).sort()).toEqual([
       'a.eth/config.json',
       'b.eth/config.json',
     ]);
+    // A family wildcard matches; author and suffix narrow, never widen.
+    expect(filesService.list(b, { root: 'shared', types: ['text/*'] }).items).toHaveLength(1);
+    expect(
+      filesService.list(b, { root: 'shared', types: ['application/*'], author: 'a.eth' }).items
+    ).toHaveLength(1);
+    expect(
+      filesService.list(b, { root: 'shared', types: ['application/json', 'text/*'], suffix: '.txt' })
+        .items
+    ).toHaveLength(1);
+    // `self` lists the caller's own shared files whole.
+    expect(
+      filesService.list(a, { root: 'shared', author: 'self' }).items.map((i) => i.name)
+    ).toEqual(['config.json', 'notes.txt']);
+    // Any author's file reads by { author, name } under the broad grant.
     expect(
       (await filesService.readJson(b, { root: 'shared', author: 'a.eth', name: 'config.json' })).value
     ).toEqual({ who: 'a' });
     expect((await filesService.readJson(b, { root: 'shared', name: 'config.json' })).value).toEqual({
       who: 'b',
     });
-    // text/plain is outside b's read scope: absent and declined look the same.
-    await expect(filesService.read(b, { root: 'shared', author: 'a.eth', name: 'hidden.txt' })).rejects.toThrow(expect.objectContaining({ data: { reason: 'not_found' } }));
+    expect(
+      (await filesService.read(b, { root: 'shared', author: 'a.eth', name: 'notes.txt' })).size
+    ).toBe(1);
     // b cannot delete a's file: a different author is a different file, so not_found.
-    expect(() => filesService.delete(b, { root: 'shared', name: 'hidden.txt' })).toThrow(
+    expect(() => filesService.delete(b, { root: 'shared', name: 'notes.txt' })).toThrow(
       expect.objectContaining({ data: { reason: 'not_found' } })
-    );
-    // authors scope
-    const c = ctxFor('c.eth', { ...ALL, 'files:read-shared': { scope: { authors: ['a.eth'] } } });
-    expect(filesService.list(c, { root: 'shared' }).items.every((i) => i.author === 'a.eth')).toBe(
-      true
     );
   });
 
@@ -254,7 +276,7 @@ describe('FilesService', () => {
       })).rejects.toThrow(expect.objectContaining({ data: { reason: 'exists' } }));
   });
 
-  test('setPublished validates the reference and records dapp-reported', async () => {
+  test('setPublication validates provider and reference and records dapp-reported (§8.6)', async () => {
     const ctx = ctxFor('name.eth', ALL);
     await filesService.write(ctx, {
       root: 'private',
@@ -263,18 +285,34 @@ describe('FilesService', () => {
       type: 'text/plain',
     });
     expect(() =>
-      filesService.setPublished(ctx, { root: 'private', name: 'p.txt', bzz: 'nope' })
+      filesService.setPublication(ctx, { root: 'private', name: 'p.txt', provider: 'swarm', ref: 'nope' })
     ).toThrow(expect.objectContaining({ data: { reason: 'invalid_reference' } }));
-    const e = filesService.setPublished(ctx, {
+    expect(() =>
+      filesService.setPublication(ctx, { root: 'private', name: 'p.txt', provider: 'radicle', ref: 'a'.repeat(64) })
+    ).toThrow(expect.objectContaining({ data: { reason: 'unknown_provider' } }));
+    const events = [];
+    filesService.on('changed', (e) => events.push(e));
+    const e = filesService.setPublication(ctx, {
       root: 'private',
       name: 'p.txt',
-      bzz: 'A'.repeat(64),
+      provider: 'swarm',
+      ref: 'A'.repeat(64),
     });
     expect(e.location).toBe('published');
-    expect(e.published).toMatchObject({ bzz: 'a'.repeat(64), verified: false });
+    expect(e.publications.swarm).toMatchObject({ ref: 'a'.repeat(64), verified: false });
+    expect(events[0]).toMatchObject({
+      kind: 'published',
+      publication: { provider: 'swarm', ref: 'a'.repeat(64), verified: false },
+    });
+    // Replaced, never appended, by a later record from the same provider; rename keeps it.
+    const e2 = filesService.setPublication(ctx, { root: 'private', name: 'p.txt', provider: 'swarm', ref: 'B'.repeat(64) });
+    expect(Object.keys(e2.publications)).toEqual(['swarm']);
+    expect(e2.publications.swarm.ref).toBe('b'.repeat(64));
+    const renamed = await filesService.rename(ctx, { root: 'private', from: 'p.txt', to: 'q.txt' });
+    expect(renamed.publications.swarm.ref).toBe('b'.repeat(64));
   });
 
-  test('publish hook marks matching files verified', async () => {
+  test('a verified publication record is written on a CID match, only on readable roots', async () => {
     const ctx = ctxFor('name.eth', ALL);
     const w = await filesService.write(ctx, {
       root: 'private',
@@ -284,10 +322,14 @@ describe('FilesService', () => {
     });
     const hits = filesService.markPublishedByCid('name.eth', w.cid, 'b'.repeat(64));
     expect(hits).toEqual(['pub.txt']);
-    expect(filesService.stat(ctx, { root: 'private', name: 'pub.txt' }).published.verified).toBe(
-      true
-    );
+    expect(
+      filesService.stat(ctx, { root: 'private', name: 'pub.txt' }).publications.swarm
+    ).toMatchObject({ ref: 'b'.repeat(64), verified: true });
     expect(filesService.markPublishedByCid('other.eth', w.cid, 'b'.repeat(64))).toEqual([]);
+    expect(filesService.markPublishedByCid('name.eth', w.cid, 'nope')).toEqual([]);
+    // Locked: the private root is skipped, so a publish made then leaves no record.
+    identityKeys._setForTests({ ...OPEN, locked: true });
+    expect(filesService.markPublishedByCid('name.eth', w.cid, 'c'.repeat(64))).toEqual([]);
   });
 
   test('quotas: file_too_large, too_many_files, dapp_quota and pool_quota carry limit/actual', async () => {
@@ -373,12 +415,13 @@ describe('FilesService', () => {
     const web = ctxFor('a.eth', ALL);
     const dev = ctxFor('dev:a', ALL);
     await filesService.writeJson(web, { root: 'shared', name: 's.json', value: 1 });
-    expect(filesService.list(dev, { root: 'shared' }).items).toHaveLength(0);
+    const json = { root: 'shared', types: ['application/json'] };
+    expect(filesService.list(dev, json).items).toHaveLength(0);
     await filesService.writeJson(dev, { root: 'shared', name: 'd.json', value: 1 });
-    expect(filesService.list(web, { root: 'shared' }).items.map((i) => i.name)).toEqual(['s.json']);
+    expect(filesService.list(web, json).items.map((i) => i.name)).toEqual(['s.json']);
     filesService.wipeDev();
-    expect(filesService.list(dev, { root: 'shared' }).items).toHaveLength(0);
-    expect(filesService.list(web, { root: 'shared' }).items).toHaveLength(1);
+    expect(filesService.list(dev, json).items).toHaveLength(0);
+    expect(filesService.list(web, json).items).toHaveLength(1);
   });
 
   test('user operations: add to pool as user, list, delete; removal unlinks folders', async () => {
@@ -387,50 +430,80 @@ describe('FilesService', () => {
     fs.writeFileSync(p, PNG);
     const added = await filesService.userAddShared('web', p);
     expect(added).toMatchObject({ author: 'user', type: 'image/png', name: 'photo.png' });
-    expect(filesService.list(ctx, { root: 'shared' }).items[0].author).toBe('user');
+    expect(filesService.list(ctx, { root: 'shared', types: ['image/*'] }).items[0].author).toBe(
+      'user'
+    );
     await filesService.write(ctx, {
       root: 'private',
       name: 'a.txt',
       data: Buffer.from('x'),
       type: 'text/plain',
     });
-    expect(filesService.userListPrivate()).toEqual([{ key: 'name.eth', used: 1, count: 1 }]);
+    expect(filesService.userListPrivate()).toEqual([
+      { key: 'name.eth', used: 1, count: 1, readable: true },
+    ]);
     expect(filesService.removePrivateFolder('name.eth')).toBe(1);
     expect(filesService.userListPrivate()).toEqual([]);
     expect(filesService.userDeleteShared('web', 'user', 'photo.png')).toBe(true);
     expect(filesService.summary('web').poolUsed).toBe(0);
   });
 
-  test('store_unavailable when the key file cannot be read', async () => {
-    const { safeStorage } = require('electron');
-    const orig = safeStorage.decryptString;
-    const dir = path.join(tmpDir, 'dapp-files');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'key.enc'), Buffer.from('FDK1garbage'));
-    safeStorage.decryptString = () => {
-      throw new Error('cannot unwrap');
-    };
-    try {
-      const ctx = ctxFor('name.eth', ALL);
-      expect(() => filesService.list(ctx, { root: 'private' })).toThrow(
-        expect.objectContaining({ code: 4900, data: { reason: 'store_unavailable' } })
-      );
-    } finally {
-      safeStorage.decryptString = orig;
-    }
+  test('locked: private-root calls are 4100 locked, shared ones work, quota comes from the counters (§6.11, §8.1)', async () => {
+    const ctx = ctxFor('name.eth', ALL);
+    await filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('abc'), type: 'text/plain' });
+    await filesService.write(ctx, { root: 'shared', name: 's.txt', data: Buffer.from('xy'), type: 'text/plain' });
+    identityKeys._setForTests({ ...OPEN, locked: true });
+    expect(() => filesService.list(ctx, { root: 'private' })).toThrow(
+      expect.objectContaining({ code: 4100, data: { reason: 'locked' } })
+    );
+    await expect(
+      filesService.copy(ctx, { from: { root: 'private', name: 'a.txt' }, to: { root: 'shared', name: 'c.txt' } })
+    ).rejects.toThrow(expect.objectContaining({ data: { reason: 'locked' } }));
+    expect(filesService.list(ctx, { root: 'shared', author: 'self' }).items).toHaveLength(1);
+    expect(filesService.getQuota(ctx, { root: 'private' })).toMatchObject({ used: 3, count: 1 });
+    expect(filesService.usageFor('name.eth')).toMatchObject({ privateUsed: 3, sharedUsed: 2 });
+    expect(filesService.userListPrivate()).toEqual([
+      { key: 'name.eth', used: 3, count: 1, readable: false },
+    ]);
+    expect(filesService.storeState()).toEqual({ private: 'locked', shared: 'open' });
+    // Unlock: the private root reads again.
+    identityKeys._setForTests(OPEN);
+    expect(filesService.list(ctx, { root: 'private' }).items.map((i) => i.name)).toEqual(['a.txt']);
+    // Sealed: neither root reads; the quota still does.
+    identityKeys._setForTests({ ...OPEN, sealed: true });
+    expect(() => filesService.list(ctx, { root: 'shared', author: 'self' })).toThrow(
+      expect.objectContaining({ data: { reason: 'locked' } })
+    );
+    expect(filesService.getQuota(ctx, { root: 'shared' })).toMatchObject({ used: 2 });
+    expect(filesService.storeState()).toEqual({ private: 'locked', shared: 'locked' });
   });
 
-  test('a weak credential store does not make the provider unavailable (§8.1)', async () => {
-    const { safeStorage } = require('electron');
-    const orig = safeStorage.isEncryptionAvailable;
-    safeStorage.isEncryptionAvailable = () => false;
-    try {
-      const ctx = ctxFor('name.eth', ALL);
-      expect(filesService.list(ctx, { root: 'private' }).items).toEqual([]);
-      expect(cryptoStore.keyProtection()).toBe('none');
-    } finally {
-      safeStorage.isEncryptionAvailable = orig;
-    }
+  test('a private folder removed while locked goes through a tombstone; no events, empty after unlock', async () => {
+    const ctx = ctxFor('dev:x:80', ALL);
+    await filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('abc'), type: 'text/plain' });
+    const events = [];
+    filesService.on('changed', (e) => events.push(e));
+    identityKeys._setForTests({ ...OPEN, locked: true });
+    expect(filesService.removePrivateFolder('dev:x:80')).toBe(1);
+    expect(events).toEqual([]);
+    expect(filesService.userListPrivate()).toEqual([]);
+    identityKeys._setForTests(OPEN);
+    expect(filesService.list(ctx, { root: 'private' }).items).toEqual([]);
+    expect(filesService.usageFor('dev:x:80').privateUsed).toBe(0);
+  });
+
+  test('a root whose index was written by another identity reads store_unavailable until deleted (§6.11)', async () => {
+    const ctx = ctxFor('name.eth', ALL);
+    await filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('abc'), type: 'text/plain' });
+    identityKeys._setForTests({ ...OPEN, keyring: 'another phrase' });
+    expect(() => filesService.list(ctx, { root: 'private' })).toThrow(
+      expect.objectContaining({ code: 4900, data: { reason: 'store_unavailable' } })
+    );
+    expect(filesService.storeState().private).toBe('previous-identity');
+    expect(filesService.purgePreviousIdentity('private')).toBe(true);
+    expect(filesService.storeState().private).toBe('open');
+    expect(filesService.list(ctx, { root: 'private' }).items).toEqual([]);
+    expect(filesService.usageFor('name.eth').privateUsed).toBe(0);
   });
 });
 
@@ -466,7 +539,7 @@ describe('FilesService hardening', () => {
   test('rewriting the same bytes keeps the publish record; different bytes drop it', async () => {
     const ctx = ctxFor('name.eth', ALL);
     await filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('same'), type: 'text/plain' });
-    filesService.setPublished(ctx, { root: 'private', name: 'a.txt', bzz: 'a'.repeat(64) });
+    filesService.setPublication(ctx, { root: 'private', name: 'a.txt', provider: 'swarm', ref: 'a'.repeat(64) });
     const again = await filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('same'), type: 'text/plain' });
     expect(again.location).toBe('published');
     const changed = await filesService.write(ctx, { root: 'private', name: 'a.txt', data: Buffer.from('other'), type: 'text/plain' });

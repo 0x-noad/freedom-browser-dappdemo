@@ -35,9 +35,10 @@
         The shared folder every allowed dapp can read, and each dapp's private folder. Data on disk
         is encrypted; this page is the way in and out.
       </p>
-      <div id="store-unavailable" class="notice hidden">
-        The files store is unavailable (no keychain key). Nothing can be read or written.
-      </div>
+      <!-- SPEC §10.5, §10.7: the vault's standing. Sealed: both views show usage and Unlock;
+           a root left by a previous identity shows Delete only. -->
+      <div id="identity-notice" class="notice hidden" data-test="files-identity-notice"></div>
+      <div id="previous-identity" class="notice warn hidden" data-test="files-previous-identity"></div>
 
       <h2 class="section-title">Shared folder <span class="tag" id="realm-tag" hidden></span></h2>
       <div class="toolbar">
@@ -83,6 +84,13 @@
         <tbody></tbody>
       </table>
       <div id="shared-empty" class="empty hidden"><p>No shared files yet</p></div>
+      <!-- SPEC §10.5 slot 2: the inspector, the Files facts and one group per provider
+           that holds a publication record on the selected file. -->
+      <section id="inspector" class="hidden" data-test="files-inspector">
+        <h3 class="sub" id="inspector-title"></h3>
+        <dl class="facts" id="inspector-facts"></dl>
+        <div id="inspector-providers"></div>
+      </section>
 
       <!-- providers/files.md §9.3: the cap and each allowance are shown here and
            set elsewhere (the Dapps pane's Total dapp storage; the details page's Storage). -->
@@ -95,39 +103,11 @@
 
       <h2 class="section-title">Freedom Agent</h2>
       <div class="rows">
+        <!-- providers/files.md §9.4: a plain switch; the Agent lists by type like a dapp. -->
         <label class="row"
-          ><span>Agent may read the shared folder</span><input type="checkbox" id="agent-read"
+          ><span>Agent may read the shared folder (listed by file type, like a dapp)</span
+          ><input type="checkbox" id="agent-read"
         /></label>
-        <!-- providers/files.md §9.4: the read switch has the files:read-shared scope shape. -->
-        <div class="row">
-          <div class="row-main">
-            <div class="row-title">Read scope</div>
-            <div class="row-help">Narrow what the Agent may read; blank means everything.</div>
-            <div class="scope-fields">
-              <label class="inline"
-                >types
-                <input
-                  type="text"
-                  id="agent-read-types"
-                  class="text"
-                  placeholder="comma-separated MIME patterns, blank = all"
-                />
-              </label>
-              <label class="inline"
-                >authors
-                <input
-                  type="text"
-                  id="agent-read-authors"
-                  class="text"
-                  placeholder="comma-separated keys, blank = all"
-                />
-              </label>
-            </div>
-          </div>
-          <div class="row-controls">
-            <button type="button" class="btn small" id="agent-read-scope-save">Save</button>
-          </div>
-        </div>
         <label class="row"
           ><span>Agent may add files to the shared folder (author <code>agent</code>)</span
           ><input type="checkbox" id="agent-add"

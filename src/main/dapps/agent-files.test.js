@@ -13,7 +13,7 @@ jest.mock('electron', () => ({
 }));
 
 const { app } = require('electron');
-const cryptoStore = require('./crypto-store');
+const identityKeys = require('./identity-keys');
 const grants = require('./grants-store');
 const activity = require('./activity-log');
 const { filesService } = require('./files-service');
@@ -23,7 +23,8 @@ let tmpDir;
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dapp-agent-files-'));
   app.getPath.mockReturnValue(tmpDir);
-  cryptoStore._reset();
+  identityKeys._reset();
+  identityKeys._setForTests({ exists: true, sealed: false, locked: false });
   grants._reset?.();
   activity._reset?.();
   filesService._reset?.();
@@ -52,7 +53,7 @@ test('every tool refuses while its switch is off', async () => {
   await expect(agentFiles.add({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x') })).rejects.toThrow(expect.objectContaining({ code: 4100 }));
 });
 
-test('list and read follow the read scope; reads are logged and raise no change', async () => {
+test('list names types (§4), read takes any shared file; reads are logged and raise no change', async () => {
   const ctx = ctxFor('name.eth');
   await filesService.write(ctx, {
     root: 'shared',
@@ -66,24 +67,34 @@ test('list and read follow the read scope; reads are logged and raise no change'
     data: Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'),
     type: 'image/png',
   });
-  grants.setAgentAccess({ read: { enabled: true, scope: { types: ['text/*'] } } });
+  grants.setAgentAccess({ read: { enabled: true } });
   const changed = jest.fn();
   filesService.on('changed', changed);
-  const listed = agentFiles.list({}, 'conv_1');
+  // The Agent lists by type like a dapp, with no "self" exemption.
+  for (const params of [{}, { types: [] }, { types: ['*/*'] }, { author: 'name.eth' }]) {
+    expect(() => agentFiles.list(params)).toThrow(
+      expect.objectContaining({ code: -32602, data: { reason: 'types_required' } })
+    );
+  }
+  const listed = agentFiles.list({ types: ['text/*'] }, 'conv_1');
   expect(listed.items.map((e) => e.name)).toEqual(['notes.txt']);
   expect(listed.items[0].author).toBe('name.eth');
+  expect(agentFiles.list({ types: ['image/png'], suffix: '.png' }).items.map((e) => e.name)).toEqual([
+    'pic.png',
+  ]);
   const read = await agentFiles.read({ author: 'name.eth', name: 'notes.txt' }, 'conv_1');
   expect(read.text).toBe('hello');
   expect(read.entry.cid).toMatch(/^bafkrei/);
-  // Out of scope reads as not_found (N4).
-  await expect(agentFiles.read({ author: 'name.eth', name: 'pic.png' })).rejects.toThrow(
+  // Any shared file reads by { author, name }; an absent one is not_found (N4).
+  expect((await agentFiles.read({ author: 'name.eth', name: 'pic.png' })).text).toBeNull();
+  await expect(agentFiles.read({ author: 'name.eth', name: 'nope.png' })).rejects.toThrow(
     expect.objectContaining({ data: { reason: 'not_found' } })
   );
   expect(changed).not.toHaveBeenCalled();
   const log = activity.get('agent');
   expect(log.map((e) => e.action)).toEqual(expect.arrayContaining(['agent_list', 'agent_read']));
-  expect(log.find((e) => e.action === 'agent_read')).toMatchObject({
-    target: 'name.eth/notes.txt',
+  expect(log.find((e) => e.target === 'name.eth/notes.txt')).toMatchObject({
+    action: 'agent_read',
     conversation: 'conv_1',
   });
 });
@@ -92,13 +103,13 @@ test('binary files come back as bytes without text', async () => {
   const ctx = ctxFor('name.eth');
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
   await filesService.write(ctx, { root: 'shared', name: 'pic.png', data: png, type: 'image/png' });
-  grants.setAgentAccess({ read: { enabled: true, scope: null } });
+  grants.setAgentAccess({ read: { enabled: true } });
   const read = await agentFiles.read({ author: 'name.eth', name: 'pic.png' });
   expect(read.text).toBeNull();
   expect(read.bytes.equals(png)).toBe(true);
 });
 
-test('add writes as author agent, create-only unless the Agent wrote it, visible to readers in scope', async () => {
+test('add writes as author agent, create-only unless the Agent wrote it, visible to typed readers', async () => {
   grants.setAgentAccess({ add: { enabled: true } });
   const changed = jest.fn();
   filesService.on('changed', changed);
@@ -115,7 +126,11 @@ test('add writes as author agent, create-only unless the Agent wrote it, visible
   expect(again.size).toBe(3);
   expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'modified' }));
   // A dapp with shared read sees it under author `agent`.
-  const listed = filesService.list(ctxFor('name.eth'), { root: 'shared', author: 'agent' });
+  const listed = filesService.list(ctxFor('name.eth'), {
+    root: 'shared',
+    types: ['text/plain'],
+    author: 'agent',
+  });
   expect(listed.items.map((e) => e.name)).toEqual(['memo.txt']);
   // A declared type that contradicts the bytes is refused.
   await expect(agentFiles.add({
@@ -130,7 +145,7 @@ test('add writes as author agent, create-only unless the Agent wrote it, visible
 });
 
 test('a shared file larger than an attachment may hold is refused before it is read', async () => {
-  grants.setAgentAccess({ read: { enabled: true, scope: null } });
+  grants.setAgentAccess({ read: { enabled: true } });
   const ctx = ctxFor('name.eth');
   await filesService.write(ctx, { root: 'shared', name: 'small.bin', data: Buffer.alloc(8), type: 'application/octet-stream' });
   const files = filesService.sharedAuthor('web', 'name.eth', false);

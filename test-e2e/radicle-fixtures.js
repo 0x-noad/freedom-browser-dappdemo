@@ -171,6 +171,10 @@ const test = base.extend({
         ...process.env,
         FREEDOM_TEST_USER_DATA: userDataDir,
         FREEDOM_RADICLE_DATA: radHome,
+        // The stand-in identity (src/main/dapps/identity-keys.js): a dapp
+        // cannot be added without a vault (SPEC.md §6.11) and this spec is
+        // about the node, not the vault.
+        FREEDOM_TEST_IDENTITY: 'stub',
         ...dirs,
         ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
         LANG: 'en_US.UTF-8',

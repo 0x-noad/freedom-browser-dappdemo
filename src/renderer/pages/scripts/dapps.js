@@ -260,15 +260,14 @@
 
     const data = $('d-data');
     data.replaceChildren();
+    // SPEC §6.11: the page stays open while the vault is locked; only a
+    // store left by a previous identity is worth a notice here.
     const storeWarn = $('d-store-warning');
-    const weak = d.storeProtection === 'weak' || d.storeProtection === 'none';
-    storeWarn.classList.toggle('hidden', !weak);
-    if (weak) {
+    const previous = d.store && Object.values(d.store).includes('previous-identity');
+    storeWarn.classList.toggle('hidden', !previous);
+    if (previous)
       storeWarn.textContent =
-        d.storeProtection === 'none'
-          ? "Not protected by the OS keychain: this system has no credential store, so this dapp's files are guarded only by file permissions and any disk encryption you run."
-          : "Not protected by the OS keychain: the credential store on this system offers no real protection, so this dapp's files are guarded only by file permissions and any disk encryption you run.";
-    }
+        'The dapp files on this device were encrypted under a previous identity and cannot be read; freedom://files can delete them.';
     fact(
       data,
       'Private folder',

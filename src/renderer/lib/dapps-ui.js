@@ -11,6 +11,8 @@ import {
   isVisible as isSidebarVisible,
 } from './sidebar.js';
 import { walletState, registerScreenHider, hideAllSubscreens } from './wallet/wallet-state.js';
+import { showVaultUnlock, closeVaultUnlock } from './wallet/vault-unlock.js';
+import { showOnboarding } from './onboarding.js';
 import { pushDebug } from './debug.js';
 import { formatBytes } from './wallet/wallet-utils.js';
 import { setAddedDappKeys, setDetailsOpener } from './dapps-tab.js';
@@ -174,6 +176,21 @@ function renderBanner(state) {
   }
   const tabId = activeTabWebContentsId();
 
+  if (!state.added && state.identity && state.identity.exists === false) {
+    // SPEC §10.2: no identity vault yet, so nothing can be added; the banner
+    // offers the host's identity onboarding in place of Add (§6.11).
+    bannerDot.dataset.state = 'grey';
+    bannerState.textContent = 'Dapp, not added';
+    const line = el('li', null, 'Dapps keep their data under your identity.');
+    line.dataset.test = 'dapps-banner-identity-line';
+    bannerLines.appendChild(line);
+    const btn = el('button', 'dapps-btn primary', 'Create identity');
+    btn.type = 'button';
+    btn.dataset.test = 'dapps-banner-create-identity';
+    btn.onclick = () => showOnboarding();
+    bannerActions.appendChild(btn);
+    return;
+  }
   if (state.promptWaiting) {
     bannerDot.dataset.state = 'waiting';
     bannerState.textContent = 'A request is waiting';
@@ -306,8 +323,9 @@ async function refreshSummary() {
         ? 'add'
         : 'off'
   );
-  if (!s.storeAvailable) row('Files store', 'unavailable');
-  renderStoreWarning(els.storeWarning, s.storeProtection);
+  if (s.store && Object.values(s.store).includes('previous-identity'))
+    row('Files store', 'holds data from a previous identity (see freedom://files)');
+  renderIdentityLine(els.identityLine, s.identity);
   els.toggleDev.checked = Boolean(s.settings.developerRealm);
   els.devOnTag.hidden = !s.settings.developerRealm;
   els.wipeDev.classList.toggle('hidden', !s.settings.developerRealm);
@@ -327,16 +345,55 @@ async function refreshAddedKeys() {
   }
 }
 
-/** SPEC §8.1: persistent warning while the data key is not protected by the OS keychain. */
-export function renderStoreWarning(target, protection) {
+/**
+ * SPEC §10.2, §6.11: the identity vault's standing in the pane summary.
+ * Sealed or locked shows with an Unlock button (the host's unlock prompt);
+ * before any vault exists the line offers Create identity.
+ */
+export function renderIdentityLine(target, identity) {
   if (!target) return;
-  const weak = protection === 'weak' || protection === 'none';
-  target.hidden = !weak;
-  if (!weak) return;
-  target.textContent =
-    protection === 'none'
-      ? 'Dapp files are not protected by the OS keychain: this system has no credential store, so the data key is guarded only by file permissions and any disk encryption you run.'
-      : 'Dapp files are not protected by the OS keychain: the credential store on this system offers no real protection, so the data key is guarded only by file permissions and any disk encryption you run.';
+  target.replaceChildren();
+  if (!identity) {
+    target.hidden = true;
+    return;
+  }
+  if (identity.exists === false) {
+    target.hidden = false;
+    target.appendChild(
+      document.createTextNode('No identity yet: dapps keep their data under your identity. ')
+    );
+    const btn = el('button', 'dapps-link-btn', 'Create identity');
+    btn.type = 'button';
+    btn.dataset.test = 'dapps-create-identity';
+    btn.onclick = () => showOnboarding();
+    target.appendChild(btn);
+    return;
+  }
+  if (!identity.locked) {
+    target.hidden = true;
+    return;
+  }
+  target.hidden = false;
+  target.appendChild(
+    document.createTextNode(
+      identity.sealed
+        ? 'Identity sealed: dapp files open after your first unlock. '
+        : 'Identity locked: private dapp files stay closed until you unlock. '
+    )
+  );
+  const btn = el('button', 'dapps-link-btn', 'Unlock');
+  btn.type = 'button';
+  btn.dataset.test = 'dapps-unlock';
+  btn.onclick = async () => {
+    try {
+      await showVaultUnlock('Freedom');
+    } catch {
+      /* dismissed */
+    }
+    refreshSummary();
+    refreshSiteState();
+  };
+  target.appendChild(btn);
 }
 
 async function saveSetting(patch) {
@@ -566,8 +623,52 @@ function showStoragePrompt(prompt) {
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
+/**
+ * SPEC §6.11: the host's unlock prompt in place of a gated call's own prompt,
+ * shown when the call's tab is looked at; an unlock from any other source
+ * settles it from main (the prompt is then withdrawn and closed here).
+ */
+function showUnlockPrompt(prompt) {
+  if (!promptIsForActiveTab(prompt)) return;
+  if (prompt.shown) return;
+  prompt.shown = true;
+  switchToDappsTab();
+  showVaultUnlock(prompt.model?.name || 'This dapp').then(
+    () => {
+      if (currentPrompt === prompt) answer({ outcome: 'unlocked' });
+    },
+    () => {
+      if (currentPrompt === prompt) answer({ outcome: 'dismissed' });
+    }
+  );
+}
+
+/**
+ * SPEC §6.4, §10.2: without an identity vault a dapp's request opens the
+ * pane on the create-identity step: the banner's Create identity and the
+ * host's onboarding. Completing it settles the prompt from main; closing
+ * the onboarding answers it dismissed.
+ */
+function showCreateIdentityStep(prompt) {
+  if (!promptIsForActiveTab(prompt)) return;
+  if (prompt.shown) return;
+  prompt.shown = true;
+  switchToDappsTab();
+  openSidebarForConsent();
+  refreshSiteState();
+  const onDismissed = () => {
+    document.removeEventListener('onboarding-dismissed', onDismissed);
+    if (currentPrompt === prompt) answer({ outcome: 'dismissed' });
+  };
+  document.addEventListener('onboarding-dismissed', onDismissed);
+  prompt.cleanup = () => document.removeEventListener('onboarding-dismissed', onDismissed);
+  showOnboarding();
+}
+
 function showPrompt(prompt) {
   if (prompt.kind === 'storage') showStoragePrompt(prompt);
+  else if (prompt.kind === 'unlock') showUnlockPrompt(prompt);
+  else if (prompt.kind === 'create-identity') showCreateIdentityStep(prompt);
   else showConsentSheet(prompt);
 }
 
@@ -755,7 +856,7 @@ export function initDappsUi() {
     bannerLines: document.getElementById('dapps-banner-lines'),
     bannerActions: document.getElementById('dapps-banner-actions'),
     summaryGrid: document.getElementById('dapps-summary-grid'),
-    storeWarning: document.getElementById('dapps-store-warning'),
+    identityLine: document.getElementById('dapps-identity-line'),
     openLauncher: document.getElementById('dapps-open-launcher'),
     openFiles: document.getElementById('dapps-open-files'),
     toggleDev: document.getElementById('dapps-toggle-dev'),
@@ -809,7 +910,10 @@ export function initDappsUi() {
   });
   api().onPromptWithdrawn(({ token }) => {
     if (currentPrompt && currentPrompt.token === token) {
+      const gone = currentPrompt;
       currentPrompt = null;
+      if (gone.kind === 'unlock') closeVaultUnlock();
+      if (gone.cleanup) gone.cleanup();
       if (!localNotice) hideSheet();
       refreshSiteState();
     }
@@ -832,6 +936,17 @@ export function initDappsUi() {
   els.openLauncher.addEventListener('click', () => openInternal('freedom://dapps'));
   els.openFiles.addEventListener('click', () => openInternal('freedom://files'));
   els.toggleDev.addEventListener('change', async () => {
+    // SPEC §6.11: turning the developer setting on widens; it prompts for unlock.
+    if (els.toggleDev.checked) {
+      const st = await api().identityState().catch(() => null);
+      if (st && (st.locked || !st.exists)) {
+        const r = await api().requestUnlock('Developer setting').catch(() => null);
+        if (!r || r.refused) {
+          els.toggleDev.checked = false;
+          return;
+        }
+      }
+    }
     await saveSetting({ dappsDeveloperRealm: els.toggleDev.checked });
     refreshSummary();
     refreshSiteState();

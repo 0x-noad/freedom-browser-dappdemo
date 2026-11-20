@@ -121,6 +121,9 @@ const DAPPS_PAGES_CHANNELS = [
   'dapps:files-export',
   'dapps:files-set-pool-cap',
   'dapps:files-set-allowance',
+  'dapps:files-purge-previous',
+  'dapps:identity-state',
+  'dapps:request-unlock',
 ];
 
 // freedomAPI methods wrapped in guardInternal (plus the internal-page theme

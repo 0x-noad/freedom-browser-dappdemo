@@ -197,6 +197,11 @@ const test = base.extend({
         FREEDOM_ANT_DATA: beeDataDir,
         FREEDOM_IPFS_DATA: ipfsDataDir,
         FREEDOM_IDENTITY_DATA: identityDataDir,
+        // Without a seeded vault the dapps specs run on the main process's
+        // stand-in identity (src/main/dapps/identity-keys.js): a dapp cannot
+        // be added without one (SPEC.md §6.11), and these specs are about the
+        // live nodes, not the vault. A seeded vault is the real one.
+        FREEDOM_TEST_IDENTITY: seedVault ? 'real' : launchEnv?.FREEDOM_TEST_IDENTITY || 'stub',
         FREEDOM_RADICLE_DATA: launchEnv?.FREEDOM_RADICLE_DATA || radicleDataDir,
         ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
         LANG: 'en_US.UTF-8',

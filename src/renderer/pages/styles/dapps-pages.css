@@ -468,3 +468,12 @@ h1.author-text {
   padding-top: 16px;
   border-top: 1px solid var(--border, rgba(127, 127, 127, 0.3));
 }
+
+/* SPEC §10.5 slot 2: a file name opens the inspector. */
+.files td.file-name {
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+.files tr.inspected td {
+  background: var(--row-hover, rgba(127, 127, 127, 0.12));
+}

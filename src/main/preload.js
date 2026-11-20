@@ -1103,6 +1103,8 @@ contextBridge.exposeInMainWorld('dapps', {
   answerPrompt: (token, answer) => ipcRenderer.invoke('dapps:prompt-answer', { token, answer }),
   summary: () => ipcRenderer.invoke('dapps:summary'),
   setPoolCap: (bytes) => ipcRenderer.invoke('dapps:files-set-pool-cap', bytes),
+  identityState: () => ipcRenderer.invoke('dapps:identity-state'),
+  requestUnlock: (label) => ipcRenderer.invoke('dapps:request-unlock', label),
   list: () => ipcRenderer.invoke('dapps:list'),
   get: (key) => ipcRenderer.invoke('dapps:get', key),
   pendingModel: (key) => ipcRenderer.invoke('dapps:pending-model', key),

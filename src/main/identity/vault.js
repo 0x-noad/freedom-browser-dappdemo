@@ -17,6 +17,34 @@ const { VAULT_LOCKED_MESSAGE } = require('../wallet/vault-errors');
 let unlockedMnemonic = null;
 let autoLockTimer = null;
 
+// Listeners for the vault's state changes: the dapp data keys of
+// src/main/dapps/identity-keys.js are derived at unlock and dropped at lock
+// (SPEC.md §6.11), so they follow the vault from here, whichever path
+// (password, Touch ID, the auto-lock timer, deletion) changed it.
+const vaultListeners = { unlock: new Set(), lock: new Set(), delete: new Set() };
+
+/**
+ * Subscribe to 'unlock', 'lock' or 'delete'. Returns the unsubscribe function.
+ * @param {'unlock'|'lock'|'delete'} event
+ * @param {() => void} fn
+ */
+function onVaultEvent(event, fn) {
+  const set = vaultListeners[event];
+  if (!set) throw new Error(`Unknown vault event: ${event}`);
+  set.add(fn);
+  return () => set.delete(fn);
+}
+
+function fireVaultEvent(event) {
+  for (const fn of vaultListeners[event]) {
+    try {
+      fn();
+    } catch (err) {
+      console.error(`[Vault] ${event} listener failed:`, err?.message || err);
+    }
+  }
+}
+
 // Default auto-lock timeout (15 minutes)
 const DEFAULT_AUTO_LOCK_MS = 15 * 60 * 1000;
 
@@ -136,6 +164,7 @@ async function unlockVault(dataDir, password, autoLockMs = DEFAULT_AUTO_LOCK_MS)
     if (autoLockMs > 0) {
       resetAutoLockTimer(autoLockMs);
     }
+    fireVaultEvent('unlock');
   } catch (err) {
     if (err.message.includes('Incorrect password')) {
       throw new Error('Incorrect password', { cause: err });
@@ -148,11 +177,13 @@ async function unlockVault(dataDir, password, autoLockMs = DEFAULT_AUTO_LOCK_MS)
  * Lock the vault (clear mnemonic from memory)
  */
 function lockVault() {
+  const wasUnlocked = unlockedMnemonic !== null;
   unlockedMnemonic = null;
   if (autoLockTimer) {
     clearTimeout(autoLockTimer);
     autoLockTimer = null;
   }
+  if (wasUnlocked) fireVaultEvent('lock');
 }
 
 /**
@@ -226,6 +257,7 @@ async function deleteVault(dataDir, password) {
   if (fs.existsSync(vaultPath)) {
     fs.unlinkSync(vaultPath);
   }
+  fireVaultEvent('delete');
 }
 
 /**
@@ -280,6 +312,7 @@ function exportPrivateKey(accountIndex = 0) {
 module.exports = {
   getVaultPath,
   vaultExists,
+  onVaultEvent,
   createVault,
   importVault,
   unlockVault,

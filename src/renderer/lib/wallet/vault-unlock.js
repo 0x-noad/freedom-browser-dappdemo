@@ -168,6 +168,15 @@ async function handlePasswordUnlock() {
   }
 }
 
+/**
+ * The vault was unlocked by another route (the pane's Unlock, another tab)
+ * while this prompt was up: resolve it as unlocked and close (SPEC.md §6.11).
+ */
+export function closeVaultUnlock() {
+  if (pending) onUnlockSuccess();
+  else close();
+}
+
 function onUnlockSuccess() {
   if (!pending) return;
   const { resolve } = pending;

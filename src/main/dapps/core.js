@@ -31,7 +31,7 @@ const { RateLimiter } = require('./rate-limiter');
 const { E, toWire, DappError } = require('./errors');
 const { matchesAnyPattern } = require('./mime-sniff');
 const shipped = require('./shipped-providers');
-const cryptoStore = require('./crypto-store');
+const identityKeys = require('./identity-keys');
 
 const SPEC_VERSION = registry.SPEC_VERSION;
 const HOST = 'freedom';
@@ -52,7 +52,7 @@ const FILES_WRITE_METHODS = new Set([
   'files_delete',
   'files_rename',
   'files_copy',
-  'files_setPublished',
+  'files_setPublication',
 ]);
 
 let settingsStore = null;
@@ -69,6 +69,177 @@ let lastUserGestureAt = (guest) => {
     return null;
   }
 };
+
+// ---------------------------------------------------------------------------
+// The identity vault (§6.11)
+// ---------------------------------------------------------------------------
+
+// Bumped each time an identity comes into existence: a document's cached
+// `no_identity` dismissal lasts until then (§6.4).
+let identityEpoch = 0;
+
+/** `dapp_getIdentityState` (§7.4): the vault's state for an added dapp, the fixed answer for a site without a record (§6.2). */
+function identityStateFor(key) {
+  if (!grants.isAdded(key)) return { exists: true, locked: false, sealed: false };
+  return identityKeys.getState();
+}
+
+/** The Files roots a call names, `copy`'s `from` and `to` included (§6.11). */
+function rootsNamed(method, p) {
+  const roots = new Set();
+  if (method === 'files_copy') {
+    if (p?.from?.root) roots.add(p.from.root);
+    if (p?.to?.root) roots.add(p.to.root);
+  } else if (p?.root) roots.add(p.root);
+  return roots;
+}
+
+const NEVER_GATED = new Set(['files_getQuota', 'files_unsubscribe']);
+
+/** The capability each Files call needs, checked before the lock so `unauthorized` and `disabled` come first (§6.11). */
+function filesCapabilitiesFor(method, p) {
+  const read = (root) => (root === 'private' ? 'files:private' : 'files:read-shared');
+  const write = (root) => (root === 'private' ? 'files:private' : 'files:write-shared');
+  switch (method) {
+    case 'files_list':
+    case 'files_read':
+    case 'files_stat':
+    case 'files_readJson':
+    case 'files_subscribe':
+      return [read(p?.root)];
+    case 'files_write':
+    case 'files_writeJson':
+    case 'files_delete':
+    case 'files_rename':
+    case 'files_setPublication':
+      return [write(p?.root)];
+    case 'files_copy':
+      return [read(p?.from?.root), write(p?.to?.root)];
+    default:
+      return [];
+  }
+}
+
+/** True when the lock gates this Files call right now (§6.11): the key its root needs is not in memory. */
+function filesCallGated(method, p) {
+  if (NEVER_GATED.has(method)) return false;
+  const st = identityKeys.getState();
+  if (!st.exists) return false;
+  const roots = rootsNamed(method, p);
+  if (st.sealed) return roots.size > 0;
+  if (st.locked) return roots.has('private');
+  return false;
+}
+
+/** The unlock prompt as a broker request; `sender` is a guest or the chrome window itself. */
+function unlockPrompt(sender, model, timeoutMs) {
+  return broker.request(sender, 'unlock', model, timeoutMs ? { timeoutMs } : undefined);
+}
+
+/**
+ * §6.11 mechanism: a gated call from the fronted tab shows the host's unlock
+ * prompt in place of whatever prompt it would have had; from a background
+ * tab the call waits for an unlock from any source, showing the prompt if
+ * its tab is fronted meanwhile, for 300 s. A prompt raised while a sheet is
+ * open waits behind the sheet (§6.7). Resolves once the vault is open;
+ * throws `4100 locked` on dismiss (cached for the document until the vault
+ * unlocks or the document reloads), on timeout, or at once while a
+ * dismissal is cached.
+ */
+async function requireUnlock(guest, desc, { root = null } = {}) {
+  const s = docState(guest);
+  if (s.unlockDeclined) throw E.unauthorized('locked');
+  const open = () => {
+    const st = identityKeys.getState();
+    if (!st.exists) return false;
+    if (st.sealed) return false;
+    return root === 'private' ? !st.locked : true;
+  };
+  if (open()) return;
+  const rec = dappsStore.get(desc.key);
+  const deadline = Date.now() + WRITE_TIMEOUT_MS;
+  const model = {
+    key: desc.key,
+    realm: desc.realm,
+    name: rec?.manifest?.name || rec?.name || desc.key,
+    icon: rec?.icon || null,
+    root,
+    ...identityKeys.getState(),
+  };
+  for (;;) {
+    let answer;
+    try {
+      answer = await unlockPrompt(guest, model, Math.max(1000, deadline - Date.now()));
+    } catch (err) {
+      if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
+      if (err instanceof DappError && err.data?.reason === 'sheet_busy') {
+        const host = guest.hostWebContents || guest;
+        if (await broker.waitUntilFree(host.id, deadline - Date.now())) {
+          if (open()) return;
+          continue;
+        }
+      }
+      if (err instanceof DappError && err.data?.reason === 'timeout') throw E.unauthorized('locked');
+      s.unlockDeclined = true;
+      throw E.unauthorized('locked');
+    }
+    if (answer?.outcome === 'unlocked' && open()) return;
+    s.unlockDeclined = true;
+    throw E.unauthorized('locked');
+  }
+}
+
+/**
+ * §6.4: without an identity vault `dapp_requestCapabilities` opens the pane
+ * on the create-identity step and waits as a sheet does; a dismissal is
+ * `4100 no_identity`, cached for the document until an identity exists.
+ */
+async function requireIdentity(guest, desc) {
+  if (identityKeys.getState().exists) return;
+  const s = docState(guest);
+  if (s.identityDeclinedEpoch === identityEpoch) throw E.unauthorized('no_identity');
+  const cached = siteCache.get(desc.key)?.result;
+  const model = {
+    key: desc.key,
+    realm: desc.realm,
+    name: cached?.manifest?.name || desc.key,
+    icon: cached?.icon || null,
+  };
+  let answer;
+  try {
+    answer = await broker.request(guest, 'create-identity', model);
+  } catch (err) {
+    if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
+    answer = null;
+  }
+  if (answer?.outcome === 'created' && identityKeys.getState().exists) return;
+  s.identityDeclinedEpoch = identityEpoch;
+  throw E.unauthorized('no_identity');
+}
+
+/**
+ * §6.11: a surface action that grants or widens, from the pane or an
+ * internal page, shows the unlock prompt when pressed. Resolves to null when
+ * the action may proceed, else `{ reason }` (`locked` or `no_identity`).
+ */
+async function gateWidening(sender, label) {
+  const st = identityKeys.getState();
+  if (!st.exists) return { reason: 'no_identity' };
+  if (!st.locked) return null;
+  try {
+    const answer = await unlockPrompt(sender, { name: label, surface: true, ...st });
+    if (answer?.outcome === 'unlocked' && !identityKeys.getState().locked) return null;
+  } catch {
+    /* dismissed, timed out, or the window went */
+  }
+  return { reason: 'locked' };
+}
+
+/** Where a `gateWidening` refusal leaves a handler: nothing changed, the surfaces re-read the truth. */
+function refused(key, value, gate) {
+  broadcastChanged(key);
+  return typeof value === 'object' && value !== null ? { ...value, refused: gate.reason } : value;
+}
 const broker = new PromptBroker();
 const callBudget = new RateLimiter({ maxCalls: 600 });
 const byteBudget = new RateLimiter({ maxCalls: Infinity, maxBytes: 512 * 1024 * 1024 });
@@ -114,7 +285,7 @@ function devRealmOn() {
 function docState(guest) {
   let s = docStates.get(guest);
   if (!s) {
-    s = { declined: 0, storageDeclined: false, subscriptions: new Map(), nextSub: 1 };
+    s = { declined: 0, storageDeclined: false, unlockDeclined: false, identityDeclinedEpoch: -1, subscriptions: new Map(), nextSub: 1 };
     docStates.set(guest, s);
   }
   if (!watchedGuests.has(guest)) {
@@ -122,7 +293,7 @@ function docState(guest) {
     const reset = () => {
       docStates.set(guest, {
         declined: 0,
-        storageDeclined: false,
+        storageDeclined: false, unlockDeclined: false, identityDeclinedEpoch: -1,
         subscriptions: new Map(),
         nextSub: 1,
       });
@@ -380,11 +551,7 @@ filesService.on('changed', (e) => {
     if (!s || s.subscriptions.size === 0) continue;
     if (e.root === 'private' && d.key !== e.owner) continue;
     if (e.root === 'shared') {
-      const r = grants.check(d.key, 'files:read-shared');
-      if (!r.ok) continue;
-      const scope = r.row.scope || {};
-      if (scope.authors?.length && !scope.authors.includes(e.author)) continue;
-      if (scope.types?.length && !matchesAnyPattern(e.type, scope.types)) continue;
+      if (!grants.check(d.key, 'files:read-shared').ok) continue;
     } else if (!grants.check(d.key, 'files:private').ok) {
       continue;
     }
@@ -392,6 +559,7 @@ filesService.on('changed', (e) => {
     for (const f of s.subscriptions.values()) {
       if (f.root !== e.root) continue;
       if (f.prefix && !e.name.startsWith(f.prefix)) continue;
+      if (f.suffix && !e.name.endsWith(f.suffix)) continue;
       if (f.types?.length && !matchesAnyPattern(e.type, f.types)) continue;
       if (e.root === 'shared' && f.author && f.author !== e.author) continue;
       matched = true;
@@ -400,7 +568,7 @@ filesService.on('changed', (e) => {
     if (!matched) continue;
     const payload = { root: e.root, author: e.author, name: e.name, kind: e.kind, cid: e.cid };
     if (e.from) payload.from = e.from;
-    if (e.published) payload.published = e.published;
+    if (e.publication) payload.publication = { ...e.publication };
     sendEvent(wc, 'files:changed', payload);
   }
 });
@@ -409,92 +577,19 @@ filesService.on('changed', (e) => {
 // Consent (§6.4–§6.7)
 // ---------------------------------------------------------------------------
 
-// providers/files.md §9.1: common names for the types a scoped read row names;
-// a type the host has no name for is shown as written.
-const TYPE_NAMES = {
-  'image/*': 'images',
-  'audio/*': 'audio',
-  'video/*': 'videos',
-  'text/*': 'text files',
-  'font/*': 'fonts',
-  'image/png': 'PNG',
-  'image/jpeg': 'JPEG',
-  'image/gif': 'GIF',
-  'image/webp': 'WebP',
-  'image/svg+xml': 'SVG',
-  'image/avif': 'AVIF',
-  'audio/mpeg': 'MP3',
-  'audio/ogg': 'Ogg audio',
-  'audio/wav': 'WAV',
-  'audio/flac': 'FLAC',
-  'audio/mp4': 'M4A',
-  'video/mp4': 'MP4',
-  'video/webm': 'WebM',
-  'application/pdf': 'PDF',
-  'application/json': 'JSON',
-  'application/zip': 'ZIP',
-  'text/plain': 'plain text',
-  'text/markdown': 'Markdown',
-  'text/html': 'HTML',
-  'text/csv': 'CSV',
-  'font/woff2': 'WOFF2',
-};
-const GROUP_TYPES = new Set(['image/*', 'audio/*', 'video/*', 'text/*', 'font/*']);
-
-function joinWords(items) {
-  if (items.length <= 1) return items.join('');
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
-
-/** The authors a scope names, each with the added dapp's name when there is one (§9.1). */
-function scopeAuthorsFor(scope) {
-  if (!Array.isArray(scope?.authors) || !scope.authors.length) return [];
-  return scope.authors.map((id) => {
-    if (id === 'user' || id === 'agent') return { id, name: null };
-    const rec = dappsStore.get(id);
-    return { id, name: rec ? rec.manifest?.name || rec.name || null : null };
-  });
-}
-
-/**
- * providers/files.md §9.1: the `files:read-shared` row's own words say its
- * scope in plain language: "Read PNG, JPEG and MP3 files in your shared
- * folder", "Read images in your shared folder", "Read files from Gallery in
- * your shared folder", "Read your own files in your shared folder".
- */
-function readSharedLabel(scope, fallback) {
-  const types = Array.isArray(scope?.types) ? scope.types : [];
-  const authors = scopeAuthorsFor(scope);
-  if (!types.length && !authors.length) return fallback;
-  let what = 'files';
-  if (types.length) {
-    const names = types.map((t) => TYPE_NAMES[t] || t);
-    what = types.every((t) => GROUP_TYPES.has(t)) ? joinWords(names) : `${joinWords(names)} files`;
-  }
-  if (authors.length === 1 && authors[0].id === 'user') return `Read your own ${what} in your shared folder`;
-  if (authors.length === 1 && authors[0].id === 'agent')
-    return `Read Freedom Agent's ${what} in your shared folder`;
-  const from = authors.length
-    ? ` from ${joinWords(authors.map((a) => (a.id === 'user' ? 'you' : a.id === 'agent' ? 'Freedom Agent' : a.name || a.id)))}`
-    : '';
-  return `Read ${what}${from} in your shared folder`;
-}
-
 function consentRowFor(id, manifestRow, scope, held) {
   const cap = registry.getCapability(id);
   const provider = registry.providerOf(id);
   const meta = registry.providers[provider];
-  const label = cap?.consentString || id;
   return {
     id,
     provider,
     providerName: meta?.displayName || provider,
     experimental: meta ? meta.status !== 'stable' : false,
-    label: id === 'files:read-shared' ? readSharedLabel(scope, label) : label,
+    label: cap?.consentString || id,
     why: manifestRow?.why || '',
     tier: cap?.tier || null,
     scope: scope || null,
-    scopeAuthors: id === 'files:read-shared' ? scopeAuthorsFor(scope) : [],
     disclosure: cap?.mandatoryDisclosure || null,
     sheetNote: meta?.sheetNote || null,
     alwaysAllowEligible: registry.alwaysAllowEligible(id),
@@ -531,6 +626,10 @@ function needsNewerHost(manifest) {
 /** A page-supplied scope must have the provider document's shape (§6.3) before it is compared or shown. */
 function requireScopeShape(id, scope) {
   if (scope === undefined || scope === null) return null;
+  // §6.3: only a capability whose registry entry defines a scope shape takes one.
+  const cap = registry.getCapability(id);
+  if (!cap || !cap.scope)
+    throw E.invalidParams('invalid_params', undefined, 'this capability takes no scope');
   const errors = [];
   validateScope(errors, id, scope, true);
   if (errors.length) throw E.invalidParams('invalid_params', undefined, errors[0]);
@@ -577,6 +676,7 @@ function effectiveScope(id, requested, manifestRow) {
 
 async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
   const { key } = desc;
+  await requireIdentity(guest, desc);
   const gov = governingManifest(key);
   if (!gov.manifest) throw E.unauthorized(gov.reason);
   const ids = new Set();
@@ -630,6 +730,15 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
   if (!sameDocument(guest, key)) throw E.userRejected('navigated');
   const answered = (answer.rows || []).filter((a) => a && ids.has(a.id));
   const ticked = answered.filter((a) => a.ticked);
+  // §6.11: the Add that commits at least one new or widened row needs the
+  // vault open; the unlock prompt is part of the sheet. A dismissal rejects
+  // the whole request `locked`, nothing granted.
+  const widens = ticked.some((t) => {
+    const h = heldById.get(t.id);
+    const r = rows.find((x) => x.id === t.id);
+    return !h || !scopeWithin(r?.scope || null, h.scope || null);
+  });
+  if (widens && identityKeys.getState().locked) await requireUnlock(guest, desc);
   // A held row the user unticked on this sheet is refused from now on
   // (§6.5: the tick is the grant), exactly as a revoke would be.
   const unticked = answered.filter((a) => !a.ticked && heldById.has(a.id)).map((a) => a.id);
@@ -1016,15 +1125,6 @@ function toBuffer(data) {
 }
 
 /** The Files store's standing, probed rather than assumed: a store that cannot open is reported before a dapp finds out. */
-function filesStoreOpen() {
-  try {
-    filesService.ensureOpen();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * `dapp_getProviders` (§7.4). The provider set, versions, methods and limits
  * are facts of this build; `status` and `reason` (the identity wallet off,
@@ -1035,7 +1135,9 @@ async function providersResult(withStatus = true) {
   const s = settings();
   const statuses = shipped.providerStatuses(s);
   let filesStatus = { status: 'available' };
-  if (!cryptoStore.storageAvailable() || !filesStoreOpen()) {
+  // The lock is not unavailability (calls prompt, §6.11); an index that does
+  // not decrypt under the current identity is (providers/files.md §2).
+  if (Object.values(filesService.storeState()).includes('previous-identity')) {
     filesStatus = { status: 'unavailable', reason: 'store_unavailable' };
   }
   const info = (id, st) => {
@@ -1125,8 +1227,12 @@ async function handleCore(guest, desc, method, p) {
       if (!Array.isArray(p.capabilities))
         throw E.invalidParams('invalid_params', undefined, 'capabilities must be an array');
       await checkSite(desc, guest.session);
+      // §6.4: the create-identity step first, then the sheet; each waits its 300 s.
+      await requireIdentity(guest, desc);
       return withTimeout(runConsent(guest, desc, p.capabilities), WRITE_TIMEOUT_MS);
     }
+    case 'dapp_getIdentityState':
+      return identityStateFor(key);
     case 'dapp_relinquish': {
       const held = grants.getGrant(key).capabilities.map((c) => c.id);
       let ids = held;
@@ -1272,14 +1378,23 @@ async function handleFiles(guest, desc, method, p) {
     'files_delete',
     'files_rename',
     'files_copy',
-    'files_setPublished',
+    'files_setPublication',
     'files_subscribe',
     'files_unsubscribe',
   ]);
   if (!known.has(method)) throw E.unknownMethod(method);
   await checkSite(desc, guest.session);
   gateCapabilityCall(desc);
+  // §6.11 gives the order of the 4100 reasons: the grant's own before the lock's.
+  for (const id of filesCapabilitiesFor(method, p)) {
+    const r = grants.check(key, id);
+    if (!r.ok) throw E.unauthorized(r.reason);
+  }
   if (FILES_WRITE_METHODS.has(method) && isAgentPage(guest)) throw E.unauthorized('agent_custody');
+  if (filesCallGated(method, p)) {
+    const roots = rootsNamed(method, p);
+    await requireUnlock(guest, desc, { root: roots.has('private') ? 'private' : 'shared' });
+  }
 
   const s = docState(guest);
   switch (method) {
@@ -1288,14 +1403,16 @@ async function handleFiles(guest, desc, method, p) {
         throw E.invalidParams('too_many_subscriptions');
       const root = p.root;
       if (root !== 'private' && root !== 'shared') throw E.invalidParams('invalid_root');
-      const r = grants.check(key, root === 'private' ? 'files:private' : 'files:read-shared');
-      if (!r.ok) throw E.unauthorized(r.reason);
+      // providers/files.md §4: a shared subscription names types, as a listing does.
+      const types = filesService.checkQueryTypes(root, p.types, p.author);
       const id = `sub-${s.nextSub++}`;
       s.subscriptions.set(id, {
         root,
         prefix: typeof p.prefix === 'string' ? p.prefix : null,
-        types: Array.isArray(p.types) ? p.types : null,
-        author: typeof p.author === 'string' ? p.author : null,
+        suffix: typeof p.suffix === 'string' ? p.suffix : null,
+        types,
+        author:
+          typeof p.author === 'string' ? (p.author === 'self' ? key : p.author) : null,
       });
       return { subscriptionId: id };
     }
@@ -1397,12 +1514,12 @@ async function handleFiles(guest, desc, method, p) {
       noteFilesChanged(key);
       return out;
     }
-    case 'files_setPublished': {
-      const out = filesService.setPublished(ctx, p);
+    case 'files_setPublication': {
+      const out = filesService.setPublication(ctx, p);
       activity.record(key, {
         provider: 'files',
-        action: 'setPublished',
-        target: `${p.root}/${p.name}`,
+        action: 'setPublication',
+        target: `${p.root}/${p.name} (${p.provider})`,
       });
       noteFilesChanged(key);
       return out;
@@ -1487,6 +1604,17 @@ async function offerStorage(guest, desc, ctx, root, name, size) {
   }
   const bytes = Number(answer?.bytes);
   if (answer?.outcome === 'set' && presets.includes(bytes)) {
+    // Raising a figure is a widening action (§6.11): the unlock prompt
+    // follows the storage prompt; a dismissed unlock is the same 4300.
+    if (identityKeys.getState().locked) {
+      try {
+        await requireUnlock(guest, desc);
+      } catch (err) {
+        if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
+        s.storageDeclined = true;
+        throw E.quota('dapp_quota', info.allowance, info.needed);
+      }
+    }
     // The user set a figure, not a grant: nothing is recorded beyond it.
     grants.setSharedAllowance(desc.key, bytes);
     broadcastChanged(desc.key);
@@ -1593,6 +1721,7 @@ function siteStateForGuest(guest) {
     scheme: desc.scheme,
     origin: desc.origin,
     promptWaiting: Boolean(pendingPrompt && pendingPrompt.guestId === guest.id),
+    identity: identityKeys.getState(),
   };
   if (rec) {
     return {
@@ -1661,17 +1790,9 @@ function detailsFor(key) {
     wallet: shipped.walletConnection(key),
     activity: activity.get(key),
     pendingModel: pendingModel(key),
-    storeProtection: storeProtection(),
+    identity: identityKeys.getState(),
+    store: filesService.storeState(),
   };
-}
-
-/** §8.1: 'os', 'weak' (basic_text) or 'none'; the surfaces warn unless 'os'. */
-function storeProtection() {
-  try {
-    return cryptoStore.keyProtection();
-  } catch {
-    return 'none';
-  }
 }
 
 function summary() {
@@ -1694,7 +1815,8 @@ function summary() {
     poolCap: files.poolCap,
     agent: grants.getAgentAccess(),
     storeAvailable,
-    storeProtection: storeProtection(),
+    identity: identityKeys.getState(),
+    store: filesService.storeState(),
     settings: {
       developerRealm: devRealmOn(),
       showIndicator: settings().dappsShowIndicator !== false,
@@ -1865,11 +1987,27 @@ function registerDappsIpc(deps = {}) {
   ipcMain.handle('dapps:list', () => dappsStore.list().map(tileFor));
   ipcMain.handle('dapps:get', (event, key) => detailsFor(key));
   ipcMain.handle('dapps:pending-model', (event, key) => pendingModel(key));
-  ipcMain.handle('dapps:resolve-pending', (event, { key, outcome, rows } = {}) =>
-    resolvePending(key, outcome, rows || [])
-  );
+  ipcMain.handle('dapps:resolve-pending', async (event, { key, outcome, rows } = {}) => {
+    // §6.11: approving a notice or re-adding after a key change grants.
+    if (outcome === 'approve' || outcome === 'readd') {
+      const gate = await gateWidening(event.sender, 'Approve the update');
+      if (gate) return { ok: false, refused: gate.reason };
+    }
+    return resolvePending(key, outcome, rows || []);
+  });
 
-  ipcMain.handle('dapps:set-enabled', (event, { key, enabled } = {}) => {
+  // §6.11: the surface actions that grant or widen prompt for unlock when
+  // pressed; the narrowing ones never do.
+  ipcMain.handle('dapps:identity-state', () => identityKeys.getState());
+  ipcMain.handle('dapps:request-unlock', async (event, label) => {
+    const gate = await gateWidening(event.sender, typeof label === 'string' ? label : 'Unlock');
+    return { ...identityKeys.getState(), refused: gate ? gate.reason : null };
+  });
+  ipcMain.handle('dapps:set-enabled', async (event, { key, enabled } = {}) => {
+    if (enabled) {
+      const gate = await gateWidening(event.sender, 'Resume the dapp');
+      if (gate) return refused(key, grants.getGrant(key), gate);
+    }
     grants.setEnabled(key, enabled);
     if (!enabled) shipped.disconnectWallet(key);
     activity.record(key, { provider: 'core', action: enabled ? 'resumed' : 'paused' });
@@ -1877,14 +2015,22 @@ function registerDappsIpc(deps = {}) {
     broadcastChanged(key);
     return grants.getGrant(key);
   });
-  ipcMain.handle('dapps:set-capability-enabled', (event, { key, id, enabled } = {}) => {
+  ipcMain.handle('dapps:set-capability-enabled', async (event, { key, id, enabled } = {}) => {
+    if (enabled) {
+      const gate = await gateWidening(event.sender, 'Resume a capability');
+      if (gate) return refused(key, grants.getGrant(key), gate);
+    }
     grants.setCapabilityEnabled(key, id, enabled);
     emitCapabilitiesChanged(key);
     broadcastChanged(key);
     return grants.getGrant(key);
   });
-  ipcMain.handle('dapps:set-always-allow', (event, { key, id, on } = {}) => {
+  ipcMain.handle('dapps:set-always-allow', async (event, { key, id, on } = {}) => {
     if (!registry.alwaysAllowEligible(id)) return grants.getGrant(key);
+    if (on) {
+      const gate = await gateWidening(event.sender, 'Always allow');
+      if (gate) return refused(key, grants.getGrant(key), gate);
+    }
     grants.setAlwaysAllow(key, id, on);
     shipped.projectAlwaysAllow(key, id, on);
     emitCapabilitiesChanged(key);
@@ -1912,9 +2058,12 @@ function registerDappsIpc(deps = {}) {
     broadcastChanged(key);
     return { ok: n === 1 };
   });
-  ipcMain.handle('dapps:export-private', (event, key) =>
-    exportPrivateFolder(BrowserWindow.fromWebContents(event.sender), key)
-  );
+  ipcMain.handle('dapps:export-private', async (event, key) => {
+    // §8.4, §10.7: the export needs the private key in memory.
+    const gate = await gateWidening(event.sender, 'Export private files');
+    if (gate) return { exported: 0, refused: gate.reason };
+    return exportPrivateFolder(BrowserWindow.fromWebContents(event.sender), key);
+  });
   ipcMain.handle('dapps:activity', (event, key) => activity.get(key));
   // The Freedom Agent's shared-pool reads and adds (providers/files.md §9.4).
   ipcMain.handle('dapps:agent-activity', () => activity.get(AGENT_ACTIVITY_KEY));
@@ -1937,7 +2086,12 @@ function registerDappsIpc(deps = {}) {
     broadcastChanged(null);
     return keys;
   });
-  ipcMain.handle('dapps:set-agent-access', (event, patch) => {
+  ipcMain.handle('dapps:set-agent-access', async (event, patch) => {
+    const turnsOn = Boolean(patch?.read?.enabled) || Boolean(patch?.add?.enabled);
+    if (turnsOn) {
+      const gate = await gateWidening(event.sender, 'Freedom Agent shared access');
+      if (gate) return refused(null, grants.getAgentAccess(), gate);
+    }
     grants.setAgentAccess(patch || {});
     broadcastChanged(null);
     return grants.getAgentAccess();
@@ -1959,18 +2113,24 @@ function registerDappsIpc(deps = {}) {
 
   // --- freedom://files ------------------------------------------------------
   ipcMain.handle('dapps:files-shared', (event, realm) => {
+    const r = realm === 'dev' ? 'dev' : 'web';
+    const state = filesService.storeState();
     try {
       return {
         ok: true,
-        items: filesService.userListShared(realm === 'dev' ? 'dev' : 'web'),
-        summary: filesService.summary(realm === 'dev' ? 'dev' : 'web'),
+        state,
+        identity: identityKeys.getState(),
+        items: filesService.userListShared(r),
+        summary: filesService.summary(r),
       };
     } catch (err) {
-      return { ok: false, error: toWire(err) };
+      // §10.5, §10.7: while the shared key is not in memory the usage still shows.
+      return { ok: false, state, identity: identityKeys.getState(), summary: filesService.summary(r), error: toWire(err) };
     }
   });
   ipcMain.handle('dapps:files-private', () => {
     try {
+      const state = filesService.storeState();
       const folders = filesService.userListPrivate().map((f) => {
         const rec = dappsStore.get(f.key);
         return {
@@ -1983,7 +2143,7 @@ function registerDappsIpc(deps = {}) {
           limit: LIMITS.PRIVATE_LIMIT,
         };
       });
-      return { ok: true, folders };
+      return { ok: true, state, identity: identityKeys.getState(), folders };
     } catch (err) {
       return { ok: false, error: toWire(err) };
     }
@@ -2001,6 +2161,15 @@ function registerDappsIpc(deps = {}) {
         root === 'shared'
           ? filesService.userDeleteShared(realm === 'dev' ? 'dev' : 'web', author, name)
           : filesService.userDeletePrivate(key, name);
+      broadcastChanged(null);
+      return { ok };
+    } catch (err) {
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  ipcMain.handle('dapps:files-purge-previous', (event, root) => {
+    try {
+      const ok = filesService.purgePreviousIdentity(root);
       broadcastChanged(null);
       return { ok };
     } catch (err) {
@@ -2037,6 +2206,12 @@ function registerDappsIpc(deps = {}) {
   });
   ipcMain.handle('dapps:files-export', async (event, { root, realm, author, key, name } = {}) => {
     const win = BrowserWindow.fromWebContents(event.sender);
+    // §10.7: a private export needs the private key; while sealed, a shared one too.
+    const st = identityKeys.getState();
+    if ((root === 'private' && st.locked) || st.sealed) {
+      const gate = await gateWidening(event.sender, 'Export a file');
+      if (gate) return { ok: false, refused: gate.reason };
+    }
     try {
       const r = await (root === 'shared'
         ? filesService.userReadShared(realm === 'dev' ? 'dev' : 'web', author, name)
@@ -2048,12 +2223,20 @@ function registerDappsIpc(deps = {}) {
       return { ok: false, error: toWire(err) };
     }
   });
-  ipcMain.handle('dapps:files-set-pool-cap', (event, bytes) => {
+  ipcMain.handle('dapps:files-set-pool-cap', async (event, bytes) => {
+    if (Number(bytes) > grants.getPoolCap()) {
+      const gate = await gateWidening(event.sender, 'Raise total dapp storage');
+      if (gate) return refused(null, grants.getPoolCap(), gate);
+    }
     grants.setPoolCap(Number(bytes));
     broadcastChanged(null);
     return grants.getPoolCap();
   });
-  ipcMain.handle('dapps:files-set-allowance', (event, { key, bytes } = {}) => {
+  ipcMain.handle('dapps:files-set-allowance', async (event, { key, bytes } = {}) => {
+    if (Number(bytes) > grants.getSharedAllowance(key)) {
+      const gate = await gateWidening(event.sender, 'Raise the shared allowance');
+      if (gate) return refused(key, grants.getSharedAllowance(key), gate);
+    }
     grants.setSharedAllowance(key, Number(bytes));
     broadcastChanged(key);
     return grants.getSharedAllowance(key);
@@ -2062,6 +2245,23 @@ function registerDappsIpc(deps = {}) {
   // Store changes reach pages and surfaces.
   grants.onChange((key) => {
     if (key) emitCapabilitiesChanged(key);
+  });
+  // §6.11: the identity vault's state reaches added dapps (`identityChanged`),
+  // settles prompts waiting on an unlock or an identity from any source, and
+  // repaints the surfaces.
+  identityKeys.attach();
+  identityKeys.onChange((st) => {
+    if (st.exists) {
+      identityEpoch++;
+      broker.settleKind('create-identity', { outcome: 'created' });
+    }
+    if (!st.locked) broker.settleKind('unlock', { outcome: 'unlocked' });
+    for (const wc of webContents.getAllWebContents()) {
+      const d = describeGuest(wc);
+      if (d && grants.isAdded(d.key)) sendEvent(wc, 'identityChanged', st);
+    }
+    notifyProvidersChanged().catch(() => {});
+    broadcastChanged(null);
   });
   // The developer setting going off ends dev dapps' access instantly.
   try {

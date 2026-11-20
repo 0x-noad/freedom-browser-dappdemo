@@ -1,14 +1,26 @@
 /**
  * The Files provider (providers/files.md): a private folder per dapp key and
- * one shared pool per realm, file-shaped, flat, encrypted at rest under the
- * per-profile key (crypto-store.js), with hashed on-disk names and an
- * encrypted sidecar index. Nothing here leaves the device.
+ * one shared pool per realm, file-shaped, flat, encrypted at rest under keys
+ * derived from the identity vault (identity-keys.js, SPEC.md §8.1), with
+ * hashed on-disk names and one encrypted sidecar index per root. Nothing
+ * here leaves the device.
  *
  * Disk layout under `<userData>/dapp-files/`:
- *   key.enc                              the wrapped per-profile key
- *   index.enc                            the encrypted index (names, CIDs, types…)
+ *   index.private.enc                    the private index, under the private key
+ *   index.shared.enc                     the shared index, under the shared key
+ *   counters.json                        plain per-folder byte and file counts
+ *                                        (files_getQuota and the explorer's usage
+ *                                        while a root is unreadable, §8.1), and the
+ *                                        tombstones of folders removed while locked
  *   private/<sha256(key)>/<sha256(name)>.bin
  *   shared/<realm>/<sha256(author NUL name)>.bin
+ *
+ * A root is readable only while its key is in memory (§6.11): the private
+ * key from unlock to lock, the shared key from the first unlock of a session
+ * to exit. A call on an unreadable root throws `4100 locked`; core.js shows
+ * the unlock prompt before it gets here. An index that does not decrypt
+ * under the current key belongs to a previous identity (§6.11): the root
+ * reads `store_unavailable` until the user deletes it from the explorer.
  *
  * Every method takes a `ctx` built by core.js from the sender frame:
  *   { key, realm, check(capabilityId) → { ok, row | reason } }
@@ -26,10 +38,12 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
+const { app } = require('electron');
 const { E } = require('./errors');
 const { checkDeclaredType, matchesAnyPattern, sniff } = require('./mime-sniff');
 const { isValidFileName } = require('./file-names');
-const cryptoStore = require('./crypto-store');
+const { encrypt, decrypt } = require('./files-blob');
+const identityKeys = require('./identity-keys');
 const blobs = require('./files-blob-host');
 const grants = require('./grants-store');
 
@@ -43,33 +57,58 @@ const LIMITS = Object.freeze({
   LIST_MAX: 1000,
 });
 
-const SWARM_REF_RE = /^[0-9a-f]{64}([0-9a-f]{64})?$/i;
+const ROOTS = ['private', 'shared'];
 const SPECIAL_AUTHORS = new Set(['user', 'agent']);
+// A MIME pattern in a query (providers/files.md §4): an exact type or a
+// one-family wildcard; `*/*` is refused by the query rule, not here.
+const MIME_PATTERN_RE = /^[a-z0-9!#$&^_.+-]+\/([a-z0-9!#$&^_.+-]+|\*)$/i;
+
+/**
+ * The providers that may hold a publication record on a file
+ * (providers/files.md §8.6), each with what a valid `ref` is for it. In this
+ * revision Swarm alone (providers/swarm.md §9.4: a 64-hex reference, or the
+ * 128-hex form of an encrypted one).
+ */
+const PUBLICATION_PROVIDERS = Object.freeze({
+  swarm: {
+    isRef: (ref) => typeof ref === 'string' && /^[0-9a-f]{64}([0-9a-f]{64})?$/i.test(ref),
+    normalise: (ref) => ref.toLowerCase(),
+  },
+});
 
 function sha256hex(s) {
   return crypto.createHash('sha256').update(s).digest('hex');
 }
 
+/** The entry as a page sees it (providers/files.md §4), never the blob path or the ctime. */
 function publicEntry(entry, author) {
+  const pubs = entry.publications || {};
+  const published = Object.keys(pubs).length > 0;
   const out = {
     name: entry.name,
     size: entry.size,
     type: entry.type,
     cid: entry.cid,
     mtime: entry.mtime,
-    location: entry.published ? 'published' : 'local',
+    location: published ? 'published' : 'local',
   };
   if (author !== undefined) out.author = author;
-  if (entry.published) out.published = { ...entry.published };
+  if (published) {
+    out.publications = {};
+    for (const [p, r] of Object.entries(pubs)) out.publications[p] = { ...r };
+  }
   return out;
 }
 
 class FilesService extends EventEmitter {
   constructor() {
     super();
-    this.index = null;
-    this.key = null;
+    this.index = { private: null, shared: null };
+    this.keys = { private: null, shared: null };
+    this.undecryptable = { private: false, shared: false };
+    this.counters = null;
     this.chain = Promise.resolve();
+    this.watching = false;
   }
 
   /** Runs `fn` after every earlier mutating call has settled. */
@@ -85,72 +124,226 @@ class FilesService extends EventEmitter {
   // ---- storage plumbing -------------------------------------------------
 
   root() {
-    return cryptoStore.filesRoot();
+    return path.join(app.getPath('userData'), 'dapp-files');
   }
 
-  ensureOpen() {
-    if (this.index) return;
-    let key;
-    try {
-      key = cryptoStore.getProfileKey();
-    } catch {
-      throw E.unavailable('store_unavailable');
+  /** Follows the identity vault: a root whose key changed or went is unloaded. */
+  watchKeys() {
+    if (this.watching) return;
+    this.watching = true;
+    identityKeys.onChange(() => this.syncKeys());
+  }
+
+  syncKeys() {
+    for (const root of ROOTS) {
+      const key = identityKeys.keyFor(root);
+      const held = this.keys[root];
+      if (held && (!key || !key.equals(held))) {
+        this.index[root] = null;
+        this.keys[root] = null;
+      }
+      // A different identity may read what the last one could not: the
+      // flag remembers which key failed and clears when another arrives.
+      const failed = this.undecryptable[root];
+      if (failed && (!key || !key.equals(failed))) this.undecryptable[root] = false;
     }
-    this.key = key;
-    const idx = path.join(this.root(), 'index.enc');
-    if (fs.existsSync(idx)) {
+  }
+
+  /** Whether a root can be read right now: its key is in memory and its index decrypts. */
+  readable(root) {
+    this.watchKeys();
+    this.syncKeys();
+    return identityKeys.canRead(root) && !this.undecryptable[root];
+  }
+
+  /**
+   * The explorer's view of each root (SPEC.md §10.5, §10.7): `open`, `locked`
+   * (key not in memory), `previous-identity` (the index does not decrypt) or
+   * `no-identity`.
+   */
+  storeState() {
+    const out = {};
+    const id = identityKeys.getState();
+    for (const root of ROOTS) {
+      if (!id.exists) out[root] = 'no-identity';
+      else if (this.undecryptable[root]) out[root] = 'previous-identity';
+      else if (!this.readable(root)) out[root] = 'locked';
+      else out[root] = 'open';
+    }
+    return out;
+  }
+
+  /** Loads a root's index under its key, or throws `locked` / `store_unavailable`. */
+  ensureOpen(root) {
+    if (root === undefined) {
+      this.ensureOpen('private');
+      this.ensureOpen('shared');
+      return;
+    }
+    this.watchKeys();
+    this.syncKeys();
+    if (this.index[root]) return;
+    if (this.undecryptable[root]) throw E.unavailable('store_unavailable');
+    const key = identityKeys.keyFor(root);
+    if (!key) {
+      throw E.unauthorized(identityKeys.getState().exists ? 'locked' : 'no_identity');
+    }
+    const file = this.indexPath(root);
+    let parsed = null;
+    if (fs.existsSync(file)) {
       try {
-        const plain = cryptoStore.decrypt(key, fs.readFileSync(idx), 'index');
-        this.index = JSON.parse(plain.toString('utf8'));
+        parsed = JSON.parse(decrypt(key, fs.readFileSync(file), `index:${root}`).toString('utf8'));
       } catch (err) {
-        console.error('[dapps/files] index unreadable:', err?.message || err);
+        // The index exists but is not this identity's (§6.11): shown in the
+        // explorer as from a previous identity, with Delete only.
+        console.error(`[dapps/files] ${root} index unreadable:`, err?.message || err);
+        this.undecryptable[root] = key;
         throw E.unavailable('store_unavailable');
       }
-    } else {
-      this.index = { version: 1 };
     }
+    this.keys[root] = key;
     // Every map keyed by a dapp key, an author or a file name is a
     // null-prototype object: names such as `constructor` or `__proto__` are
     // valid file names (§8.3) and must never resolve to Object.prototype.
-    const shared = this.index.shared || {};
-    this.index.shared = {
-      web: bucketMap(shared.web),
-      dev: bucketMap(shared.dev),
-    };
-    this.index.private = bucketMap(this.index.private);
+    if (root === 'private') {
+      this.index.private = bucketMap(parsed?.folders);
+      this.applyPrivateTombstones();
+    } else {
+      const pools = parsed?.pools || {};
+      this.index.shared = { web: bucketMap(pools.web), dev: bucketMap(pools.dev) };
+      this.applySharedTombstones();
+    }
   }
 
-  saveIndex() {
-    const idx = path.join(this.root(), 'index.enc');
+  indexPath(root) {
+    return path.join(this.root(), `index.${root}.enc`);
+  }
+
+  saveIndex(root) {
+    if (root === undefined) {
+      for (const r of ROOTS) if (this.index[r]) this.saveIndex(r);
+      return;
+    }
+    if (!this.index[root] || !this.keys[root]) return;
+    const body =
+      root === 'private'
+        ? { version: 2, folders: this.index.private }
+        : { version: 2, pools: this.index.shared };
+    const idx = this.indexPath(root);
     const tmp = `${idx}.${process.pid}.tmp`;
     try {
       fs.mkdirSync(this.root(), { recursive: true });
       fs.writeFileSync(
         tmp,
-        cryptoStore.encrypt(this.key, Buffer.from(JSON.stringify(this.index), 'utf8'), 'index')
+        encrypt(this.keys[root], Buffer.from(JSON.stringify(body), 'utf8'), `index:${root}`)
       );
       fs.renameSync(tmp, idx);
     } catch (err) {
       throw ioError(err);
     }
+    this.saveCounters();
+  }
+
+  // ---- plain counters (§8.1: usage stays readable while a root is not) ------
+
+  countersPath() {
+    return path.join(this.root(), 'counters.json');
+  }
+
+  loadCounters() {
+    if (this.counters) return this.counters;
+    let c = null;
+    try {
+      if (fs.existsSync(this.countersPath()))
+        c = JSON.parse(fs.readFileSync(this.countersPath(), 'utf8'));
+    } catch (err) {
+      console.warn('[dapps/files] counters unreadable:', err?.message || err);
+    }
+    this.counters = {
+      private: Object.assign(bucket(), c?.private || {}),
+      shared: {
+        web: Object.assign(bucket(), c?.shared?.web || {}),
+        dev: Object.assign(bucket(), c?.shared?.dev || {}),
+      },
+      privateTombstones: Array.isArray(c?.privateTombstones) ? c.privateTombstones : [],
+      sharedDevWipe: Boolean(c?.sharedDevWipe),
+    };
+    return this.counters;
+  }
+
+  /** Recomputes the counters of every loaded root and writes the file. */
+  saveCounters() {
+    const c = this.loadCounters();
+    if (this.index.private) {
+      c.private = bucket();
+      for (const key of Object.keys(this.index.private)) {
+        c.private[key] = sumBucket(this.index.private[key]);
+      }
+    }
+    if (this.index.shared) {
+      for (const realm of ['web', 'dev']) {
+        c.shared[realm] = bucket();
+        for (const author of Object.keys(this.index.shared[realm])) {
+          c.shared[realm][author] = sumBucket(this.index.shared[realm][author]);
+        }
+      }
+    }
+    const p = this.countersPath();
+    const tmp = `${p}.${process.pid}.tmp`;
+    try {
+      fs.mkdirSync(this.root(), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify(c));
+      fs.renameSync(tmp, p);
+    } catch (err) {
+      console.warn('[dapps/files] counters not saved:', err?.message || err);
+    }
+  }
+
+  /** Folders removed while the private index was unreadable are dropped from it now. */
+  applyPrivateTombstones() {
+    const c = this.loadCounters();
+    if (!c.privateTombstones.length) return;
+    for (const key of c.privateTombstones) delete this.index.private[key];
+    c.privateTombstones = [];
+    this.saveIndex('private');
+  }
+
+  applySharedTombstones() {
+    const c = this.loadCounters();
+    if (!c.sharedDevWipe) return;
+    for (const files of Object.values(this.index.shared.dev)) {
+      for (const e of Object.values(files)) this.unlinkBlob(e.blob);
+    }
+    this.index.shared.dev = bucket();
+    c.sharedDevWipe = false;
+    this.saveIndex('shared');
   }
 
   blobPath(rel) {
     return path.join(this.root(), rel);
   }
 
+  keyForRel(rel) {
+    const root = rel.startsWith('private') ? 'private' : 'shared';
+    const key = this.keys[root] || identityKeys.keyFor(root);
+    if (!key) throw E.unauthorized('locked');
+    return key;
+  }
+
   /** Seals `bytes` into the blob at `rel`; resolves to their CID. */
   async writeBlob(rel, bytes) {
+    const key = this.keyForRel(rel);
     try {
-      return await blobs.seal(this.key, bytes, rel, this.blobPath(rel));
+      return await blobs.seal(key, bytes, rel, this.blobPath(rel));
     } catch (err) {
       throw ioError(err);
     }
   }
 
   async readBlob(rel) {
+    const key = this.keyForRel(rel);
     try {
-      return await blobs.open(this.key, rel, this.blobPath(rel));
+      return await blobs.open(key, rel, this.blobPath(rel));
     } catch (err) {
       throw ioError(err);
     }
@@ -196,13 +389,13 @@ class FilesService extends EventEmitter {
   // ---- index access -------------------------------------------------------
 
   privateFolder(key, create) {
-    this.ensureOpen();
+    this.ensureOpen('private');
     if (!this.index.private[key] && create) this.index.private[key] = bucket();
     return this.index.private[key] || null;
   }
 
   sharedPool(realm) {
-    this.ensureOpen();
+    this.ensureOpen('shared');
     return this.index.shared[realm === 'dev' ? 'dev' : 'web'];
   }
 
@@ -212,45 +405,37 @@ class FilesService extends EventEmitter {
     return pool[author] || null;
   }
 
-  // ---- accounting ---------------------------------------------------------
+  // ---- accounting (from the index when loaded, else the plain counters) ----
 
   privateUsage(key) {
-    const folder = this.privateFolder(key, false) || {};
-    let used = 0;
-    let count = 0;
-    for (const e of Object.values(folder)) {
-      used += e.size;
-      count++;
-    }
-    return { used, count };
+    if (this.index.private) return sumBucket(this.index.private[key]);
+    const c = this.loadCounters().private[key];
+    return { used: c?.used || 0, count: c?.count || 0 };
   }
 
   sharedUsage(realm, author) {
-    const files = this.sharedAuthor(realm, author, false) || {};
-    let used = 0;
-    let count = 0;
-    for (const e of Object.values(files)) {
-      used += e.size;
-      count++;
-    }
-    return { used, count };
+    const r = realm === 'dev' ? 'dev' : 'web';
+    if (this.index.shared) return sumBucket(this.index.shared[r][author]);
+    const c = this.loadCounters().shared[r][author];
+    return { used: c?.used || 0, count: c?.count || 0 };
   }
 
   poolUsage(realm) {
-    const pool = this.sharedPool(realm);
+    const r = realm === 'dev' ? 'dev' : 'web';
+    const perAuthor = this.index.shared
+      ? Object.values(this.index.shared[r]).map(sumBucket)
+      : Object.values(this.loadCounters().shared[r]);
     let used = 0;
     let count = 0;
-    for (const files of Object.values(pool)) {
-      for (const e of Object.values(files)) {
-        used += e.size;
-        count++;
-      }
+    for (const a of perAuthor) {
+      used += a?.used || 0;
+      count += a?.count || 0;
     }
     return { used, count };
   }
 
+  /** §8.2: works whatever the vault's state, from the counters when a root is unreadable. */
   quotaFor(ctx, root) {
-    this.ensureOpen();
     if (root === 'private') {
       const { used, count } = this.privateUsage(ctx.key);
       return {
@@ -301,15 +486,10 @@ class FilesService extends EventEmitter {
     return this.authorise(ctx, root === 'private' ? 'files:private' : 'files:write-shared');
   }
 
-  inScope(row, author, type) {
-    const scope = row?.scope || {};
-    if (Array.isArray(scope.authors) && scope.authors.length && !scope.authors.includes(author)) {
-      return false;
-    }
-    if (Array.isArray(scope.types) && scope.types.length && !matchesAnyPattern(type, scope.types)) {
-      return false;
-    }
-    return true;
+  /** `author` as a query names it: a key, `user`, `agent`, or `self` for the caller (§4). */
+  resolveAuthor(ctx, author) {
+    if (author === undefined || author === null || author === 'self') return ctx.key;
+    return String(author);
   }
 
   /** Resolves a readable file: returns { entry, author } or throws not_found (N4). */
@@ -322,31 +502,55 @@ class FilesService extends EventEmitter {
       if (!e) throw E.invalidParams('not_found');
       return { entry: e, author: undefined, row };
     }
-    const a = author === undefined || author === null ? ctx.key : String(author);
+    // The grant is broad (§3): any author's file, by { author, name }.
+    const a = this.resolveAuthor(ctx, author);
     const e = (this.sharedAuthor(ctx.realm, a, false) || {})[name];
-    if (!e || !this.inScope(row, a, e.type)) throw E.invalidParams('not_found');
+    if (!e) throw E.invalidParams('not_found');
     return { entry: e, author: a, row };
   }
 
   // ---- methods -----------------------------------------------------------
 
+  /**
+   * The type-named query rule (providers/files.md §4): a shared `list` or
+   * `subscribe` names non-empty `types` (exact or one-family patterns, never
+   * the all-types pattern) unless it is the dapp's own files (`author: "self"`). Throws
+   * `invalid_params` for a malformed list and `types_required` for a missing
+   * one. Returns the validated patterns or null.
+   */
+  checkQueryTypes(root, types, author) {
+    if (types !== undefined) {
+      if (!Array.isArray(types) || types.some((t) => typeof t !== 'string'))
+        throw E.invalidParams('invalid_params', undefined, 'types must be an array of strings');
+      for (const t of types) {
+        if (t === '*/*') {
+          if (root === 'shared' && author !== 'self') throw E.invalidParams('types_required');
+          throw E.invalidParams('invalid_params', undefined, '*/* is not a MIME pattern');
+        }
+        if (!MIME_PATTERN_RE.test(t))
+          throw E.invalidParams('invalid_params', undefined, `${t} is not a MIME pattern`);
+      }
+    }
+    if (root === 'shared' && author !== 'self' && (!types || !types.length))
+      throw E.invalidParams('types_required');
+    return types && types.length ? types : null;
+  }
+
   list(ctx, params = {}) {
-    const { root, prefix, types, author, cursor } = params;
+    const { root, prefix, suffix, types, author, cursor } = params;
     this.requireRoot(root);
-    const row = this.readRow(ctx, root);
+    this.readRow(ctx, root);
     let limit = params.limit === undefined ? LIMITS.LIST_DEFAULT : Number(params.limit);
     if (!Number.isInteger(limit) || limit < 1) throw E.invalidParams('invalid_params');
     limit = Math.min(limit, LIMITS.LIST_MAX);
-    if (
-      types !== undefined &&
-      (!Array.isArray(types) || types.some((t) => typeof t !== 'string'))
-    ) {
-      throw E.invalidParams('invalid_params');
-    }
+    const patterns = this.checkQueryTypes(root, types, author);
+    if (prefix !== undefined && typeof prefix !== 'string') throw E.invalidParams('invalid_params');
+    if (suffix !== undefined && typeof suffix !== 'string') throw E.invalidParams('invalid_params');
     const items = [];
     const pushIf = (entry, a) => {
-      if (prefix && !entry.name.startsWith(String(prefix))) return;
-      if (types && types.length && !matchesAnyPattern(entry.type, types)) return;
+      if (prefix && !entry.name.startsWith(prefix)) return;
+      if (suffix && !entry.name.endsWith(suffix)) return;
+      if (patterns && !matchesAnyPattern(entry.type, patterns)) return;
       items.push(publicEntry(entry, a));
     };
     if (root === 'private') {
@@ -354,11 +558,11 @@ class FilesService extends EventEmitter {
     } else {
       const pool = this.sharedPool(ctx.realm);
       const authors =
-        author === undefined || author === null ? Object.keys(pool) : [String(author)];
+        author === undefined || author === null
+          ? Object.keys(pool)
+          : [this.resolveAuthor(ctx, author)];
       for (const a of authors) {
-        for (const e of Object.values(pool[a] || {})) {
-          if (this.inScope(row, a, e.type)) pushIf(e, a);
-        }
+        for (const e of Object.values(pool[a] || {})) pushIf(e, a);
       }
     }
     items.sort(
@@ -440,12 +644,12 @@ class FilesService extends EventEmitter {
       cid,
       mtime: now,
       ctime: existing ? existing.ctime : now,
-      // The same bytes keep their publish record: the reference still serves them.
-      published: existing && existing.cid === cid ? existing.published : null,
+      // The same bytes keep their publication records: the references still serve them.
+      publications: existing && existing.cid === cid ? existing.publications || {} : {},
       blob: rel,
     };
     files[name] = entry;
-    this.saveIndex();
+    this.saveIndex(root);
     this.changed(ctx, root, author, entry, existing ? 'modified' : 'created');
     return publicEntry(entry, author);
   }
@@ -519,8 +723,13 @@ class FilesService extends EventEmitter {
    * or has touched the page is the caller's question.
    */
   storagePromptFor(ctx, name, size) {
-    const bucket = this.bucketFor(ctx, 'shared', false) || {};
-    const replaced = typeof name === 'string' && bucket[name] ? bucket[name].size : 0;
+    let bucketNow;
+    try {
+      bucketNow = this.bucketFor(ctx, 'shared', false) || {};
+    } catch {
+      return null;
+    }
+    const replaced = typeof name === 'string' && bucketNow[name] ? bucketNow[name].size : 0;
     const allowance = grants.getSharedAllowance(ctx.key);
     const cap = grants.getPoolCap();
     if (allowance >= cap) return null;
@@ -545,7 +754,7 @@ class FilesService extends EventEmitter {
     // Index first, blob second: a crash in between leaves an orphan blob,
     // never an index entry pointing at nothing.
     delete files[name];
-    this.saveIndex();
+    this.saveIndex(root);
     this.unlinkBlob(entry.blob);
     this.changed(ctx, root, root === 'shared' ? ctx.key : undefined, entry, 'deleted');
     return {};
@@ -577,10 +786,11 @@ class FilesService extends EventEmitter {
       this.unlinkBlob(rel);
       throw E.conflict(after[to] ? 'exists' : 'conflict');
     }
+    // §8.6: rename keeps the publication records.
     const next = { ...entry, name: to, blob: rel, mtime: Date.now() };
     delete after[from];
     after[to] = next;
-    this.saveIndex();
+    this.saveIndex(root);
     this.unlinkBlob(entry.blob);
     this.changed(ctx, root, author, next, 'renamed', { from });
     return publicEntry(next, author);
@@ -616,32 +826,41 @@ class FilesService extends EventEmitter {
       cid: src.entry.cid,
       mtime: now,
       ctime: existing ? existing.ctime : now,
-      published: null,
+      // §8.6: a copy keeps the source's publication records (the same bytes).
+      publications: { ...(src.entry.publications || {}) },
       blob: rel,
     };
     files[to.name] = entry;
-    this.saveIndex();
+    this.saveIndex(to.root);
     const author = to.root === 'shared' ? ctx.key : undefined;
     this.changed(ctx, to.root, author, entry, existing ? 'modified' : 'created');
     return publicEntry(entry, author);
   }
 
-  setPublished(ctx, { root, name, bzz } = {}) {
+  /**
+   * providers/files.md §8.6: a dapp-reported publication record on its own
+   * file, `verified: false`, one per provider, replaced by a later one.
+   */
+  setPublication(ctx, { root, name, provider, ref } = {}) {
     this.requireRoot(root);
     this.requireName(name);
     this.writeRow(ctx, root);
-    if (typeof bzz !== 'string' || !SWARM_REF_RE.test(bzz))
-      throw E.invalidParams('invalid_reference');
+    const spec = typeof provider === 'string' ? PUBLICATION_PROVIDERS[provider] : null;
+    if (!spec) throw E.invalidParams('unknown_provider');
+    if (!spec.isRef(ref)) throw E.invalidParams('invalid_reference');
     const files =
       root === 'private'
         ? this.privateFolder(ctx.key, false)
         : this.sharedAuthor(ctx.realm, ctx.key, false);
     const entry = files ? files[name] : null;
     if (!entry) throw E.invalidParams('not_found');
-    entry.published = { bzz: bzz.toLowerCase(), at: Date.now(), verified: false };
-    this.saveIndex();
+    if (!entry.publications) entry.publications = {};
+    entry.publications[provider] = { ref: spec.normalise(ref), at: Date.now(), verified: false };
+    this.saveIndex(root);
     const author = root === 'shared' ? ctx.key : undefined;
-    this.changed(ctx, root, author, entry, 'published');
+    this.changed(ctx, root, author, entry, 'published', {
+      publication: { ...entry.publications[provider], provider },
+    });
     return publicEntry(entry, author);
   }
 
@@ -650,45 +869,51 @@ class FilesService extends EventEmitter {
     return this.quotaFor(ctx, root);
   }
 
-  // ---- the publish hook (providers/files.md §8.6) --------------------------
+  // ---- verified publication records (providers/files.md §8.6) ---------------
 
-  /** Marks every file of `key` (both roots, authored by it) whose CID matches as published and verified. */
-  markPublishedByCid(key, cid, bzz) {
-    try {
-      this.ensureOpen();
-    } catch {
-      return [];
-    }
+  /**
+   * Writes `provider`'s record, `verified: true`, on every file of `key`
+   * (either root, authored by it) whose CID matches: the provider's own
+   * main-process publish path saw the bytes. A root whose key is not in
+   * memory is skipped (providers/swarm.md §10 item 5).
+   */
+  markPublishedByCid(key, cid, ref, provider = 'swarm') {
+    const spec = PUBLICATION_PROVIDERS[provider];
+    if (!spec || !spec.isRef(ref)) return [];
     const realm = key.startsWith('dev:') ? 'dev' : 'web';
     const hits = [];
-    const stamp = { bzz: String(bzz).toLowerCase(), at: Date.now(), verified: true };
-    for (const e of Object.values(this.privateFolder(key, false) || {})) {
-      if (e.cid === cid) {
-        e.published = { ...stamp };
-        hits.push({ root: 'private', entry: e });
+    const stamp = { ref: spec.normalise(ref), at: Date.now(), verified: true };
+    for (const root of ROOTS) {
+      if (!this.readable(root)) continue;
+      let files;
+      try {
+        files =
+          root === 'private'
+            ? this.privateFolder(key, false)
+            : this.sharedAuthor(realm, key, false);
+      } catch {
+        continue;
       }
+      for (const e of Object.values(files || {})) {
+        if (e.cid !== cid) continue;
+        if (!e.publications) e.publications = {};
+        e.publications[provider] = { ...stamp };
+        hits.push({ root, entry: e });
+      }
+      if (hits.some((h) => h.root === root)) this.saveIndex(root);
     }
-    for (const e of Object.values(this.sharedAuthor(realm, key, false) || {})) {
-      if (e.cid === cid) {
-        e.published = { ...stamp };
-        hits.push({ root: 'shared', entry: e });
-      }
-    }
-    if (hits.length) {
-      this.saveIndex();
-      for (const h of hits) {
-        this.emit('changed', {
-          realm,
-          root: h.root,
-          owner: key,
-          author: key,
-          name: h.entry.name,
-          kind: 'published',
-          cid: h.entry.cid,
-          type: h.entry.type,
-          published: { ...h.entry.published },
-        });
-      }
+    for (const h of hits) {
+      this.emit('changed', {
+        realm,
+        root: h.root,
+        owner: key,
+        author: key,
+        name: h.entry.name,
+        kind: 'published',
+        cid: h.entry.cid,
+        type: h.entry.type,
+        publication: { ...h.entry.publications[provider], provider },
+      });
     }
     return hits.map((h) => h.entry.name);
   }
@@ -697,7 +922,6 @@ class FilesService extends EventEmitter {
 
   /** Every shared file of a realm with its author, for the explorer. */
   userListShared(realm = 'web') {
-    this.ensureOpen();
     const pool = this.sharedPool(realm);
     const out = [];
     for (const [author, files] of Object.entries(pool)) {
@@ -706,14 +930,22 @@ class FilesService extends EventEmitter {
     return out;
   }
 
-  /** Private folders: usage per dapp key. */
+  /**
+   * Private folders: usage per dapp key, from the index when the private
+   * key is in memory and from the plain counters otherwise (§10.5), with
+   * whether the contents can be opened right now.
+   */
   userListPrivate() {
-    this.ensureOpen();
-    return Object.keys(this.index.private).map((key) => ({ key, ...this.privateUsage(key) }));
+    const readable = this.readable('private');
+    const keys = readable
+      ? (this.ensureOpen('private'), Object.keys(this.index.private))
+      : Object.keys(this.loadCounters().private).filter(
+          (k) => !this.loadCounters().privateTombstones.includes(k)
+        );
+    return keys.map((key) => ({ key, ...this.privateUsage(key), readable }));
   }
 
   userListPrivateFiles(key) {
-    this.ensureOpen();
     return Object.values(this.privateFolder(key, false) || {}).map((e) => ({
       ...publicEntry(e),
       ctime: e.ctime,
@@ -721,7 +953,6 @@ class FilesService extends EventEmitter {
   }
 
   usageFor(key) {
-    this.ensureOpen();
     const realm = key.startsWith('dev:') ? 'dev' : 'web';
     const p = this.privateUsage(key);
     const s = this.sharedUsage(realm, key);
@@ -736,9 +967,11 @@ class FilesService extends EventEmitter {
   }
 
   summary(realm = 'web') {
-    this.ensureOpen();
     let privateTotal = 0;
-    for (const key of Object.keys(this.index.private)) {
+    const keys = this.index.private
+      ? Object.keys(this.index.private)
+      : Object.keys(this.loadCounters().private);
+    for (const key of keys) {
       if ((key.startsWith('dev:') ? 'dev' : 'web') === realm)
         privateTotal += this.privateUsage(key).used;
     }
@@ -752,13 +985,12 @@ class FilesService extends EventEmitter {
   }
 
   userDeleteShared(realm, author, name) {
-    this.ensureOpen();
     const files = this.sharedAuthor(realm, author, false);
     const entry = files ? files[name] : null;
     if (!entry) return false;
     delete files[name];
     if (Object.keys(files).length === 0) delete this.sharedPool(realm)[author];
-    this.saveIndex();
+    this.saveIndex('shared');
     this.unlinkBlob(entry.blob);
     this.emit('changed', {
       realm,
@@ -773,12 +1005,11 @@ class FilesService extends EventEmitter {
   }
 
   userDeletePrivate(key, name) {
-    this.ensureOpen();
     const files = this.privateFolder(key, false);
     const entry = files ? files[name] : null;
     if (!entry) return false;
     delete files[name];
-    this.saveIndex();
+    this.saveIndex('private');
     this.unlinkBlob(entry.blob);
     this.emit('changed', {
       realm: key.startsWith('dev:') ? 'dev' : 'web',
@@ -799,7 +1030,6 @@ class FilesService extends EventEmitter {
   }
 
   async userAddSharedNow(realm, filePath, author) {
-    this.ensureOpen();
     if (!SPECIAL_AUTHORS.has(author)) throw E.invalidParams('invalid_params');
     const name = path.basename(filePath).normalize('NFC');
     if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
@@ -831,11 +1061,11 @@ class FilesService extends EventEmitter {
       cid,
       mtime: now,
       ctime: now,
-      published: null,
+      publications: {},
       blob: rel,
     };
     files[name] = entry;
-    this.saveIndex();
+    this.saveIndex('shared');
     this.emit('changed', {
       realm,
       root: 'shared',
@@ -857,7 +1087,6 @@ class FilesService extends EventEmitter {
   }
 
   async agentAddSharedNow(realm, { name, type, data } = {}) {
-    this.ensureOpen();
     if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
     if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
     const checked = checkDeclaredType(type, data);
@@ -886,11 +1115,11 @@ class FilesService extends EventEmitter {
       cid,
       mtime: now,
       ctime: existing ? existing.ctime : now,
-      published: null,
+      publications: {},
       blob: rel,
     };
     files[name] = entry;
-    this.saveIndex();
+    this.saveIndex('shared');
     this.emit('changed', {
       realm,
       root: 'shared',
@@ -905,44 +1134,49 @@ class FilesService extends EventEmitter {
 
   /** The index entry of a shared file without its bytes, or null. */
   userStatShared(realm, author, name) {
-    this.ensureOpen();
     const entry = (this.sharedAuthor(realm, author, false) || {})[name];
     return entry ? publicEntry(entry, author) : null;
   }
 
   /** Decrypted bytes of a file for export. */
   async userReadShared(realm, author, name) {
-    this.ensureOpen();
     const entry = (this.sharedAuthor(realm, author, false) || {})[name];
     if (!entry) return null;
     return { entry: publicEntry(entry, author), bytes: await this.readBlob(entry.blob) };
   }
 
   async userReadPrivate(key, name) {
-    this.ensureOpen();
     const entry = (this.privateFolder(key, false) || {})[name];
     if (!entry) return null;
     return { entry: publicEntry(entry), bytes: await this.readBlob(entry.blob) };
   }
 
-  /** Unlinks a dapp's private folder (removal, §8.4). */
+  /**
+   * Unlinks a dapp's private folder (removal, §8.4). While the private index
+   * is unreadable (the vault locked or sealed) the folder's blobs go now and
+   * the index entry is dropped the next time the index loads (a tombstone,
+   * §6.11: no per-file events, the dapp finds it empty after unlock).
+   */
   removePrivateFolder(key) {
-    this.ensureOpen();
+    const realm = key.startsWith('dev:') ? 'dev' : 'web';
+    if (!this.readable('private')) {
+      const c = this.loadCounters();
+      const had = c.private[key] ? c.private[key].count : 0;
+      if (!c.private[key] && !fs.existsSync(path.join(this.root(), 'private', sha256hex(key))))
+        return 0;
+      delete c.private[key];
+      if (!c.privateTombstones.includes(key)) c.privateTombstones.push(key);
+      this.saveCounters();
+      this.rmPrivateDir(key);
+      return had;
+    }
     const files = this.privateFolder(key, false);
     if (!files) return 0;
     const entries = Object.values(files);
     delete this.index.private[key];
-    this.saveIndex();
+    this.saveIndex('private');
     for (const e of entries) this.unlinkBlob(e.blob);
-    try {
-      fs.rmSync(path.join(this.root(), 'private', sha256hex(key)), {
-        recursive: true,
-        force: true,
-      });
-    } catch {
-      /* best effort */
-    }
-    const realm = key.startsWith('dev:') ? 'dev' : 'web';
+    this.rmPrivateDir(key);
     for (const e of entries) {
       this.emit('changed', {
         realm,
@@ -958,15 +1192,25 @@ class FilesService extends EventEmitter {
     return entries.length;
   }
 
+  rmPrivateDir(key) {
+    try {
+      fs.rmSync(path.join(this.root(), 'private', sha256hex(key)), {
+        recursive: true,
+        force: true,
+      });
+    } catch {
+      /* best effort */
+    }
+  }
+
   /** Deletes every shared file authored by `key` (removal, when the user asks). */
   removeSharedByAuthor(key) {
-    this.ensureOpen();
     const realm = key.startsWith('dev:') ? 'dev' : 'web';
     const files = this.sharedAuthor(realm, key, false);
     if (!files) return 0;
     const entries = Object.values(files);
     delete this.sharedPool(realm)[key];
-    this.saveIndex();
+    this.saveIndex('shared');
     for (const e of entries) this.unlinkBlob(e.blob);
     for (const e of entries) {
       this.emit('changed', {
@@ -982,17 +1226,63 @@ class FilesService extends EventEmitter {
     return entries.length;
   }
 
-  /** Wipes every dev-realm folder and the dev pool (§3.6). */
+  /**
+   * Wipes every dev-realm folder and the dev pool (§3.6). Never gated by the
+   * vault (§6.11): a root whose index is unreadable is wiped through its
+   * tombstone when it next loads.
+   */
   wipeDev() {
-    this.ensureOpen();
-    for (const key of Object.keys(this.index.private)) {
+    const privateKeys = this.readable('private')
+      ? (this.ensureOpen('private'), Object.keys(this.index.private))
+      : Object.keys(this.loadCounters().private);
+    for (const key of privateKeys) {
       if (key.startsWith('dev:')) this.removePrivateFolder(key);
     }
-    for (const files of Object.values(this.index.shared.dev)) {
-      for (const e of Object.values(files)) this.unlinkBlob(e.blob);
+    if (this.readable('shared')) {
+      this.ensureOpen('shared');
+      for (const files of Object.values(this.index.shared.dev)) {
+        for (const e of Object.values(files)) this.unlinkBlob(e.blob);
+      }
+      this.index.shared.dev = bucket();
+      this.saveIndex('shared');
+    } else {
+      const c = this.loadCounters();
+      c.shared.dev = bucket();
+      c.sharedDevWipe = true;
+      this.saveCounters();
+      try {
+        fs.rmSync(path.join(this.root(), 'shared', 'dev'), { recursive: true, force: true });
+      } catch {
+        /* best effort */
+      }
     }
-    this.index.shared.dev = {};
-    this.saveIndex();
+  }
+
+  /**
+   * §6.11: a root left by a previous identity is deleted whole from the
+   * explorer; the host wipes nothing on its own.
+   */
+  purgePreviousIdentity(root) {
+    this.requireRoot(root);
+    if (!this.undecryptable[root]) return false;
+    try {
+      fs.rmSync(this.indexPath(root), { force: true });
+      fs.rmSync(path.join(this.root(), root), { recursive: true, force: true });
+    } catch (err) {
+      throw ioError(err);
+    }
+    const c = this.loadCounters();
+    if (root === 'private') {
+      c.private = bucket();
+      c.privateTombstones = [];
+    } else {
+      c.shared = { web: bucket(), dev: bucket() };
+      c.sharedDevWipe = false;
+    }
+    this.saveCounters();
+    this.undecryptable[root] = false;
+    this.index[root] = null;
+    return true;
   }
 
   changed(ctx, root, author, entry, kind, extra = {}) {
@@ -1005,14 +1295,15 @@ class FilesService extends EventEmitter {
       kind,
       cid: entry.cid,
       type: entry.type,
-      ...(entry.published && kind === 'published' ? { published: { ...entry.published } } : {}),
       ...extra,
     });
   }
 
   _reset() {
-    this.index = null;
-    this.key = null;
+    this.index = { private: null, shared: null };
+    this.keys = { private: null, shared: null };
+    this.undecryptable = { private: false, shared: false };
+    this.counters = null;
   }
 }
 
@@ -1026,6 +1317,16 @@ function ioError(err) {
 
 function bucket() {
   return Object.create(null);
+}
+
+function sumBucket(files) {
+  let used = 0;
+  let count = 0;
+  for (const e of Object.values(files || {})) {
+    used += e.size;
+    count++;
+  }
+  return { used, count };
 }
 
 /** A null-prototype copy of a map of maps (keys → buckets) read from JSON. */
@@ -1056,4 +1357,4 @@ function guessTypeFromName(name) {
 
 const filesService = new FilesService();
 
-module.exports = { filesService, FilesService, LIMITS };
+module.exports = { filesService, FilesService, LIMITS, PUBLICATION_PROVIDERS, MIME_PATTERN_RE };

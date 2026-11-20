@@ -115,7 +115,7 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
           n.style.backgroundImage.length > 0
       )
   ).toBe(true);
-  // Three Files rows, the read-shared disclosure verbatim, the scope line, no always-allow.
+  // Three Files rows, the read-shared disclosure verbatim, no scope line, no always-allow.
   const rows = window.locator('#dapp-sheet-rows .dapps-sheet-row');
   await expect(rows).toHaveCount(3);
   await expect(
@@ -123,16 +123,12 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
   ).toHaveText(cap('files:read-shared').mandatoryDisclosure);
   await expect(
     window.locator('.dapps-sheet-row[data-id="files:read-shared"] .dapps-sheet-row-scope')
-  ).toContainText('image/*, application/json');
-  for (const id of ['files:private', 'files:write-shared']) {
+  ).toHaveCount(0);
+  for (const id of ['files:private', 'files:read-shared', 'files:write-shared']) {
     await expect(window.locator(`.dapps-sheet-row[data-id="${id}"]`)).toContainText(
       cap(id).consentString
     );
   }
-  // providers/files.md §9.1: a scoped read row says its scope in plain words.
-  await expect(window.locator('.dapps-sheet-row[data-id="files:read-shared"]')).toContainText(
-    'Read images and JSON files in your shared folder'
-  );
   expect(await window.locator('#dapp-sheet-rows input[data-role="always-allow"]').count()).toBe(0);
   await window.locator('#dapp-sheet-approve').click();
   await expect(sheet).toBeHidden();

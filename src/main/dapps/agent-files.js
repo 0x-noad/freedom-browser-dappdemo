@@ -1,10 +1,13 @@
 /**
  * Freedom Agent's access to the shared pool (providers/files.md §9.4): the
  * three tools `dapp_files_list`, `dapp_files_read` and `dapp_files_add`,
- * applied here under the Agent's own grant record (never a dapp's). The
- * Agent never touches a private folder. Reads are undetectable by dapps
- * (no event, no counter); an add is an ordinary change for readers in scope.
- * Every read and add is logged for the user under the `agent` key (§6.12).
+ * applied here under the Agent's own grant record (never a dapp's). The read
+ * switch is a plain on/off: the Agent lists by type under the same rule as a
+ * dapp (§4, `types_required`) and reads any shared file it names. The Agent
+ * never touches a private folder. Reads are undetectable by dapps (no event,
+ * no counter); an add is an ordinary change for readers whose subscription
+ * names its type. Every read and add is logged for the user under the
+ * `agent` key (§6.12).
  */
 
 const grants = require('./grants-store');
@@ -36,13 +39,6 @@ function requireAdd() {
   return a.add;
 }
 
-function inScope(scope, author, type) {
-  const s = scope || {};
-  if (Array.isArray(s.authors) && s.authors.length && !s.authors.includes(author)) return false;
-  if (Array.isArray(s.types) && s.types.length && !matchesAnyPattern(type, s.types)) return false;
-  return true;
-}
-
 function logEntry(action, target, size, conversationId) {
   activity.record(AGENT_KEY, {
     provider: 'files',
@@ -54,21 +50,23 @@ function logEntry(action, target, size, conversationId) {
   });
 }
 
-/** `files_list` on `shared`, narrowed to the read scope. */
+/** `files_list` on `shared` by type (§4): `types` required and non-empty, `suffix` as for a dapp. */
 function list(params = {}, conversationId = null) {
-  const read = requireRead();
-  const { prefix, types, author, cursor } = params;
+  requireRead();
+  const { prefix, suffix, types, author, cursor } = params;
   let limit = params.limit === undefined ? LIMITS.LIST_DEFAULT : Number(params.limit);
   if (!Number.isInteger(limit) || limit < 1) throw E.invalidParams('invalid_params');
   limit = Math.min(limit, LIMITS.LIST_MAX);
-  if (types !== undefined && (!Array.isArray(types) || types.some((t) => typeof t !== 'string')))
-    throw E.invalidParams('invalid_params');
+  // The Agent is no dapp and has no "self": the rule is the dapp's without the exemption.
+  const patterns = filesService.checkQueryTypes('shared', types, undefined);
+  if (prefix !== undefined && typeof prefix !== 'string') throw E.invalidParams('invalid_params');
+  if (suffix !== undefined && typeof suffix !== 'string') throw E.invalidParams('invalid_params');
   const items = filesService
     .userListShared(REALM)
-    .filter((e) => inScope(read.scope, e.author, e.type))
     .filter((e) => author === undefined || author === null || e.author === String(author))
-    .filter((e) => !prefix || e.name.startsWith(String(prefix)))
-    .filter((e) => !types || !types.length || matchesAnyPattern(e.type, types))
+    .filter((e) => !prefix || e.name.startsWith(prefix))
+    .filter((e) => !suffix || e.name.endsWith(suffix))
+    .filter((e) => matchesAnyPattern(e.type, patterns))
     .map((e) => {
       const { ctime: _ctime, ...pub } = e;
       return pub;
@@ -89,7 +87,7 @@ function list(params = {}, conversationId = null) {
   if (offset + limit < items.length) {
     out.nextCursor = Buffer.from(JSON.stringify({ o: offset + limit })).toString('base64url');
   }
-  logEntry('agent_list', prefix ? String(prefix) : null, null, conversationId);
+  logEntry('agent_list', `${patterns.join(',')}${prefix ? ` ${prefix}*` : ''}`, null, conversationId);
   return out;
 }
 
@@ -97,13 +95,13 @@ function isTextType(type) {
   return /^text\//i.test(type) || /^application\/(?:[\w.+-]+\+)?json$/i.test(type);
 }
 
-/** One in-scope shared file: the entry and its bytes (N4: out of scope reads as not_found). */
+/** One shared file by { author, name }: the entry and its bytes (N4: absent reads as not_found). */
 async function read({ author, name } = {}, conversationId = null) {
-  const scope = requireRead().scope;
+  requireRead();
   if (typeof author !== 'string' || !author) throw E.invalidParams('invalid_params');
   if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
   const stat = filesService.userStatShared(REALM, author, name);
-  if (!stat || !inScope(scope, author, stat.type)) throw E.invalidParams('not_found');
+  if (!stat) throw E.invalidParams('not_found');
   // Judged on the index before the blob is decrypted: nothing larger than an
   // attachment may hold is read into memory.
   if (stat.size > MAX_READ_BYTES) throw E.quota('file_too_large', MAX_READ_BYTES, stat.size);

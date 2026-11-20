@@ -34,7 +34,11 @@ class PromptBroker {
    * @returns {Promise<object>} the chrome's answer
    */
   request(guest, kind, model, { timeoutMs = PROMPT_TIMEOUT_MS } = {}) {
-    const host = guest.hostWebContents;
+    // A webview guest's prompt renders in its host window; a prompt for a
+    // surface action (the pane's own controls, SPEC.md §6.11) comes from the
+    // window itself and is bound to no tab.
+    const fromWindow = !guest.hostWebContents && guest.getType?.() === 'window';
+    const host = fromWindow ? guest : guest.hostWebContents;
     if (!host || host.isDestroyed()) return Promise.reject(E.userRejected('navigated'));
     if (this.byHost.has(host.id)) return Promise.reject(E.userRejected('sheet_busy'));
     const token = crypto.randomBytes(18).toString('base64url');
@@ -58,7 +62,12 @@ class PromptBroker {
       this.byHost.set(host.id, token);
       this.watch(guest);
       try {
-        host.send('dapps:prompt', { token, kind, tabWebContentsId: guest.id, model });
+        host.send('dapps:prompt', {
+          token,
+          kind,
+          tabWebContentsId: fromWindow ? null : guest.id,
+          model,
+        });
       } catch {
         this.settle(token, null, E.internal('io_error', 'Could not reach the browser window'));
       }
@@ -121,6 +130,29 @@ class PromptBroker {
   pendingForHost(hostId) {
     const token = this.byHost.get(hostId);
     return token ? this.pending.get(token) : null;
+  }
+
+  /** Settles every pending prompt of `kind` with `answer`: an unlock or an identity that came from elsewhere (§6.11). */
+  settleKind(kind, answer) {
+    let n = 0;
+    for (const [token, entry] of this.pending) {
+      if (entry.kind === kind && this.settle(token, answer, null)) n++;
+    }
+    return n;
+  }
+
+  /** Resolves once the window's sheet slot is free, or false after `ms` (an unlock prompt waits behind a sheet, §6.7). */
+  waitUntilFree(hostId, ms) {
+    const deadline = Date.now() + ms;
+    return new Promise((resolve) => {
+      const tick = () => {
+        if (!this.byHost.has(hostId)) return resolve(true);
+        if (Date.now() >= deadline) return resolve(false);
+        const t = setTimeout(tick, 200);
+        t.unref?.();
+      };
+      tick();
+    });
   }
 }
 
