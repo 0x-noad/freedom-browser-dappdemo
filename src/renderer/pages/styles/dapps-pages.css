@@ -440,7 +440,7 @@ input.text {
 /* SPEC §11 N12: manifest text is the author's words, set apart from the host's. */
 .author-text {
   font-style: italic;
-  color: var(--text-secondary, inherit);
+  color: var(--text-muted);
 }
 .author-text::before {
   content: '\201C';
@@ -466,14 +466,29 @@ h1.author-text {
 .details-footer {
   margin-top: 28px;
   padding-top: 16px;
-  border-top: 1px solid var(--border, rgba(127, 127, 127, 0.3));
+  border-top: 1px solid var(--border);
 }
 
-/* SPEC §10.5 slot 2: a file name opens the inspector. */
-.files td.file-name {
+/* SPEC §10.5: a file name opens the inspector; a row carries its own actions. */
+.link-btn {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
   cursor: pointer;
-  text-decoration: underline dotted;
+  text-align: left;
+  word-break: break-all;
 }
 .files tr.inspected td {
-  background: var(--row-hover, rgba(127, 127, 127, 0.12));
+  background: var(--bg-card-hover);
+}
+.files td.actions {
+  white-space: nowrap;
+}
+.files td:has(> .link-btn) {
+  min-width: 140px;
+}
+.files td.actions .btn + .btn {
+  margin-left: 4px;
 }

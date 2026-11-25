@@ -408,6 +408,20 @@ describe('Agent custody and site auto-approve', () => {
   });
 });
 
+/** window.dapps as the details page's data has it: the manifest's rows, some of them held. */
+function detailsWith(held) {
+  const row = (id) => ({ id, held: held.includes(id), enabled: held.includes(id) });
+  return {
+    get: jest.fn().mockResolvedValue({
+      enabled: true,
+      sections: [
+        { id: 'files', rows: [{ id: 'files:own', held: true, enabled: true }] },
+        { id: 'swarm', rows: ['swarm:publish', 'swarm:feeds', 'swarm:signing'].map(row) },
+      ],
+    }),
+  };
+}
+
 describe('feed writes with a locked vault', () => {
   let setupSwarmProvider;
   let showSwarmFeedApproval;
@@ -430,15 +444,7 @@ describe('feed writes with a locked vault', () => {
     showSwarmFeedApproval.mockImplementation((_key, _params, resolve) => resolve());
     showVaultUnlock.mockResolvedValue();
     // An added dapp holds its feed rows (the row check runs before the grant).
-    window.dapps = {
-        get: jest.fn().mockResolvedValue({
-          enabled: true,
-          rows: [
-            { id: 'swarm:feeds', enabled: true },
-            { id: 'swarm:signing', enabled: true },
-          ],
-        }),
-      };
+    window.dapps = detailsWith(['swarm:feeds', 'swarm:signing']);
   });
 
   afterAll(() => {
@@ -483,6 +489,37 @@ describe('feed writes with a locked vault', () => {
     expect(window.swarmProvider.execute).toHaveBeenCalledWith(
       'swarm_writeFeedEntry', { name: 'blog' }, 'app.eth', { webContentsId: 41, approval: 'auto' }
     );
+  });
+
+  // SPEC §9.2: the prompt on an Agent-held tab is the custody rule's, so an
+  // added dapp reads its refusal as agent_custody; a shipped origin, a user
+  // tab and anything that is not a write keep the prompt's own 4001.
+  describe('a refused prompt', () => {
+    const refuse = (_key, _params, _resolve, reject) =>
+      reject({ code: 4001, message: 'User rejected the request' });
+
+    beforeEach(() => showSwarmFeedApproval.mockImplementation(refuse));
+    afterEach(() => mockIsAddedDapp.mockImplementation(() => false));
+
+    const errorOf = async (opts) => {
+      const [[, { error }]] = responsesSentTo(await writeEntry(opts));
+      expect(window.swarmProvider.execute).not.toHaveBeenCalled();
+      return error;
+    };
+
+    test('is 4100 agent_custody for an added dapp on an Agent-held tab', async () => {
+      mockIsAddedDapp.mockImplementation(() => true);
+      expect(await errorOf({ agentOwned: true })).toMatchObject({
+        code: 4100,
+        data: { reason: 'agent_custody' },
+      });
+    });
+
+    test('keeps 4001 on a user tab, and for an origin that is not an added dapp', async () => {
+      expect(await errorOf({ agentOwned: true })).toMatchObject({ code: 4001 });
+      mockIsAddedDapp.mockImplementation(() => true);
+      expect(await errorOf()).toMatchObject({ code: 4001 });
+    });
   });
 
   // SPEC §6.11: for a dapp added through window.dapp, dismissing the unlock
@@ -568,7 +605,7 @@ describe('rows a unified dapp does not hold (providers/swarm.md §7)', () => {
 
   test('a feed write without swarm:feeds is 4100 feed_not_granted, no prompt', async () => {
     mockIsAddedDapp.mockImplementation(() => true);
-    window.dapps = { get: jest.fn().mockResolvedValue({ enabled: true, rows: [] }) };
+    window.dapps = detailsWith([]);
     const [{ error }] = await send('swarm_writeFeedEntry', { name: 'blog' });
     expect(error).toMatchObject({ code: 4100, data: { reason: 'feed_not_granted' } });
     expect(showSwarmFeedApproval).not.toHaveBeenCalled();
@@ -580,9 +617,7 @@ describe('rows a unified dapp does not hold (providers/swarm.md §7)', () => {
     mockIsAddedDapp.mockImplementation(() => true);
     window.swarmFeedStore = { hasFeedGrant: jest.fn().mockResolvedValue(true) };
     window.identity = { getStatus: jest.fn().mockResolvedValue({ isUnlocked: true }) };
-    window.dapps = {
-      get: jest.fn().mockResolvedValue({ enabled: true, rows: [{ id: 'swarm:signing', enabled: true }] }),
-    };
+    window.dapps = detailsWith(['swarm:signing']);
     const [{ error }] = await send('swarm_createFeed', { name: 'after-revoke' });
     expect(error).toMatchObject({ code: 4100, data: { reason: 'feed_not_granted' } });
     expect(showSwarmFeedApproval).not.toHaveBeenCalled();

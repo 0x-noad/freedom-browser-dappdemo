@@ -9,7 +9,7 @@ const manifest = {
   description: 'A signed manifest.',
   icon: './icon.png',
   version: '1.0.0',
-  capabilities: { files: { private: { why: 'Keeps data.' } } },
+  capabilities: { files: { own: { why: 'Keeps data.' } } },
 };
 
 describe('canonicalize', () => {

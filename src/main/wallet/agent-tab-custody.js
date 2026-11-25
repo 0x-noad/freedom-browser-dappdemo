@@ -3,12 +3,19 @@
 // Custody outlives a model turn, Stop, and AI runtime disposal. Weak ownership
 // disappears with the actual guest, or when the user explicitly takes control.
 const agentPages = new WeakSet();
+// Counts the times a page has passed into Agent custody: an answer the user
+// gave while the Agent held it does not outlive a release.
+const custodyEpochs = new WeakMap();
 function setAgentPageCustody(contents, owned) {
   if (!contents || typeof contents !== 'object') return;
+  if (owned && !agentPages.has(contents)) {
+    custodyEpochs.set(contents, (custodyEpochs.get(contents) || 0) + 1);
+  }
   if (owned) agentPages.add(contents);
   else agentPages.delete(contents);
 }
 const isAgentPage = contents => Boolean(contents && agentPages.has(contents));
+const custodyEpoch = contents => (contents && custodyEpochs.get(contents)) || 0;
 
 function guestForId(webContentsId) {
   if (!Number.isInteger(webContentsId) || webContentsId < 0) return null;
@@ -43,6 +50,7 @@ function autoApproveRefused(sender, webContentsId) {
 module.exports = {
   setAgentPageCustody,
   isAgentPage,
+  custodyEpoch,
   isAgentPageId,
   isUserPageId,
   autoApproveRefused,

@@ -13,10 +13,9 @@
  */
 
 const { ipcMain, webContents, BrowserWindow, dialog } = require('electron');
-const fs = require('fs');
 const path = require('path');
 const log = require('electron-log');
-const { describeDappOrigin, isDevKey, realmOfKey } = require('./dapp-key');
+const { describeDappOrigin, isDevKey } = require('./dapp-key');
 const { setDeveloperRealm } = require('../../shared/origin-utils');
 const dappsStore = require('./dapps-store');
 const grants = require('./grants-store');
@@ -25,11 +24,12 @@ const registry = require('./capability-registry');
 const { fetchManifest, readCapped } = require('./manifest-fetcher');
 const { validateScope } = require('./manifest-validator');
 const { announceMainProcessFetch } = require('./main-fetches');
-const { filesService, LIMITS } = require('./files-service');
+const { filesService, LIMITS, matchesQuery } = require('./files-service');
+const { safeService, SAFE_LIMITS, quotaShape } = require('./safe-service');
+const dappExport = require('./dapp-export');
 const { PromptBroker } = require('./prompt-broker');
 const { RateLimiter } = require('./rate-limiter');
 const { E, toWire, DappError } = require('./errors');
-const { matchesAnyPattern } = require('./mime-sniff');
 const shipped = require('./shipped-providers');
 const identityKeys = require('./identity-keys');
 
@@ -46,18 +46,11 @@ const WEB3_FETCH_PER_MINUTE = 30;
 // often between navigations; every navigation checks (§4.7, §5.2).
 const CHECK_TTL_MS = 30000;
 const MAX_SUBSCRIPTIONS = 60;
-const FILES_WRITE_METHODS = new Set([
-  'files_write',
-  'files_writeJson',
-  'files_delete',
-  'files_rename',
-  'files_copy',
-  'files_setPublication',
-]);
 
 let settingsStore = null;
 let isPrivateWebContents = () => false;
 let isAgentPage = () => false;
+let custodyEpoch = () => 0;
 // providers/files.md §8.8: the storage prompt is shown only when the page saw
 // a user gesture in the last minute; the guest's input stream is tracked by
 // external-protocol.js for the same reason.
@@ -74,9 +67,10 @@ let lastUserGestureAt = (guest) => {
 // The identity vault (§6.11)
 // ---------------------------------------------------------------------------
 
-// Bumped each time an identity comes into existence: a document's cached
-// `no_identity` dismissal lasts until then (§6.4).
+// Bumped each time the vault exists or opens: what a document's cached
+// dismissals (§6.4 `no_identity`, §6.11 `locked`) last until.
 let identityEpoch = 0;
+let unlockEpoch = 0;
 
 /** `dapp_getIdentityState` (§7.4): the vault's state for an added dapp, the fixed answer for a site without a record (§6.2). */
 function identityStateFor(key) {
@@ -84,56 +78,10 @@ function identityStateFor(key) {
   return identityKeys.getState();
 }
 
-/** The Files roots a call names, `copy`'s `from` and `to` included (§6.11). */
-function rootsNamed(method, p) {
-  const roots = new Set();
-  if (method === 'files_copy') {
-    if (p?.from?.root) roots.add(p.from.root);
-    if (p?.to?.root) roots.add(p.to.root);
-  } else if (p?.root) roots.add(p.root);
-  return roots;
-}
-
-const NEVER_GATED = new Set(['files_getQuota', 'files_unsubscribe']);
-
-/** The capability each Files call needs, checked before the lock so `unauthorized` and `disabled` come first (§6.11). */
-function filesCapabilitiesFor(method, p) {
-  const read = (root) => (root === 'private' ? 'files:private' : 'files:read-shared');
-  const write = (root) => (root === 'private' ? 'files:private' : 'files:write-shared');
-  switch (method) {
-    case 'files_list':
-    case 'files_read':
-    case 'files_stat':
-    case 'files_readJson':
-    case 'files_subscribe':
-      return [read(p?.root)];
-    case 'files_write':
-    case 'files_writeJson':
-    case 'files_delete':
-    case 'files_rename':
-    case 'files_setPublication':
-      return [write(p?.root)];
-    case 'files_copy':
-      return [read(p?.from?.root), write(p?.to?.root)];
-    default:
-      return [];
-  }
-}
-
-/** True when the lock gates this Files call right now (§6.11): the key its root needs is not in memory. */
-function filesCallGated(method, p) {
-  if (NEVER_GATED.has(method)) return false;
+/** What a call needs of the vault: `unlocked` for a safe, `unsealed` for files. */
+function vaultOpen(need) {
   const st = identityKeys.getState();
-  if (!st.exists) return false;
-  const roots = rootsNamed(method, p);
-  if (st.sealed) return roots.size > 0;
-  if (st.locked) return roots.has('private');
-  return false;
-}
-
-/** The unlock prompt as a broker request; `sender` is a guest or the chrome window itself. */
-function unlockPrompt(sender, model, timeoutMs) {
-  return broker.request(sender, 'unlock', model, timeoutMs ? { timeoutMs } : undefined);
+  return st.exists && (need === 'unsealed' ? !st.sealed : !st.locked);
 }
 
 /**
@@ -141,51 +89,57 @@ function unlockPrompt(sender, model, timeoutMs) {
  * prompt in place of whatever prompt it would have had; from a background
  * tab the call waits for an unlock from any source, showing the prompt if
  * its tab is fronted meanwhile, for 300 s. A prompt raised while a sheet is
- * open waits behind the sheet (§6.7). Resolves once the vault is open;
- * throws `4100 locked` on dismiss (cached for the document until the vault
- * unlocks or the document reloads), on timeout, or at once while a
+ * open waits behind the sheet (§6.7). Resolves once the vault is open as
+ * `need` asks; throws `4100 locked` on dismiss (cached for the document until
+ * the vault unlocks or the document reloads), on timeout, or at once while a
  * dismissal is cached.
  */
-async function requireUnlock(guest, desc, { root = null } = {}) {
+async function requireUnlock(guest, desc, need = 'unlocked') {
+  if (vaultOpen(need)) return;
   const s = docState(guest);
-  if (s.unlockDeclined) throw E.unauthorized('locked');
-  const open = () => {
-    const st = identityKeys.getState();
-    if (!st.exists) return false;
-    if (st.sealed) return false;
-    return root === 'private' ? !st.locked : true;
-  };
-  if (open()) return;
+  if (s.unlockDeclinedEpoch === unlockEpoch) throw E.unauthorized('locked');
   const rec = dappsStore.get(desc.key);
-  const deadline = Date.now() + WRITE_TIMEOUT_MS;
   const model = {
     key: desc.key,
     realm: desc.realm,
     name: rec?.manifest?.name || rec?.name || desc.key,
     icon: rec?.icon || null,
-    root,
+    need,
     ...identityKeys.getState(),
   };
+  const epoch = unlockEpoch;
+  let answer = null;
+  try {
+    answer = await promptInTurn(guest, 'unlock', model, () => vaultOpen(need));
+  } catch (err) {
+    if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
+    if (err instanceof DappError && err.data?.reason === 'timeout') throw E.unauthorized('locked');
+  }
+  if (vaultOpen(need)) return;
+  if (answer?.outcome === 'unlocked') throw E.unauthorized('locked');
+  s.unlockDeclinedEpoch = epoch;
+  throw E.unauthorized('locked');
+}
+
+/**
+ * A prompt that waits behind whatever sheet the window shows (§6.7) rather
+ * than failing `sheet_busy`. Resolves null when `settled` says the wait has
+ * made it unnecessary.
+ */
+async function promptInTurn(guest, kind, model, settled = () => false) {
+  const deadline = Date.now() + WRITE_TIMEOUT_MS;
   for (;;) {
-    let answer;
     try {
-      answer = await unlockPrompt(guest, model, Math.max(1000, deadline - Date.now()));
+      return await broker.request(guest, kind, model, {
+        timeoutMs: Math.max(1000, deadline - Date.now()),
+      });
     } catch (err) {
-      if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
-      if (err instanceof DappError && err.data?.reason === 'sheet_busy') {
-        const host = guest.hostWebContents || guest;
-        if (await broker.waitUntilFree(host.id, deadline - Date.now())) {
-          if (open()) return;
-          continue;
-        }
-      }
-      if (err instanceof DappError && err.data?.reason === 'timeout') throw E.unauthorized('locked');
-      s.unlockDeclined = true;
-      throw E.unauthorized('locked');
+      if (!(err instanceof DappError) || err.data?.reason !== 'sheet_busy') throw err;
+      const host = guest.hostWebContents || guest;
+      if (!(await broker.waitUntilFree(host.id, deadline - Date.now())))
+        throw E.internal('timeout', 'The prompt timed out');
+      if (settled()) return null;
     }
-    if (answer?.outcome === 'unlocked' && open()) return;
-    s.unlockDeclined = true;
-    throw E.unauthorized('locked');
   }
 }
 
@@ -227,12 +181,13 @@ async function gateWidening(sender, label) {
   if (!st.exists) return { reason: 'no_identity' };
   if (!st.locked) return null;
   try {
-    const answer = await unlockPrompt(sender, { name: label, surface: true, ...st });
-    if (answer?.outcome === 'unlocked' && !identityKeys.getState().locked) return null;
+    await promptInTurn(sender, 'unlock', { name: label, surface: true, ...st }, () =>
+      vaultOpen('unlocked')
+    );
   } catch {
-    /* dismissed, timed out, or the window went */
+    /* timed out, or the window went */
   }
-  return { reason: 'locked' };
+  return vaultOpen('unlocked') ? null : { reason: 'locked' };
 }
 
 /** Where a `gateWidening` refusal leaves a handler: nothing changed, the surfaces re-read the truth. */
@@ -241,7 +196,12 @@ function refused(key, value, gate) {
   return typeof value === 'object' && value !== null ? { ...value, refused: gate.reason } : value;
 }
 const broker = new PromptBroker();
-const callBudget = new RateLimiter({ maxCalls: 600 });
+// Each provider document states its own figure (§7.12); the core keeps the same.
+const callBudgets = {
+  dapp: new RateLimiter({ maxCalls: 600 }),
+  files: new RateLimiter({ maxCalls: 600 }),
+  safe: new RateLimiter({ maxCalls: 600 }),
+};
 const byteBudget = new RateLimiter({ maxCalls: Infinity, maxBytes: 512 * 1024 * 1024 });
 // Bytes a key may hand the store per minute: the same figure as the read
 // budget, so a dapp cannot keep the main process encrypting without pause.
@@ -282,23 +242,28 @@ function devRealmOn() {
   return on;
 }
 
+function newDocState() {
+  return {
+    declined: 0,
+    storageDeclined: false,
+    unlockDeclinedEpoch: -1,
+    identityDeclinedEpoch: -1,
+    // The user's answer about safe reads while Freedom Agent holds the tab (§9.2).
+    safeRead: null,
+    subscriptions: new Map(),
+    nextSub: 1,
+  };
+}
+
 function docState(guest) {
   let s = docStates.get(guest);
   if (!s) {
-    s = { declined: 0, storageDeclined: false, unlockDeclined: false, identityDeclinedEpoch: -1, subscriptions: new Map(), nextSub: 1 };
+    s = newDocState();
     docStates.set(guest, s);
   }
   if (!watchedGuests.has(guest)) {
     watchedGuests.add(guest);
-    const reset = () => {
-      docStates.set(guest, {
-        declined: 0,
-        storageDeclined: false, unlockDeclined: false, identityDeclinedEpoch: -1,
-        subscriptions: new Map(),
-        nextSub: 1,
-      });
-    };
-    guest.on('did-navigate', reset);
+    guest.on('did-navigate', () => docStates.set(guest, newDocState()));
     guest.on('destroyed', () => docStates.delete(guest));
   }
   return s;
@@ -542,34 +507,80 @@ function broadcastChanged(key) {
   }
 }
 
-// Files change events → subscribed documents (providers/files.md §5).
-filesService.on('changed', (e) => {
+/**
+ * §7.5: no provider event reaches a dapp while a notice is unanswered or its
+ * build has no valid manifest; a paused dapp or row is refused by the grant
+ * check each delivery makes.
+ */
+function eventsWithheld(key) {
+  const rec = dappsStore.get(key);
+  return !rec || Boolean(rec.pending);
+}
+
+function* documentsOf(realm) {
   for (const wc of webContents.getAllWebContents()) {
     const d = describeGuest(wc);
-    if (!d || d.realm !== e.realm) continue;
-    const s = docStates.get(wc);
-    if (!s || s.subscriptions.size === 0) continue;
-    if (e.root === 'private' && d.key !== e.owner) continue;
-    if (e.root === 'shared') {
-      if (!grants.check(d.key, 'files:read-shared').ok) continue;
-    } else if (!grants.check(d.key, 'files:private').ok) {
-      continue;
-    }
-    let matched = false;
-    for (const f of s.subscriptions.values()) {
-      if (f.root !== e.root) continue;
-      if (f.prefix && !e.name.startsWith(f.prefix)) continue;
-      if (f.suffix && !e.name.endsWith(f.suffix)) continue;
-      if (f.types?.length && !matchesAnyPattern(e.type, f.types)) continue;
-      if (e.root === 'shared' && f.author && f.author !== e.author) continue;
-      matched = true;
-      break;
-    }
+    const s = d && docStates.get(wc);
+    if (s?.subscriptions.size && (!realm || d.realm === realm) && !eventsWithheld(d.key))
+      yield { wc, d, s };
+  }
+}
+
+/**
+ * What one subscriber sees of a file change (providers/files.md §5): the
+ * author sees it as it is; everyone else sees shared files only, a mark
+ * change as an ordinary `created` or `deleted`. Null when it sees nothing.
+ */
+function filesEventFor(e, isAuthor) {
+  const base = { author: e.author, name: e.name, kind: e.kind, cid: e.cid, visibility: e.visibility };
+  if (e.from) base.from = e.from;
+  if (e.publication) base.publication = { ...e.publication };
+  if (isAuthor) return base;
+  const before = e.was === 'shared';
+  const after = e.visibility === 'shared';
+  if (!before && !after) return null;
+  if (before && after) return base;
+  return {
+    author: e.author,
+    name: e.name,
+    kind: after ? 'created' : 'deleted',
+    cid: e.cid,
+    visibility: 'shared',
+  };
+}
+
+filesService.on('changed', (e) => {
+  for (const { wc, d, s } of documentsOf(e.realm)) {
+    const isAuthor = d.key === e.author;
+    const own = isAuthor && grants.check(d.key, 'files:own').ok;
+    const read = grants.check(d.key, 'files:read').ok;
+    const touchesShared = e.visibility === 'shared' || e.was === 'shared';
+    // One event per change per document, however many subscriptions match.
+    const matched = [...s.subscriptions.values()].some((f) => {
+      if (f.provider !== 'files') return false;
+      if (f.self ? !own : !read || !touchesShared) return false;
+      if (!f.self && f.author && f.author !== e.author) return false;
+      return matchesQuery(f, e.name, e.type) || (e.from && matchesQuery(f, e.from, e.type));
+    });
+    const payload = matched && filesEventFor(e, isAuthor);
+    if (payload) sendEvent(wc, 'files:changed', payload);
+  }
+});
+
+safeService.on('changed', (e) => {
+  for (const { wc, d, s } of documentsOf()) {
+    if (d.key !== e.owner || !grants.check(d.key, 'safe:store').ok) continue;
+    if (!vaultOpen('unlocked')) continue;
+    // The event names a key: on a tab Freedom Agent holds it waits for the
+    // user's go-ahead about safe reads (§9.2).
+    if (isAgentPage(wc) && safeReadAnswer(wc) !== true) continue;
+    const matched = [...s.subscriptions.values()].some(
+      (f) => f.provider === 'safe' && (!f.prefix || e.key.startsWith(f.prefix))
+    );
     if (!matched) continue;
-    const payload = { root: e.root, author: e.author, name: e.name, kind: e.kind, cid: e.cid };
-    if (e.from) payload.from = e.from;
-    if (e.publication) payload.publication = { ...e.publication };
-    sendEvent(wc, 'files:changed', payload);
+    const payload = { key: e.key, change: e.change };
+    if (e.etag) payload.etag = e.etag;
+    sendEvent(wc, 'safe:changed', payload);
   }
 });
 
@@ -738,7 +749,7 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     const r = rows.find((x) => x.id === t.id);
     return !h || !scopeWithin(r?.scope || null, h.scope || null);
   });
-  if (widens && identityKeys.getState().locked) await requireUnlock(guest, desc);
+  if (widens) await requireUnlock(guest, desc);
   // A held row the user unticked on this sheet is refused from now on
   // (§6.5: the tick is the grant), exactly as a revoke would be.
   const unticked = answered.filter((a) => !a.ticked && heldById.has(a.id)).map((a) => a.id);
@@ -746,7 +757,7 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     const remaining = held.capabilities.map((c) => c.id).filter((id) => !unticked.includes(id));
     grants.revoke(key, unticked);
     shipped.revokeProjected(key, unticked, { remainingIds: remaining });
-    endSubscriptionsFor(guest, unticked);
+    endSubscriptions(key, unticked);
     activity.record(key, { provider: 'core', action: 'revoked', target: unticked.join(', ') });
   }
   // The sheet answers with ids and ticks; the scope each row carries is the
@@ -928,6 +939,15 @@ function resolvePending(key, outcome, answeredRows = []) {
       return { ok: true, removed: true };
     }
     if (outcome === 'readd') {
+      // §5.7: nothing the previous build stored is handed to the new signer,
+      // so a re-add that cannot set it aside does not happen.
+      try {
+        safeService.hold(key);
+        filesService.holdDapp(key);
+      } catch (err) {
+        log.warn('[dapps] holding the previous build failed:', err?.message || err);
+        return { ok: false, refused: 'io_error' };
+      }
       // Re-add from scratch: the pending build becomes the record with no grants;
       // the next dapp_requestCapabilities (or Add in the pane) shows the full sheet.
       dappsStore.upsert(key, {
@@ -1072,13 +1092,13 @@ function removeDapp(key, { removeShared = false } = {}) {
   } catch {
     /* no Radicle store */
   }
-  let privateFiles = 0;
-  let sharedFiles = 0;
+  endSubscriptions(key, held);
+  let files = null;
   try {
-    privateFiles = filesService.removePrivateFolder(key);
-    if (removeShared) sharedFiles = filesService.removeSharedByAuthor(key);
+    safeService.removeAll(key);
+    files = filesService.removeDapp(key, { removeShared });
   } catch (err) {
-    log.warn('[dapps] removing files failed:', err?.message || err);
+    log.warn('[dapps] removing data failed:', err?.message || err);
   }
   shipped.revokeProjected(key, held);
   shipped.disconnectWallet(key);
@@ -1089,7 +1109,7 @@ function removeDapp(key, { removeShared = false } = {}) {
   lastChecked.delete(key);
   emitToKey(key, 'capabilitiesChanged', { enabled: true, capabilities: [] });
   broadcastChanged(key);
-  return { privateFiles, sharedFiles };
+  return { files };
 }
 
 // ---------------------------------------------------------------------------
@@ -1124,23 +1144,35 @@ function toBuffer(data) {
   return null;
 }
 
-/** The Files store's standing, probed rather than assumed: a store that cannot open is reported before a dapp finds out. */
+/** `4900 store_unavailable` when a store is damaged; the lock is not unavailability (calls prompt, §6.11). */
+function storeStatus(id, key) {
+  const unavailable = { status: 'unavailable', reason: 'store_unavailable' };
+  if (id === 'files') return filesService.state() === 'unavailable' ? unavailable : AVAILABLE;
+  try {
+    if (key && safeService.readable()) safeService.load(key);
+    return AVAILABLE;
+  } catch {
+    return unavailable;
+  }
+}
+
+const AVAILABLE = { status: 'available' };
+
+// The fixed figures of this build only: the pool cap and the allowance are
+// the user's and reach a dapp through files_getQuota behind a grant (§6.2).
+const PROVIDER_LIMITS = {
+  safe: { bytes: SAFE_LIMITS.BYTES, valueBytes: SAFE_LIMITS.VALUE, keys: SAFE_LIMITS.KEYS },
+  files: { fileBytes: LIMITS.FILE },
+};
+
 /**
  * `dapp_getProviders` (§7.4). The provider set, versions, methods and limits
- * are facts of this build; `status` and `reason` (the identity wallet off,
- * Radicle disabled for the profile, the Files store without a keychain) are
- * the user's state and go to added dapps only (§6.2).
+ * are facts of this build; `status` and `reason` are the user's state and go
+ * to added dapps only (§6.2).
  */
-async function providersResult(withStatus = true) {
-  const s = settings();
-  const statuses = shipped.providerStatuses(s);
-  let filesStatus = { status: 'available' };
-  // The lock is not unavailability (calls prompt, §6.11); an index that does
-  // not decrypt under the current identity is (providers/files.md §2).
-  if (Object.values(filesService.storeState()).includes('previous-identity')) {
-    filesStatus = { status: 'unavailable', reason: 'store_unavailable' };
-  }
-  const info = (id, st) => {
+async function providersResult({ withStatus = true, key = null } = {}) {
+  const statuses = shipped.providerStatuses(settings());
+  const info = (id) => {
     const meta = registry.providers[id];
     const out = {
       id,
@@ -1148,30 +1180,18 @@ async function providersResult(withStatus = true) {
       version: meta.version,
       methods: registry.providerMethods(id),
     };
+    if (PROVIDER_LIMITS[id]) out.limits = { ...PROVIDER_LIMITS[id] };
     if (withStatus) {
+      const st = statuses[id] || storeStatus(id, key);
       out.status = st.status;
       if (st.reason) out.reason = st.reason;
-    }
-    if (id === 'files') {
-      // The fixed figures of this build only: the pool cap is the user's and
-      // reaches a dapp through files_getQuota behind a shared row (§6.2).
-      out.limits = {
-        privateBytes: LIMITS.PRIVATE_LIMIT,
-        privateFileBytes: LIMITS.PRIVATE_FILE,
-        privateCount: LIMITS.PRIVATE_COUNT,
-        sharedFileBytes: LIMITS.SHARED_FILE,
-      };
     }
     return out;
   };
   return {
     specVersion: SPEC_VERSION,
     host: HOST,
-    providers: [
-      info('files', filesStatus),
-      info('swarm', statuses.swarm),
-      info('radicle', statuses.radicle),
-    ],
+    providers: Object.keys(registry.providers).map(info),
   };
 }
 
@@ -1185,7 +1205,8 @@ async function handleRequest(event, { method, params } = {}) {
   const p = params === undefined || params === null ? {} : params;
   if (typeof p !== 'object' || Array.isArray(p)) throw E.invalidParams('invalid_params');
 
-  const retry = callBudget.charge(key);
+  const prefix = method.split('_')[0];
+  const retry = (callBudgets[prefix] || callBudgets.dapp).charge(key);
   if (retry !== null) throw E.rateLimited(retry);
   // Watch the document from its first call, so a navigation during a slow
   // manifest check is seen before any sheet is raised for it.
@@ -1194,6 +1215,7 @@ async function handleRequest(event, { method, params } = {}) {
 
   if (method.startsWith('dapp_')) return handleCore(guest, desc, method, p);
   if (method.startsWith('files_')) return handleFiles(guest, desc, method, p);
+  if (method.startsWith('safe_')) return handleSafe(guest, desc, method, p);
   throw E.unknownMethod(method);
 }
 
@@ -1201,7 +1223,7 @@ async function handleCore(guest, desc, method, p) {
   const { key } = desc;
   switch (method) {
     case 'dapp_getProviders':
-      return providersResult(grants.isAdded(key));
+      return providersResult({ withStatus: grants.isAdded(key), key });
     case 'dapp_getCapabilities':
       return grants.getGrant(key);
     case 'dapp_getManifest': {
@@ -1246,7 +1268,7 @@ async function handleCore(guest, desc, method, p) {
         shipped.revokeProjected(key, ids, {
           remainingIds: held.filter((id) => !ids.includes(id)),
         });
-        endSubscriptionsFor(guest, ids);
+        endSubscriptions(key, ids);
         emitCapabilitiesChanged(key);
         broadcastChanged(key);
       }
@@ -1310,144 +1332,311 @@ async function handleCore(guest, desc, method, p) {
   }
 }
 
-function gateCapabilityCall(desc) {
-  const gov = governingManifest(desc.key);
-  if (!gov.manifest) {
-    // An added dapp with a pending update is blocked (§5.4); a never-added
-    // site is `no_manifest` while it serves none (§6.4) and `unauthorized`
-    // once its manifest is in and it simply holds nothing.
-    if (gov.reason === 'update_pending') throw E.unauthorized('update_pending');
-    if (gov.rec) throw E.unauthorized('no_manifest');
-    const cached = siteCache.get(desc.key);
-    if (!cached || cached.result.status !== 'ok') throw E.unauthorized('no_manifest');
-    if (!grants.isAdded(desc.key)) throw E.unauthorized('unauthorized');
-  }
+const OK = { ok: true };
+
+/** Every capability named; `unauthorized` before `disabled`, as §6.11 orders them. */
+function checkAll(key, ids) {
+  const failed = ids.map((id) => grants.check(key, id)).filter((r) => !r.ok);
+  return failed.find((r) => r.reason === 'unauthorized') || failed[0] || OK;
+}
+
+/** Any one of the capabilities named; a paused one says so. */
+function checkAny(key, ids) {
+  const results = ids.map((id) => grants.check(key, id));
+  return (
+    results.find((r) => r.ok) || results.find((r) => r.reason === 'disabled') || results[0] || OK
+  );
 }
 
 /**
- * `files_getQuota` (providers/files.md §8.2): a site without a record gets
- * the host's defaults (§6.2); the pool figures, an oracle on everyone else's
- * adds (N3), need a shared row.
+ * The `4100` conditions of a capability-gated call in the order of §6.11,
+ * ahead of the lock: `no_manifest`, `unauthorized`, `no_identity`,
+ * `update_pending`, `disabled`. `granted` is a `grants.check`-shaped result.
  */
-function quotaResult(ctx, key, p) {
-  if (!grants.isAdded(key)) {
-    // The host's defaults, the same for every user, without opening the
-    // store: an unusable store is the user's state too (§6.2).
-    if (p?.root !== 'private' && p?.root !== 'shared') throw E.invalidParams('invalid_root');
-    if (p.root === 'private') {
-      return {
-        used: 0,
-        limit: LIMITS.PRIVATE_LIMIT,
-        free: LIMITS.PRIVATE_LIMIT,
-        count: 0,
-        countLimit: LIMITS.PRIVATE_COUNT,
-        fileLimit: LIMITS.PRIVATE_FILE,
-      };
+function gateCapabilityCall(desc, granted) {
+  const { key } = desc;
+  const gov = governingManifest(key);
+  if (!gov.manifest && gov.reason === 'no_manifest') throw E.unauthorized('no_manifest');
+  if (!granted.ok && granted.reason !== 'disabled') throw E.unauthorized('unauthorized');
+  if (!identityKeys.getState().exists) throw E.unauthorized('no_identity');
+  if (!gov.manifest) throw E.unauthorized(gov.reason);
+  if (!granted.ok) throw E.unauthorized('disabled');
+}
+
+// ---------------------------------------------------------------------------
+// Agent custody (§9.2)
+// ---------------------------------------------------------------------------
+
+function custodyModel(guest, desc, extra) {
+  const rec = dappsStore.get(desc.key);
+  return {
+    key: desc.key,
+    realm: desc.realm,
+    scheme: desc.scheme,
+    name: rec?.manifest?.name || rec?.name || desc.key,
+    version: rec?.manifest?.version || '',
+    icon: rec?.icon || null,
+    signed: Boolean(rec?.publicKey),
+    ...extra,
+  };
+}
+
+/** The user's standing answer about safe reads on an Agent-held tab: true, false, or null when there is none. */
+function safeReadAnswer(guest) {
+  const a = docStates.get(guest)?.safeRead;
+  return a && a.epoch === custodyEpoch(guest) ? a.allow : null;
+}
+
+/** A custody decline already given is checked before the unlock prompt; one still to be asked comes after it (§6.11). */
+function refuseDeclinedSafeRead(guest) {
+  if (isAgentPage(guest) && safeReadAnswer(guest) === false) throw E.unauthorized('agent_custody');
+}
+
+/** The first safe read of a document on a tab Freedom Agent holds; the answer, either way, holds for the document. */
+async function custodySafeRead(guest, desc) {
+  if (!isAgentPage(guest)) return;
+  const s = docState(guest);
+  if (safeReadAnswer(guest) === null) {
+    // Reads that arrive while the prompt is up wait for the one answer.
+    if (!s.safeReadPrompt) {
+      s.safeReadPrompt = promptInTurn(guest, 'custody-safe-read', custodyModel(guest, desc))
+        .then((answer) => {
+          s.safeRead = { epoch: custodyEpoch(guest), allow: answer?.outcome === 'allow' };
+        })
+        .finally(() => {
+          s.safeReadPrompt = null;
+        });
     }
-    return {
-      used: 0,
-      limit: grants.DEFAULT_ALLOWANCE,
-      free: grants.DEFAULT_ALLOWANCE,
-      fileLimit: LIMITS.SHARED_FILE,
-    };
+    await s.safeReadPrompt;
   }
-  const q = filesService.getQuota(ctx, p);
-  if (
-    q.pool &&
-    !grants.heldRow(key, 'files:read-shared') &&
-    !grants.heldRow(key, 'files:write-shared')
-  ) {
-    const { pool, ...rest } = q;
-    void pool;
-    return { ...rest, free: Math.max(0, q.limit - q.used) };
+  refuseDeclinedSafeRead(guest);
+}
+
+/** No write is answered by a grant on a tab Freedom Agent holds: each is shown, Allow runs that one. */
+async function custodyWrite(guest, desc, write) {
+  if (!isAgentPage(guest)) return;
+  const answer = await promptInTurn(guest, 'custody-write', custodyModel(guest, desc, { write }));
+  if (answer?.outcome !== 'allow') throw E.unauthorized('agent_custody');
+}
+
+const PREVIEW_CHARS = 2000;
+
+/** What the prompt shows of a write's content: text as it reads, anything else as its type and size. */
+function contentPreview(type, data) {
+  const text = typeof data === 'string' ? data : null;
+  if (text === null && !/^text\/|[+/]json$/i.test(String(type || ''))) return null;
+  const all = text ?? toBuffer(data)?.subarray(0, PREVIEW_CHARS * 4).toString('utf8') ?? '';
+  return all.length > PREVIEW_CHARS ? `${all.slice(0, PREVIEW_CHARS)}…` : all;
+}
+
+function newSubscription(s, provider, filter) {
+  const live = [...s.subscriptions.values()].filter((f) => f.provider === provider).length;
+  if (live >= MAX_SUBSCRIPTIONS) throw E.invalidParams('too_many_subscriptions');
+  const subscriptionId = `sub-${s.nextSub++}`;
+  s.subscriptions.set(subscriptionId, { provider, ...filter });
+  return { subscriptionId };
+}
+
+function endSubscription(s, provider, id) {
+  if (typeof id !== 'string' || s.subscriptions.get(id)?.provider !== provider)
+    throw E.invalidParams('invalid_subscription');
+  s.subscriptions.delete(id);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// The Safe provider (providers/safe.md)
+// ---------------------------------------------------------------------------
+
+const SAFE_METHODS = new Set(registry.providerMethods('safe'));
+const FILES_METHODS = new Set(registry.providerMethods('files'));
+
+/** The value as the page shim sends it: JSON already serialised there, or bytes (§4). */
+function safeValue(p) {
+  if (typeof p.json === 'string') {
+    const data = Buffer.from(p.json, 'utf8');
+    if (data.length <= SAFE_LIMITS.VALUE) {
+      try {
+        JSON.parse(p.json);
+      } catch {
+        throw E.invalidParams('invalid_value');
+      }
+    }
+    return { kind: 'json', data };
   }
-  return q;
+  const data = p.bytes === undefined ? null : toBuffer(p.bytes);
+  if (!data || typeof p.bytes === 'string') throw E.invalidParams('invalid_value');
+  return { kind: 'bytes', data };
+}
+
+async function handleSafe(guest, desc, method, p) {
+  const { key } = desc;
+  if (!SAFE_METHODS.has(method)) throw E.unknownMethod(method);
+  if (method === 'safe_getQuota')
+    return grants.isAdded(key) ? safeService.quotaFor(key) : quotaShape();
+  await checkSite(desc, guest.session);
+  gateCapabilityCall(desc, grants.check(key, 'safe:store'));
+  const s = docState(guest);
+  if (method === 'safe_unsubscribe') return endSubscription(s, 'safe', p.subscriptionId);
+  const reads = method === 'safe_get' || method === 'safe_keys';
+  if (reads) refuseDeclinedSafeRead(guest);
+  await requireUnlock(guest, desc, 'unlocked');
+  if (reads) await custodySafeRead(guest, desc);
+
+  const ctx = { key, realm: desc.realm };
+  switch (method) {
+    case 'safe_get': {
+      const item = safeService.get(ctx, p);
+      if (!item) return { item: null };
+      const { data, ...facts } = item;
+      return facts.kind === 'json'
+        ? { item: facts, json: data.toString('utf8') }
+        : { item: facts, bytes: new Uint8Array(data) };
+    }
+    case 'safe_keys':
+      return safeService.keys(ctx, p);
+    case 'safe_subscribe':
+      if (p.prefix !== undefined && typeof p.prefix !== 'string')
+        throw E.invalidParams('invalid_params');
+      return newSubscription(s, 'safe', { prefix: p.prefix || null });
+    case 'safe_set': {
+      safeService.requireName(p.key);
+      const value = safeValue(p);
+      // The action and the size, never the key or the value (§9.2, §10).
+      await custodyWrite(guest, desc, { provider: 'safe', action: 'set', size: value.data.length });
+      const out = safeService.set(ctx, {
+        key: p.key,
+        ifMatch: p.ifMatch,
+        ifNoneMatch: p.ifNoneMatch,
+        ...value,
+      });
+      activity.record(key, { provider: 'safe', action: 'set', size: out.size });
+      noteDataChanged(key);
+      return out;
+    }
+    case 'safe_delete': {
+      safeService.requireName(p.key);
+      await custodyWrite(guest, desc, { provider: 'safe', action: 'delete' });
+      const size = safeService.delete(ctx, p);
+      activity.record(key, { provider: 'safe', action: 'delete', size: size || 0 });
+      noteDataChanged(key);
+      return {};
+    }
+    default:
+      throw E.unknownMethod(method);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The Files provider (providers/files.md)
+// ---------------------------------------------------------------------------
+
+/**
+ * `files_getQuota` (§8.2): a site without a record gets the host's defaults
+ * (§6.2), without opening the store; the pool figures, an oracle on everyone
+ * else's adds (N3), need a grant.
+ */
+function filesQuota(desc) {
+  const { key } = desc;
+  if (!grants.isAdded(key)) {
+    const limit = grants.DEFAULT_ALLOWANCE;
+    return { used: 0, limit, free: limit, fileLimit: LIMITS.FILE };
+  }
+  const holds = grants.heldRow(key, 'files:own') || grants.heldRow(key, 'files:read');
+  return filesService.quotaFor(ctxFor(desc), Boolean(holds));
+}
+
+/** The grant a Files call needs before anything is opened (§4); the store re-checks against the file. */
+function filesGrant(desc, method, p) {
+  const { key } = desc;
+  const own = (author) => filesService.isOwn({ key }, author);
+  switch (method) {
+    case 'files_list':
+    case 'files_subscribe':
+      return grants.check(key, p.author === 'self' ? 'files:own' : 'files:read');
+    case 'files_read':
+    case 'files_stat':
+    case 'files_readJson':
+      return checkAny(key, own(p.author) ? ['files:own', 'files:read'] : ['files:read']);
+    case 'files_copy':
+      return checkAll(key, own(p.from?.author) ? ['files:own'] : ['files:own', 'files:read']);
+    case 'files_unsubscribe':
+      return checkAny(key, ['files:own', 'files:read']);
+    default:
+      return grants.check(key, 'files:own');
+  }
 }
 
 async function handleFiles(guest, desc, method, p) {
   const { key } = desc;
   const ctx = ctxFor(desc);
-  if (method === 'files_getQuota') return quotaResult(ctx, key, p);
-  const known = new Set([
-    'files_list',
-    'files_read',
-    'files_stat',
-    'files_readJson',
-    'files_write',
-    'files_writeJson',
-    'files_delete',
-    'files_rename',
-    'files_copy',
-    'files_setPublication',
-    'files_subscribe',
-    'files_unsubscribe',
-  ]);
-  if (!known.has(method)) throw E.unknownMethod(method);
+  if (!FILES_METHODS.has(method)) throw E.unknownMethod(method);
+  if (method === 'files_getQuota') return filesQuota(desc);
   await checkSite(desc, guest.session);
-  gateCapabilityCall(desc);
-  // §6.11 gives the order of the 4100 reasons: the grant's own before the lock's.
-  for (const id of filesCapabilitiesFor(method, p)) {
-    const r = grants.check(key, id);
-    if (!r.ok) throw E.unauthorized(r.reason);
-  }
-  if (FILES_WRITE_METHODS.has(method) && isAgentPage(guest)) throw E.unauthorized('agent_custody');
-  if (filesCallGated(method, p)) {
-    const roots = rootsNamed(method, p);
-    await requireUnlock(guest, desc, { root: roots.has('private') ? 'private' : 'shared' });
-  }
-
+  gateCapabilityCall(desc, filesGrant(desc, method, p));
   const s = docState(guest);
+  if (method === 'files_unsubscribe') return endSubscription(s, 'files', p.subscriptionId);
+  await requireUnlock(guest, desc, 'unsealed');
+
+  /** Every write is logged with its resulting mark, and a copy's or rename's source (§10). */
+  const logged = (action, out, extra = {}) => {
+    activity.record(key, {
+      provider: 'files',
+      action,
+      target: out.name,
+      mark: out.visibility,
+      ...extra,
+    });
+    noteDataChanged(key);
+    return out;
+  };
+  const write = (action, extra) => custodyWrite(guest, desc, { provider: 'files', action, ...extra });
+
   switch (method) {
+    case 'files_list':
+      return filesService.list(ctx, p);
+    case 'files_stat':
+      return filesService.stat(ctx, p);
     case 'files_subscribe': {
-      if (s.subscriptions.size >= MAX_SUBSCRIPTIONS)
-        throw E.invalidParams('too_many_subscriptions');
-      const root = p.root;
-      if (root !== 'private' && root !== 'shared') throw E.invalidParams('invalid_root');
-      // providers/files.md §4: a shared subscription names types, as a listing does.
-      const types = filesService.checkQueryTypes(root, p.types, p.author);
-      const id = `sub-${s.nextSub++}`;
-      s.subscriptions.set(id, {
-        root,
-        prefix: typeof p.prefix === 'string' ? p.prefix : null,
-        suffix: typeof p.suffix === 'string' ? p.suffix : null,
-        types,
-        author:
-          typeof p.author === 'string' ? (p.author === 'self' ? key : p.author) : null,
-      });
-      return { subscriptionId: id };
+      const q = filesService.checkQuery(p);
+      return newSubscription(s, 'files', q);
     }
-    case 'files_unsubscribe':
-      if (typeof p.subscriptionId !== 'string' || !s.subscriptions.has(p.subscriptionId))
-        throw E.invalidParams('invalid_subscription');
-      s.subscriptions.delete(p.subscriptionId);
-      return {};
+    case 'files_read': {
+      chargeRead(key, filesService.locate(ctx, p.author, p.name).entry.size);
+      const out = await withTimeout(filesService.read(ctx, p), READ_TIMEOUT_MS);
+      return {
+        ...out,
+        bytes: new Uint8Array(out.bytes.buffer, out.bytes.byteOffset, out.bytes.byteLength),
+      };
+    }
+    case 'files_readJson':
+      chargeRead(key, filesService.locate(ctx, p.author, p.name).entry.size);
+      return withTimeout(filesService.readJson(ctx, p), READ_TIMEOUT_MS);
     case 'files_write': {
       // Size is judged before the bytes are copied or charged: nothing over
       // the largest per-file cap is ever handed to the store.
-      const declared = byteLengthOf(p.data);
-      if (declared === null)
+      const size = byteLengthOf(p.data);
+      if (size === null)
         throw E.invalidParams(
           'invalid_params',
           undefined,
           'data must be a string, Uint8Array, ArrayBuffer or Blob'
         );
-      const cap = p.root === 'private' ? LIMITS.PRIVATE_FILE : LIMITS.SHARED_FILE;
-      if (declared > cap) throw E.quota('file_too_large', cap, declared);
-      await offerStorage(guest, desc, ctx, p.root, p.name, declared);
-      chargeWrite(key, declared);
-      const data = toBuffer(p.data);
-      const out = await withTimeout(
-        Promise.resolve().then(() => filesService.write(ctx, { ...p, data })),
-        WRITE_TIMEOUT_MS
-      );
-      activity.record(key, {
-        provider: 'files',
-        action: 'write',
-        target: `${p.root}/${p.name}`,
-        size: out.size,
+      if (size > LIMITS.FILE) throw E.quota('file_too_large', LIMITS.FILE, size);
+      filesService.requireName(p.name);
+      filesService.requireVisibility(p.visibility);
+      await write('write', {
+        target: p.name,
+        type: p.type,
+        size,
+        mark: p.visibility,
+        content: contentPreview(p.type, p.data),
       });
-      noteFilesChanged(key);
-      return out;
+      await offerStorage(guest, desc, ctx, p.name, size);
+      chargeWrite(key, size);
+      const data = toBuffer(p.data);
+      const out = await withTimeout(filesService.write(ctx, { ...p, data }), WRITE_TIMEOUT_MS);
+      return logged('write', out, { size: out.size });
     }
     case 'files_writeJson': {
       let text;
@@ -1456,100 +1645,77 @@ async function handleFiles(guest, desc, method, p) {
       } catch {
         text = undefined;
       }
-      if (typeof text === 'string')
-        await offerStorage(guest, desc, ctx, p.root, p.name, Buffer.byteLength(text, 'utf8'));
-      const out = await withTimeout(filesService.writeJson(ctx, p), WRITE_TIMEOUT_MS);
-      activity.record(key, {
-        provider: 'files',
-        action: 'write',
-        target: `${p.root}/${p.name}`,
-        size: out.size,
+      const size = typeof text === 'string' ? Buffer.byteLength(text, 'utf8') : 0;
+      filesService.requireName(p.name);
+      filesService.requireVisibility(p.visibility);
+      await write('write', {
+        target: p.name,
+        type: 'application/json',
+        size,
+        mark: p.visibility,
+        content: contentPreview('application/json', text || ''),
       });
-      noteFilesChanged(key);
-      return out;
+      await offerStorage(guest, desc, ctx, p.name, size);
+      const out = await withTimeout(filesService.writeJson(ctx, p), WRITE_TIMEOUT_MS);
+      return logged('write', out, { size: out.size });
     }
     case 'files_delete': {
+      const before = filesService.stat(ctx, { name: p.name });
+      await write('delete', { target: before.name, size: before.size, mark: before.visibility });
       const out = filesService.delete(ctx, p);
-      activity.record(key, { provider: 'files', action: 'delete', target: `${p.root}/${p.name}` });
-      noteFilesChanged(key);
+      logged('delete', before);
       return out;
     }
     case 'files_rename': {
-      const out = await withTimeout(filesService.rename(ctx, p), WRITE_TIMEOUT_MS);
-      activity.record(key, {
-        provider: 'files',
-        action: 'rename',
-        target: `${p.root}/${p.from} → ${p.to}`,
-      });
-      noteFilesChanged(key);
-      return out;
+      await write('rename', { source: p.from, target: p.to });
+      const out = await withTimeout(filesService.rename(ctx, p), READ_TIMEOUT_MS);
+      return logged('rename', out, { source: p.from });
     }
     case 'files_copy': {
       // The byte budget is charged on the source's size before anything is
       // written, so an over-budget call changes nothing; a copy that then
       // fails gives the charge back.
-      if (!p.from || typeof p.from !== 'object' || !p.to) throw E.invalidParams('invalid_params');
-      const src = filesService.locate(ctx, p.from.root, p.from.author, p.from.name);
-      await offerStorage(guest, desc, ctx, p.to.root, p.to.name, src.entry.size);
-      const retry = byteBudget.charge(key, src.entry.size);
-      if (retry !== null) throw E.rateLimited(retry);
-      chargeWrite(key, src.entry.size, () => byteBudget.refund(key, src.entry.size));
+      if (!p.from || typeof p.from !== 'object' || !p.to || typeof p.to !== 'object')
+        throw E.invalidParams('invalid_params');
+      const src = filesService.locate(ctx, p.from.author, p.from.name);
+      const { size } = src.entry;
+      const source = src.own ? src.entry.name : `${src.author}/${src.entry.name}`;
+      await write('copy', {
+        source,
+        target: p.to.name,
+        type: src.entry.type,
+        size,
+        mark: p.visibility,
+      });
+      await offerStorage(guest, desc, ctx, p.to.name, size);
+      chargeRead(key, size);
+      chargeWrite(key, size, () => byteBudget.refund(key, size));
       let out;
       try {
-        out = await withTimeout(
-          Promise.resolve().then(() => filesService.copy(ctx, p)),
-          WRITE_TIMEOUT_MS
-        );
+        out = await withTimeout(filesService.copy(ctx, p), WRITE_TIMEOUT_MS);
       } catch (err) {
-        byteBudget.refund(key, src.entry.size);
-        writeBudget.refund(key, src.entry.size);
+        byteBudget.refund(key, size);
+        writeBudget.refund(key, size);
         throw err;
       }
-      activity.record(key, {
-        provider: 'files',
-        action: 'copy',
-        target: `${p.to?.root}/${p.to?.name}`,
-        size: out.size,
-      });
-      noteFilesChanged(key);
-      return out;
+      return logged('copy', out, { size: out.size, source });
+    }
+    case 'files_setVisibility': {
+      filesService.requireVisibility(p.visibility);
+      await write('setVisibility', { target: p.name, mark: p.visibility });
+      return logged('setVisibility', filesService.setVisibility(ctx, p));
     }
     case 'files_setPublication': {
-      const out = filesService.setPublication(ctx, p);
-      activity.record(key, {
-        provider: 'files',
-        action: 'setPublication',
-        target: `${p.root}/${p.name} (${p.provider})`,
+      await write('setPublication', { target: p.name, detail: `${p.provider}: ${p.ref}` });
+      return logged('setPublication', filesService.setPublication(ctx, p), {
+        detail: String(p.provider),
       });
-      noteFilesChanged(key);
-      return out;
     }
-    case 'files_read': {
-      const src = filesService.locate(ctx, p.root, p.author, p.name);
-      const retry = byteBudget.charge(key, src.entry.size);
-      if (retry !== null) throw E.rateLimited(retry);
-      const out = await filesService.read(ctx, p);
-      return {
-        ...out,
-        bytes: new Uint8Array(out.bytes.buffer, out.bytes.byteOffset, out.bytes.byteLength),
-      };
-    }
-    case 'files_readJson': {
-      const src = filesService.locate(ctx, p.root, p.author, p.name);
-      const retry = byteBudget.charge(key, src.entry.size);
-      if (retry !== null) throw E.rateLimited(retry);
-      return filesService.readJson(ctx, p);
-    }
-    case 'files_list':
-      return filesService.list(ctx, p);
-    case 'files_stat':
-      return filesService.stat(ctx, p);
     default:
       throw E.unknownMethod(method);
   }
 }
 
-/** Bytes a write payload will occupy, before any copy is made; null when not a payload. */
 /** The presets the storage prompt offers (providers/files.md §8.8): above the allowance, up to the cap, and enough for the write. */
 function storagePresets(info) {
   return [...new Set([...grants.ALLOWANCE_PRESETS, info.cap])]
@@ -1558,15 +1724,15 @@ function storagePresets(info) {
 }
 
 /**
- * providers/files.md §8.8: a `shared` write over the dapp's allowance does not
- * fail at once when raising the allowance would let it through. Resolves when
- * the write may go to the store (nothing to ask, the user set a preset, or no
+ * providers/files.md §8.8: a write over the dapp's allowance does not fail at
+ * once when raising the allowance would let it through. Resolves when the
+ * write may go to the store (nothing to ask, the user set a preset, or no
  * prompt is due and the store will answer `4300` itself); throws `4300
  * dapp_quota` when the user declined, the prompt timed out or the decline is
- * cached for this document. Agent custody is refused before this is reached.
+ * cached for this document. No prompt on a tab Freedom Agent holds.
  */
-async function offerStorage(guest, desc, ctx, root, name, size) {
-  if (root !== 'shared') return;
+async function offerStorage(guest, desc, ctx, name, size) {
+  if (isAgentPage(guest)) return;
   const info = filesService.storagePromptFor(ctx, name, size);
   if (!info) return;
   const s = docState(guest);
@@ -1606,17 +1772,15 @@ async function offerStorage(guest, desc, ctx, root, name, size) {
   if (answer?.outcome === 'set' && presets.includes(bytes)) {
     // Raising a figure is a widening action (§6.11): the unlock prompt
     // follows the storage prompt; a dismissed unlock is the same 4300.
-    if (identityKeys.getState().locked) {
-      try {
-        await requireUnlock(guest, desc);
-      } catch (err) {
-        if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
-        s.storageDeclined = true;
-        throw E.quota('dapp_quota', info.allowance, info.needed);
-      }
+    try {
+      await requireUnlock(guest, desc);
+    } catch (err) {
+      if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
+      s.storageDeclined = true;
+      throw E.quota('dapp_quota', info.allowance, info.needed);
     }
     // The user set a figure, not a grant: nothing is recorded beyond it.
-    grants.setSharedAllowance(desc.key, bytes);
+    grants.setAllowance(desc.key, bytes);
     broadcastChanged(desc.key);
     return;
   }
@@ -1632,6 +1796,12 @@ function byteLengthOf(data) {
   return null;
 }
 
+/** Charges the per-key read budget (providers/files.md §4.1). */
+function chargeRead(key, bytes) {
+  const retry = byteBudget.charge(key, bytes);
+  if (retry !== null) throw E.rateLimited(retry);
+}
+
 /** Charges the per-key write budget; `undo` runs when the charge is refused. */
 function chargeWrite(key, bytes, undo) {
   const retry = writeBudget.charge(key, bytes);
@@ -1643,23 +1813,26 @@ function chargeWrite(key, bytes, undo) {
 
 // The explorer and the pane show live figures: a dapp's writes reach them
 // through one broadcast per key per half second at most.
-const filesChangedTimers = new Map();
-function noteFilesChanged(key) {
-  if (filesChangedTimers.has(key)) return;
+const dataChangedTimers = new Map();
+function noteDataChanged(key) {
+  if (dataChangedTimers.has(key)) return;
   const t = setTimeout(() => {
-    filesChangedTimers.delete(key);
+    dataChangedTimers.delete(key);
     broadcastChanged(key);
   }, 500);
   t.unref?.();
-  filesChangedTimers.set(key, t);
+  dataChangedTimers.set(key, t);
 }
 
-function endSubscriptionsFor(guest, revokedIds) {
-  const s = docStates.get(guest);
-  if (!s) return;
-  for (const [id, f] of s.subscriptions) {
-    if (f.root === 'private' && revokedIds.includes('files:private')) s.subscriptions.delete(id);
-    if (f.root === 'shared' && revokedIds.includes('files:read-shared')) s.subscriptions.delete(id);
+/** Revocation ends the dapp's subscriptions under each capability, in every tab (§6.10). */
+function endSubscriptions(key, revokedIds) {
+  for (const guest of guestsForKey(key)) {
+    const s = docStates.get(guest);
+    if (!s) continue;
+    for (const [id, f] of s.subscriptions) {
+      const needs = f.provider === 'safe' ? 'safe:store' : f.self ? 'files:own' : 'files:read';
+      if (revokedIds.includes(needs)) s.subscriptions.delete(id);
+    }
   }
 }
 
@@ -1668,21 +1841,14 @@ function endSubscriptionsFor(guest, revokedIds) {
 // ---------------------------------------------------------------------------
 
 function usageFor(key) {
-  try {
-    // The pool cap rides along: the details page's allowance chooser never
-    // offers a preset above it (providers/files.md §8.8).
-    return { ...filesService.usageFor(key), poolCap: grants.getPoolCap() };
-  } catch {
-    return {
-      privateUsed: 0,
-      privateCount: 0,
-      privateLimit: 0,
-      sharedUsed: 0,
-      sharedCount: 0,
-      sharedAllowance: grants.getSharedAllowance(key),
+  return {
+    files: {
+      ...filesService.usageFor(key),
+      // The allowance chooser never offers a preset above the cap (providers/files.md §8.8).
       poolCap: grants.getPoolCap(),
-    };
-  }
+    },
+    safe: safeService.quotaFor(key),
+  };
 }
 
 function tileFor(rec) {
@@ -1763,6 +1929,78 @@ function siteStateForGuest(guest) {
   };
 }
 
+/**
+ * The details page's provider sections (§10.4): one for every provider the
+ * manifest declares or under which the dapp holds a grant or data, in
+ * registry order, then the declared providers this host does not have.
+ */
+function sectionsFor(rec, grant) {
+  const { key } = rec;
+  const heldById = new Map(grant.capabilities.map((c) => [c.id, c]));
+  const declared = Object.keys(rec.manifest?.capabilities || {});
+  const usage = usageFor(key);
+  const swarm = shipped.swarmDetails(key);
+  const radicle = shipped.radicleDetails(key);
+  const data = {
+    safe: safeSection(key, usage.safe),
+    files: { usage: usage.files },
+    swarm: { swarm },
+    radicle: { radicle },
+  };
+  const hasData = {
+    safe: usage.safe.count > 0 || data.safe.held.length > 0 || Boolean(data.safe.previous),
+    files:
+      usage.files.sharedCount > 0 || usage.files.privateCount > 0 || usage.files.heldCount > 0,
+    swarm: Boolean(
+      swarm?.identity || swarm?.feeds?.length || swarm?.publishHistory?.length
+    ),
+    radicle: Boolean(radicle?.seeds?.length),
+  };
+  const known = Object.keys(registry.providers);
+  const unknown = declared.filter((id) => !known.includes(id)).sort();
+  const out = [];
+  for (const id of [...known, ...unknown]) {
+    const meta = registry.providers[id];
+    const names = Object.keys(rec.manifest?.capabilities?.[id] || {});
+    const ids = new Set(names.map((n) => `${id}:${n}`));
+    for (const c of grant.capabilities) if (c.id.startsWith(`${id}:`)) ids.add(c.id);
+    if (!ids.size && !hasData[id]) continue;
+    out.push({
+      id,
+      name: meta?.displayName || id,
+      experimental: Boolean(meta) && meta.status !== 'stable',
+      rows: [...ids].map((capId) => {
+        const held = heldById.get(capId) || null;
+        return {
+          ...consentRowFor(capId, manifestRowFor(rec.manifest, capId), held?.scope, held),
+          enabled: held ? held.enabled : false,
+        };
+      }),
+      ...data[id],
+    });
+  }
+  return out;
+}
+
+/** providers/safe.md §9.2: usage always; keys, kinds and sizes while unlocked, never values. */
+function safeSection(key, usage) {
+  let items = null;
+  let unavailable = false;
+  try {
+    items = safeService.userItems(key);
+  } catch {
+    unavailable = true;
+  }
+  return {
+    usage,
+    items,
+    unavailable,
+    locked: !vaultOpen('unlocked'),
+    held: safeService.heldFor(key),
+    previous: safeService.previousIdentity(key),
+  };
+}
+
 function detailsFor(key) {
   const rec = dappsStore.get(key);
   if (!rec) return null;
@@ -1773,52 +2011,35 @@ function detailsFor(key) {
     homepage: rec.manifest?.homepage || null,
     source: rec.manifest?.source || null,
     author: rec.manifest?.author || null,
-    minSpecVersion: rec.manifest?.minSpecVersion || null,
-    needsNewerHost: needsNewerHost(rec.manifest),
     reference: rec.reference,
     publicKey: rec.publicKey,
-    manifestCapabilityIds: rec.capabilityIds || [],
-    unknownProviders: rec.unknownProviders || [],
-    grant,
-    rows: grant.capabilities.map((c) => ({
-      ...consentRowFor(c.id, manifestRowFor(rec.manifest, c.id), c.scope, c),
-      enabled: c.enabled,
-    })),
-    usage: usageFor(key),
-    swarm: shipped.swarmDetails(key),
-    radicle: shipped.radicleDetails(key),
+    sections: sectionsFor(rec, grant),
     wallet: shipped.walletConnection(key),
+    seeds: seedsOf(key),
     activity: activity.readable() ? activity.get(key) : [],
-    // SPEC §6.12: the log is under the shared key; while sealed the page shows Unlock.
+    // SPEC §6.12: the log is under the files key; while sealed the page shows Unlock.
     activityLocked: !activity.readable(),
     pendingModel: pendingModel(key),
     identity: identityKeys.getState(),
-    store: filesService.storeState(),
   };
 }
 
 function summary() {
   const recs = dappsStore.list();
   const web = recs.filter((r) => !isDevKey(r.key));
-  let files = { privateTotal: 0, poolUsed: 0, poolCount: 0, poolCap: grants.getPoolCap() };
-  let storeAvailable = true;
-  try {
-    files = filesService.summary('web');
-  } catch {
-    storeAvailable = false;
-  }
+  const files = filesService.summary('web');
   return {
     added: web.length,
     devCount: recs.length - web.length,
     pendingUpdates: web.filter((r) => r.pending).length,
     paused: web.filter((r) => grants.getGrant(r.key).enabled === false).length,
-    privateTotal: files.privateTotal,
+    safeTotal: safeService.totalUsed('web'),
     poolUsed: files.poolUsed,
     poolCap: files.poolCap,
     agent: grants.getAgentAccess(),
-    storeAvailable,
     identity: identityKeys.getState(),
-    store: filesService.storeState(),
+    store: filesService.state(),
+    previousIdentity: filesService.previousIdentity(),
     settings: {
       developerRealm: devRealmOn(),
       showIndicator: settings().dappsShowIndicator !== false,
@@ -1854,31 +2075,56 @@ function guestById(id) {
   }
 }
 
-async function exportBytes(win, defaultName, bytes) {
-  const { canceled, filePath } = await dialog.showSaveDialog(win || undefined, {
-    defaultPath: defaultName,
-  });
-  if (canceled || !filePath) return false;
-  fs.writeFileSync(filePath, bytes);
-  return true;
-}
-
-async function exportPrivateFolder(win, key) {
+async function chooseFolder(sender, title) {
+  const win = BrowserWindow.fromWebContents(sender);
   const { canceled, filePaths } = await dialog.showOpenDialog(win || undefined, {
-    title: 'Export dapp files to a folder',
+    title,
     properties: ['openDirectory', 'createDirectory'],
   });
-  if (canceled || !filePaths?.[0]) return { exported: 0 };
-  const dir = path.join(filePaths[0], key.replace(/[^a-z0-9._-]+/gi, '_'));
-  fs.mkdirSync(dir, { recursive: true });
-  let n = 0;
-  for (const f of filesService.userListPrivateFiles(key)) {
-    const r = await filesService.userReadPrivate(key, f.name);
-    if (!r) continue;
-    fs.writeFileSync(path.join(dir, f.name.replace(/[/\\]/g, '_')), r.bytes);
-    n++;
+  return canceled || !filePaths?.[0] ? null : filePaths[0];
+}
+
+/** Runs an export into a folder the user picks; the gates come before the dialog. */
+async function runExport(sender, { title, folder, gate, write }) {
+  const refusal = await gate();
+  if (refusal) return { ok: false, refused: refusal.reason };
+  const parent = await chooseFolder(sender, title);
+  if (!parent) return { ok: false, canceled: true };
+  try {
+    const dir = dappExport.freshFolder(parent, folder);
+    return { ok: true, exported: await write(dir) };
+  } catch (err) {
+    log.warn('[dapps] export failed:', err?.message || err);
+    return { ok: false, error: toWire(err) };
   }
-  return { exported: n, dir };
+}
+
+/** Files need the vault unsealed; a safe needs it unlocked (§6.11). */
+const gateUnsealed = (sender, label) => () =>
+  vaultOpen('unsealed') ? null : gateWidening(sender, label);
+const gateUnlocked = (sender, label) => () => gateWidening(sender, label);
+
+const fileReaders = (realm, items = [], held = []) => [
+  ...items.map((f) => ({ read: () => filesService.userRead(realm, f.author, f.name) })),
+  ...held.map((f) => ({
+    read: () => filesService.userReadHeld(realm, f.owner, f.id),
+    extra: { previousBuildOf: f.owner },
+  })),
+];
+
+/** Everything the dapp holds, for the removal confirm (§8.4). */
+async function writeDappExport(dir, key, realm) {
+  let n = 0;
+  const safes = [['safe', safeService.userValues(key)]];
+  for (const h of safeService.heldFor(key))
+    safes.push([`safe from a previous build ${h.id}`, safeService.heldValues(key, h.id)]);
+  for (const [name, values] of safes)
+    if (values.length) n += dappExport.writeSafe(path.join(dir, name), values);
+  const items = filesService.userList(realm).filter((f) => f.author === key);
+  const held = filesService.userListHeld(realm).filter((f) => f.owner === key);
+  if (items.length || held.length)
+    n += await dappExport.writeFiles(path.join(dir, 'files'), fileReaders(realm, items, held));
+  return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -1895,10 +2141,12 @@ function registerDappsIpc(deps = {}) {
       /* keep default */
     }
   }
-  if (deps.isAgentPage) isAgentPage = deps.isAgentPage;
-  else {
+  if (deps.isAgentPage) {
+    isAgentPage = deps.isAgentPage;
+    custodyEpoch = deps.custodyEpoch || custodyEpoch;
+  } else {
     try {
-      isAgentPage = require('../wallet/agent-tab-custody').isAgentPage;
+      ({ isAgentPage, custodyEpoch } = require('../wallet/agent-tab-custody'));
     } catch {
       /* keep default */
     }
@@ -2046,7 +2294,7 @@ function registerDappsIpc(deps = {}) {
     shipped.revokeProjected(key, list, {
       remainingIds: held.filter((id) => !list.includes(id)),
     });
-    for (const g of guestsForKey(key)) endSubscriptionsFor(g, list);
+    endSubscriptions(key, list);
     activity.record(key, { provider: 'core', action: 'revoked', target: list.join(', ') });
     emitCapabilitiesChanged(key);
     broadcastChanged(key);
@@ -2060,16 +2308,52 @@ function registerDappsIpc(deps = {}) {
     broadcastChanged(key);
     return { ok: n === 1 };
   });
-  ipcMain.handle('dapps:export-private', async (event, key) => {
-    // §8.4, §10.7: the export needs the private key in memory.
-    const gate = await gateWidening(event.sender, 'Export private files');
-    if (gate) return { exported: 0, refused: gate.reason };
-    return exportPrivateFolder(BrowserWindow.fromWebContents(event.sender), key);
+  // §8.4: the removal confirm's export; a safe with anything in it needs the unlock.
+  ipcMain.handle('dapps:export', (event, key) => {
+    const rec = dappsStore.get(key);
+    if (!rec) return { ok: false };
+    const hasSafe = safeService.quotaFor(key).count > 0 || safeService.heldFor(key).length > 0;
+    const gate = hasSafe ? gateUnlocked : gateUnsealed;
+    return runExport(event.sender, {
+      title: 'Export dapp data to a folder',
+      folder: key,
+      gate: gate(event.sender, 'Export dapp data'),
+      write: (dir) => writeDappExport(dir, key, rec.realm === 'dev' ? 'dev' : 'web'),
+    });
   });
+
+  // providers/safe.md §9.2: the Safe section's controls.
+  ipcMain.handle('dapps:safe-export', (event, { key, heldId } = {}) =>
+    runExport(event.sender, {
+      title: 'Export a safe to a folder',
+      folder: `${key} safe`,
+      gate: gateUnlocked(event.sender, 'Export a safe'),
+      write: (dir) =>
+        dappExport.writeSafe(
+          dir,
+          heldId ? safeService.heldValues(key, heldId) || [] : safeService.userValues(key)
+        ),
+    })
+  );
+  const changing =
+    (fn) =>
+    (event, args = {}) => {
+      try {
+        const out = fn(args);
+        broadcastChanged(args?.key || null);
+        return { ok: out !== false };
+      } catch (err) {
+        return { ok: false, error: toWire(err) };
+      }
+    };
+  ipcMain.handle('dapps:safe-delete', changing(({ key, name }) => safeService.deleteKey(key, name) !== null));
+  ipcMain.handle('dapps:safe-delete-all', changing(({ key }) => safeService.deleteAll(key)));
+  ipcMain.handle('dapps:safe-delete-held', changing(({ key, id }) => safeService.deleteHeld(key, id)));
+  ipcMain.handle('dapps:safe-purge-previous', changing(({ key }) => safeService.purgePreviousIdentity(key)));
   ipcMain.handle('dapps:activity', (event, key) =>
     activity.readable() ? activity.get(key) : { locked: true }
   );
-  // The Freedom Agent's shared-pool reads and adds (providers/files.md §9.4).
+  // Freedom Agent's reads and adds of shared files (providers/files.md §9.4).
   ipcMain.handle('dapps:agent-activity', () =>
     activity.readable() ? activity.get(AGENT_ACTIVITY_KEY) : { locked: true }
   );
@@ -2080,11 +2364,8 @@ function registerDappsIpc(deps = {}) {
   ipcMain.handle('dapps:wipe-dev', () => {
     const keys = dappsStore.wipeDev();
     grants.wipeDev();
-    try {
-      filesService.wipeDev();
-    } catch {
-      /* store unavailable */
-    }
+    safeService.wipeDev();
+    filesService.wipeDev();
     for (const k of keys) {
       activity.clear(k);
       siteCache.delete(k);
@@ -2118,80 +2399,69 @@ function registerDappsIpc(deps = {}) {
   ipcMain.handle('dapps:canonical-url', (event, key) => dappsStore.get(key)?.origin || null);
 
   // --- freedom://files ------------------------------------------------------
-  ipcMain.handle('dapps:files-shared', (event, realm) => {
-    const r = realm === 'dev' ? 'dev' : 'web';
-    const state = filesService.storeState();
+  ipcMain.handle('dapps:files-list', () => {
+    const out = {
+      state: filesService.state(),
+      identity: identityKeys.getState(),
+      summary: filesService.summary('web'),
+      previous: filesService.previousIdentity(),
+      items: [],
+      held: [],
+    };
+    if (out.state !== 'open') return { ...out, ok: false };
     try {
-      return {
-        ok: true,
-        state,
-        identity: identityKeys.getState(),
-        items: filesService.userListShared(r),
-        summary: filesService.summary(r),
-      };
+      for (const realm of ['web', 'dev']) {
+        out.items.push(...filesService.userList(realm).map((f) => ({ ...f, realm })));
+        out.held.push(...filesService.userListHeld(realm).map((f) => ({ ...f, realm })));
+      }
+      return { ...out, ok: true };
     } catch (err) {
-      // §10.5, §10.7: while the shared key is not in memory the usage still shows.
-      return { ok: false, state, identity: identityKeys.getState(), summary: filesService.summary(r), error: toWire(err) };
+      return { ...out, ok: false, error: toWire(err) };
     }
   });
-  ipcMain.handle('dapps:files-private', () => {
-    try {
-      const state = filesService.storeState();
-      const folders = filesService.userListPrivate().map((f) => {
-        const rec = dappsStore.get(f.key);
-        return {
-          ...f,
-          name: rec?.manifest?.name || rec?.name || null,
-          orphan: !rec,
-          // A folder left by a signing-key warning belongs to a previous build too.
-          previousBuild: !rec || rec.pending?.kind === 'key-change',
-          realm: realmOfKey(f.key),
-          limit: LIMITS.PRIVATE_LIMIT,
-        };
-      });
-      return { ok: true, state, identity: identityKeys.getState(), folders };
-    } catch (err) {
-      return { ok: false, error: toWire(err) };
+  const realmOf = (f) => (f?.realm === 'dev' ? 'dev' : 'web');
+  ipcMain.handle(
+    'dapps:files-delete',
+    changing(({ items = [], held = [] }) => {
+      for (const f of items) filesService.userDelete(realmOf(f), f.author, f.name);
+      for (const f of held) filesService.userDeleteHeld(realmOf(f), f.owner, f.id);
+    })
+  );
+  ipcMain.handle('dapps:files-set-visibility', async (event, { realm, author, name, visibility } = {}) => {
+    // §6.11: marking a dapp's private file shared widens; the other way narrows.
+    if (visibility === 'shared') {
+      const gate = await gateWidening(event.sender, 'Share a private file');
+      if (gate) return { ok: false, refused: gate.reason };
     }
-  });
-  ipcMain.handle('dapps:files-private-list', (event, key) => {
     try {
-      return { ok: true, items: filesService.userListPrivateFiles(key) };
-    } catch (err) {
-      return { ok: false, error: toWire(err) };
-    }
-  });
-  ipcMain.handle('dapps:files-delete', (event, { root, realm, author, key, name } = {}) => {
-    try {
-      const ok =
-        root === 'shared'
-          ? filesService.userDeleteShared(realm === 'dev' ? 'dev' : 'web', author, name)
-          : filesService.userDeletePrivate(key, name);
+      const ok = filesService.userSetVisibility(realmOf({ realm }), author, name, visibility);
       broadcastChanged(null);
       return { ok };
     } catch (err) {
       return { ok: false, error: toWire(err) };
     }
   });
-  ipcMain.handle('dapps:files-purge-previous', (event, root) => {
-    try {
-      const ok = filesService.purgePreviousIdentity(root);
-      broadcastChanged(null);
-      return { ok };
-    } catch (err) {
-      return { ok: false, error: toWire(err) };
-    }
-  });
-  ipcMain.handle('dapps:files-delete-private-folder', (event, key) => {
-    try {
-      const n = filesService.removePrivateFolder(key);
-      broadcastChanged(key);
-      return { ok: true, deleted: n };
-    } catch (err) {
-      return { ok: false, error: toWire(err) };
-    }
-  });
-  ipcMain.handle('dapps:files-add', async (event, realm) => {
+  ipcMain.handle('dapps:files-export', (event, { items = [], held = [] } = {}) =>
+    runExport(event.sender, {
+      title: 'Export files to a folder',
+      folder: 'Freedom files',
+      gate: gateUnsealed(event.sender, 'Export files'),
+      write: (dir) =>
+        dappExport.writeFiles(
+          dir,
+          ['web', 'dev'].flatMap((realm) =>
+            fileReaders(
+              realm,
+              items.filter((f) => realmOf(f) === realm),
+              held.filter((f) => realmOf(f) === realm)
+            )
+          )
+        ),
+    })
+  );
+  ipcMain.handle('dapps:files-purge-previous', changing(() => filesService.purgePreviousIdentity()));
+  // Added files are the user's and shared; the development pool is closed to this (providers/files.md §8.1).
+  ipcMain.handle('dapps:files-add', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     const { canceled, filePaths } = await dialog.showOpenDialog(win || undefined, {
       title: 'Add files to your shared folder',
@@ -2202,32 +2472,13 @@ function registerDappsIpc(deps = {}) {
     const errors = [];
     for (const fp of filePaths) {
       try {
-        added.push(await filesService.userAddShared(realm === 'dev' ? 'dev' : 'web', fp, 'user'));
+        added.push(await filesService.userAdd(fp));
       } catch (err) {
         errors.push({ file: path.basename(fp), error: toWire(err) });
       }
     }
     broadcastChanged(null);
     return { ok: true, added, errors };
-  });
-  ipcMain.handle('dapps:files-export', async (event, { root, realm, author, key, name } = {}) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    // §10.7: a private export needs the private key; while sealed, a shared one too.
-    const st = identityKeys.getState();
-    if ((root === 'private' && st.locked) || st.sealed) {
-      const gate = await gateWidening(event.sender, 'Export a file');
-      if (gate) return { ok: false, refused: gate.reason };
-    }
-    try {
-      const r = await (root === 'shared'
-        ? filesService.userReadShared(realm === 'dev' ? 'dev' : 'web', author, name)
-        : filesService.userReadPrivate(key, name));
-      if (!r) return { ok: false };
-      const saved = await exportBytes(win, name, r.bytes);
-      return { ok: saved };
-    } catch (err) {
-      return { ok: false, error: toWire(err) };
-    }
   });
   ipcMain.handle('dapps:files-set-pool-cap', async (event, bytes) => {
     if (Number(bytes) > grants.getPoolCap()) {
@@ -2239,13 +2490,13 @@ function registerDappsIpc(deps = {}) {
     return grants.getPoolCap();
   });
   ipcMain.handle('dapps:files-set-allowance', async (event, { key, bytes } = {}) => {
-    if (Number(bytes) > grants.getSharedAllowance(key)) {
-      const gate = await gateWidening(event.sender, 'Raise the shared allowance');
-      if (gate) return refused(key, grants.getSharedAllowance(key), gate);
+    if (Number(bytes) > grants.getAllowance(key)) {
+      const gate = await gateWidening(event.sender, 'Raise the storage allowance');
+      if (gate) return refused(key, grants.getAllowance(key), gate);
     }
-    grants.setSharedAllowance(key, Number(bytes));
+    grants.setAllowance(key, Number(bytes));
     broadcastChanged(key);
-    return grants.getSharedAllowance(key);
+    return grants.getAllowance(key);
   });
 
   // Store changes reach pages and surfaces.
@@ -2253,15 +2504,19 @@ function registerDappsIpc(deps = {}) {
     if (key) emitCapabilitiesChanged(key);
   });
   // §6.11: the identity vault's state reaches added dapps (`identityChanged`),
-  // settles prompts waiting on an unlock or an identity from any source, and
-  // repaints the surfaces.
+  // settles prompts waiting on an unlock from any source, and repaints the
+  // surfaces. The stores follow it first, so what waited for the unseal (a
+  // removal, buffered log entries) is done before any dapp is told.
   identityKeys.attach();
+  filesService.watchKeys();
+  safeService.watchKeys();
+  activity.watch();
   identityKeys.onChange((st) => {
-    if (st.exists) {
-      identityEpoch++;
-      broker.settleKind('create-identity', { outcome: 'created' });
+    if (st.exists) identityEpoch++;
+    if (!st.locked) {
+      unlockEpoch++;
+      broker.settleKind('unlock', { outcome: 'unlocked' });
     }
-    if (!st.locked) broker.settleKind('unlock', { outcome: 'unlocked' });
     for (const wc of webContents.getAllWebContents()) {
       const d = describeGuest(wc);
       if (d && grants.isAdded(d.key)) sendEvent(wc, 'identityChanged', st);
@@ -2418,7 +2673,8 @@ module.exports = {
     // The harness empties the per-key budgets (§7.12) so the fixtures' slow
     // checks run in seconds instead of pacing themselves against the minute.
     resetBudgets() {
-      for (const b of [callBudget, byteBudget, writeBudget, web3FetchBudget]) b.reset();
+      for (const b of [...Object.values(callBudgets), byteBudget, writeBudget, web3FetchBudget])
+        b.reset();
     },
     /** Tests stand in for the guest's input stream (providers/files.md §8.8). */
     setGestureProbe(fn) {

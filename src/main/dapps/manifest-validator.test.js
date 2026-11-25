@@ -12,10 +12,10 @@ const base = () => ({
   icon: './icon.png',
   version: '1.4.0',
   capabilities: {
+    safe: { store: { why: 'Keeps the password that opens your notes.' } },
     files: {
-      private: { why: 'Stores your notes on this device.' },
-      'read-shared': { why: 'Imports images other dapps shared.' },
-      'write-shared': { why: 'Shares notes you export.' },
+      own: { why: 'Stores your notes on this device.' },
+      read: { why: 'Imports images other dapps shared.' },
     },
     swarm: { publish: { why: 'Publishes a note as a page when you ask.' } },
   },
@@ -26,9 +26,9 @@ describe('validateManifest', () => {
     const r = validateManifest(base(), { scheme: 'bzz' });
     expect(r.ok).toBe(true);
     expect(r.capabilityIds.sort()).toEqual([
-      'files:private',
-      'files:read-shared',
-      'files:write-shared',
+      'files:own',
+      'files:read',
+      'safe:store',
       'swarm:publish',
     ]);
     expect(r.unknownProviders).toEqual([]);
@@ -49,7 +49,7 @@ describe('validateManifest', () => {
     expect(validateManifest({ ...base(), name: 'x'.repeat(LIMITS.name + 1) }).ok).toBe(false);
     expect(validateManifest({ ...base(), description: 'x'.repeat(161) }).ok).toBe(false);
     const m = base();
-    m.capabilities.files.private.why = 'x'.repeat(141);
+    m.capabilities.files.own.why = 'x'.repeat(141);
     expect(validateManifest(m).ok).toBe(false);
   });
 
@@ -85,19 +85,21 @@ describe('validateManifest', () => {
   });
 
   test('unknown capability of a known provider is rejected', () => {
-    const m = base();
-    m.capabilities.files.mkdir = { why: 'no' };
-    expect(validateManifest(m).ok).toBe(false);
+    for (const id of ['mkdir', 'private', 'read-shared', 'write-shared']) {
+      const m = base();
+      m.capabilities.files[id] = { why: 'no' };
+      expect(validateManifest(m).ok).toBe(false);
+    }
   });
 
-  test('no capability carries a scope (SPEC.md §6.3): a scope on any Files row is rejected', () => {
+  test('no capability carries a scope (SPEC.md §6.3): a scope on a Files or Safe row is rejected', () => {
     const m = base();
-    m.capabilities.files.private.scope = { types: ['image/*'] };
+    m.capabilities.safe.store.scope = { types: ['image/*'] };
     expect(validateManifest(m).ok).toBe(false);
     const m2 = base();
-    m2.capabilities.files['read-shared'].scope = { types: ['image/*'] };
+    m2.capabilities.files.read.scope = { types: ['image/*'] };
     expect(validateManifest(m2).errors).toEqual([
-      'capabilities.files.read-shared: this capability takes no scope',
+      'capabilities.files.read: this capability takes no scope',
     ]);
   });
 

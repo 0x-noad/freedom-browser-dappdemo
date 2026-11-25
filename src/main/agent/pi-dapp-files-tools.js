@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Freedom Agent's tools for the dapp shared pool (FreedomBrowserDappSpec
+ * Freedom Agent's tools for the user's shared dapp files (FreedomBrowserDappSpec
  * providers/files.md §9.4): `dapp_files_list`, `dapp_files_read` and
  * `dapp_files_add`, present only while the matching switch in the Dapps pane
  * or `freedom://files` is on, applied in the main process under the Agent's
@@ -66,16 +66,23 @@ async function createDappFilesTools(options = {}) {
         name: 'dapp_files_list',
         label: 'List dapp shared files',
         description:
-          'List files in the shared folder that dapps and the user keep in Freedom, within the read scope the user granted. Each entry names its author (a dapp key, "user" or "agent"), size, MIME type and content id. Nothing here is a local path.',
+          'List files in the shared folder that dapps and the user keep in Freedom, by file type: types is required and names exact MIME types (image/png) or one-family wildcards (image/*); the whole folder cannot be listed at once. Each entry names its author (a dapp key, "user" or "agent"), size, MIME type and content id. Files a dapp marked private are never listed. Nothing here is a local path.',
         parameters: {
           type: 'object',
           properties: {
             prefix: { type: 'string', maxLength: 255 },
-            types: { type: 'array', items: { type: 'string', maxLength: 128 }, maxItems: 32 },
+            suffix: { type: 'string', maxLength: 255 },
+            types: {
+              type: 'array',
+              items: { type: 'string', maxLength: 128 },
+              minItems: 1,
+              maxItems: 32,
+            },
             author: { type: 'string', maxLength: 255 },
             limit: { type: 'integer', minimum: 1, maximum: 1000 },
             cursor: { type: 'string', maxLength: 512 },
           },
+          required: ['types'],
           additionalProperties: false,
         },
         executionMode: 'sequential',
@@ -175,7 +182,7 @@ async function createDappFilesTools(options = {}) {
         name: 'dapp_files_add',
         label: 'Add dapp shared file',
         description:
-          'Add a file to the dapp shared folder as author "agent", from UTF-8 text or from one of this conversation\'s file attachments (never both). The user approves each add and sees the name, type and size. The write is create-only unless the existing file is one the Agent added. Dapps the user granted shared read will see the file; there is no delete tool.',
+          'Add a file to the dapp shared folder as author "agent", from UTF-8 text or from one of this conversation\'s file attachments (never both). The user approves each add and sees the name, type and size. It overwrites a file of that name the Agent added before and no one else\'s. Dapps the user lets read shared files will see it; there is no delete tool.',
         parameters: {
           type: 'object',
           properties: {

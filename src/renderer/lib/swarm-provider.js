@@ -43,6 +43,28 @@ const getNavigationGeneration = (webview) => navigationGenerations.get(webview) 
 // reading (swarm-provider-ipc.js agentCustodyRefusal), so every write names
 // its guest and the path it took.
 const isAgentHeld = (webview) => isTabAgentOwned?.(Number(webview?.dataset?.tabId)) === true;
+// SPEC §9.2: on a tab Freedom Agent holds, a write an added dapp already has
+// the row for is prompted under the custody rule, so refusing it is
+// `4100 agent_custody`; anywhere else it is the prompt's own 4001.
+async function approveWrite(webview, permissionKey, method, show) {
+  const custody =
+    isAgentHeld(webview) && isAddedDapp(permissionKey) && SETUP_ROUTED_METHODS.has(method);
+  try {
+    return await new Promise(show);
+  } catch (err) {
+    if (custody && err?.code === ERRORS.USER_REJECTED.code) throw custodyDeclined();
+    throw err;
+  }
+}
+
+function custodyDeclined() {
+  return {
+    ...ERRORS.UNAUTHORIZED,
+    message: 'Declined on a tab Freedom Agent holds',
+    data: { reason: 'agent_custody' },
+  };
+}
+
 const guestIdOf = (webview) => {
   try {
     return webview?.getWebContentsId?.();
@@ -154,9 +176,9 @@ async function handleSwarmRequest(webview, request) {
       const autoApproved = Boolean(permission?.autoApprove?.publish) && !isAgentHeld(webview);
 
       if (!autoApproved) {
-        await new Promise((resolve, reject) => {
-          showSwarmPublishApproval(permissionKey, params, resolve, reject, method);
-        });
+        await approveWrite(webview, permissionKey, method, (resolve, reject) =>
+          showSwarmPublishApproval(permissionKey, params, resolve, reject, method)
+        );
       }
 
       result = await executeWithPermission(method, params, permissionKey, approvalMeta(webview, autoApproved));
@@ -289,9 +311,9 @@ async function handleMessagingRequest(method, params, permissionKey, webview) {
       });
       await window.swarmPermissions.grantMessaging(permissionKey);
     } else if (isSend && !autoApproved) {
-      await new Promise((resolve, reject) => {
-        showSwarmMessagingApproval(permissionKey, params, resolve, reject, { method, grantMode: false });
-      });
+      await approveWrite(webview, permissionKey, method, (resolve, reject) =>
+        showSwarmMessagingApproval(permissionKey, params, resolve, reject, { method, grantMode: false })
+      );
     }
   }
 
@@ -333,9 +355,9 @@ async function handleFeedSigningRequest(method, params, permissionKey, autoAppro
       Boolean(await window.swarmPermissions.getAutoApprove(permissionKey, autoApproveType)) &&
       !isAgentHeld(webview);
     if (!autoApproved) {
-      await new Promise((resolve, reject) => {
-        showSwarmFeedApproval(permissionKey, params, resolve, reject, { method, autoApproveType });
-      });
+      await approveWrite(webview, permissionKey, method, (resolve, reject) =>
+        showSwarmFeedApproval(permissionKey, params, resolve, reject, { method, autoApproveType })
+      );
     } else if (vaultLocked) {
       try {
         await showVaultUnlock(permissionKey);
@@ -363,7 +385,8 @@ function vaultLockedError() {
 /** True when the added dapp `key` holds `id` and neither it nor the row is paused. */
 async function holdsEnabledRow(key, id) {
   const d = await window.dapps.get(key);
-  return Boolean(d && d.enabled !== false && d.rows?.some((r) => r.id === id && r.enabled !== false));
+  const rows = d?.sections?.flatMap((s) => s.rows) || [];
+  return Boolean(d && d.enabled !== false && rows.some((r) => r.id === id && r.held && r.enabled));
 }
 
 function rowNotHeld(reason, row) {

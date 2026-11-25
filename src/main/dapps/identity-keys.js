@@ -1,5 +1,5 @@
 /**
- * The dapp data keys (SPEC.md §6.11, §8.1): one key per Files root, each
+ * The dapp data keys (SPEC.md §6.11, §8.1): one key per provider store, each
  * derived from the identity vault's secret with HKDF-SHA256 over the BIP-39
  * seed of the vault's mnemonic (empty passphrase) and a fixed info string, so
  * the same recovery phrase on another install yields the same keys. No key
@@ -8,9 +8,13 @@
  * Three states follow the vault (§6.11): from launch until the first unlock
  * of the session the vault is **sealed** and neither key is in memory; the
  * first unlock derives both; the idle lock afterwards leaves it **locked**,
- * dropping the private key while the shared key stays until the browser
- * exits. A sealed vault is reported as locked with `sealed: true`. Without a
- * vault (`exists: false`) nothing can be added (§6.4, `no_identity`).
+ * dropping the safe key while the files key stays until the browser exits. A
+ * sealed vault is reported as locked with `sealed: true`. Without a vault
+ * (`exists: false`) nothing can be added (§6.4, `no_identity`).
+ *
+ * `storeIdFor` names the key without revealing it: each store keeps its data
+ * under that id, so what another recovery phrase encrypted is told apart from
+ * a damaged store, and importing the first phrase again finds its data.
  *
  * The test harness runs its dapps specs without a vault: in test mode, while
  * no vault file exists and FREEDOM_TEST_IDENTITY is not `real`, a stand-in
@@ -22,16 +26,17 @@
 const crypto = require('crypto');
 const EventEmitter = require('events');
 
+const STORES = ['safe', 'files'];
 const INFO = {
-  private: 'freedom-dapp-files/private/1',
-  shared: 'freedom-dapp-files/shared/1',
+  safe: 'freedom-dapp-safe/1',
+  files: 'freedom-dapp-files/1',
 };
 
 const emitter = new EventEmitter();
-const state = { sealed: true, locked: true, privateKey: null, sharedKey: null };
+const state = { sealed: true, locked: true, keys: { safe: null, files: null } };
 let attached = false;
 // Unit tests set the vault's state directly: { exists, sealed, locked } with
-// the stub keys where a root is readable; null means the real vault.
+// the stub keys where a store is readable; null means the real vault.
 let testOverride = null;
 
 function identity() {
@@ -76,20 +81,34 @@ function usingStub() {
   return !vaultExists();
 }
 
-function stubKey(root) {
-  return crypto.createHash('sha256').update(`freedom-dapp-files-test-key:${root}`).digest();
+function stubKey(name) {
+  return crypto.createHash('sha256').update(`freedom-dapp-data-test-key:${name}`).digest();
 }
 
-function derive(seed, root) {
-  return Buffer.from(crypto.hkdfSync('sha256', seed, Buffer.alloc(0), INFO[root], 32));
+function derive(seed, store) {
+  return Buffer.from(crypto.hkdfSync('sha256', seed, Buffer.alloc(0), INFO[store], 32));
+}
+
+/** Takes a key out of memory: the bytes are overwritten, not just dropped. */
+function forget(store) {
+  if (state.keys[store]) state.keys[store].fill(0);
+  state.keys[store] = null;
 }
 
 function deriveFromVault() {
   const mnemonic = identity().getMnemonic();
   if (!mnemonic) return false;
   const seed = Buffer.from(identity().getSeed(mnemonic));
-  state.privateKey = derive(seed, 'private');
-  state.sharedKey = derive(seed, 'shared');
+  for (const store of STORES) {
+    const key = derive(seed, store);
+    // The files key survives a lock, so it may already be here: a different
+    // one means another recovery phrase was imported.
+    if (state.keys[store] && state.keys[store].equals(key)) key.fill(0);
+    else {
+      forget(store);
+      state.keys[store] = key;
+    }
+  }
   seed.fill(0);
   state.sealed = false;
   state.locked = false;
@@ -105,15 +124,14 @@ function onUnlock() {
 }
 
 function onLock() {
-  // §8.1: the private key leaves memory; the shared key stays until exit.
-  state.privateKey = null;
+  // §8.1: the safe key leaves memory; the files key stays until exit.
+  forget('safe');
   state.locked = true;
   emitChange();
 }
 
 function onDelete() {
-  state.privateKey = null;
-  state.sharedKey = null;
+  for (const store of STORES) forget(store);
   state.sealed = true;
   state.locked = true;
   emitChange();
@@ -149,23 +167,29 @@ function getState() {
   };
 }
 
-/** The 32-byte key of a root, or null while it is not in memory. */
-function keyFor(root) {
-  if (root !== 'private' && root !== 'shared') return null;
+/** The 32-byte key of a store, or null while it is not in memory. */
+function keyFor(store) {
+  if (!STORES.includes(store)) return null;
   if (testOverride) {
     const s = getState();
     if (!s.exists || s.sealed) return null;
-    if (root === 'private' && s.locked) return null;
-    return stubKey(testOverride.keyring ? `${testOverride.keyring}:${root}` : root);
+    if (store === 'safe' && s.locked) return null;
+    return stubKey(testOverride.keyring ? `${testOverride.keyring}:${store}` : store);
   }
-  if (usingStub()) return stubKey(root);
+  if (usingStub()) return stubKey(store);
   if (!vaultExists()) return null;
-  return root === 'private' ? state.privateKey : state.sharedKey;
+  return state.keys[store];
 }
 
-/** True when the root's key is in memory right now. */
-function canRead(root) {
-  return keyFor(root) !== null;
+/** A name for the store's current key that says nothing about it, or null while it is not in memory. */
+function storeIdFor(store) {
+  const key = keyFor(store);
+  if (!key) return null;
+  return crypto
+    .createHmac('sha256', key)
+    .update('freedom-dapp-store-id')
+    .digest('hex')
+    .slice(0, 16);
 }
 
 function onChange(fn) {
@@ -187,8 +211,7 @@ function _setForTests(override) {
 function _reset() {
   state.sealed = true;
   state.locked = true;
-  state.privateKey = null;
-  state.sharedKey = null;
+  for (const store of STORES) state.keys[store] = null;
   testOverride = null;
 }
 
@@ -196,7 +219,7 @@ module.exports = {
   attach,
   getState,
   keyFor,
-  canRead,
+  storeIdFor,
   onChange,
   derive,
   INFO,

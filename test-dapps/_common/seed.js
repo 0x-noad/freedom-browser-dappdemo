@@ -1,10 +1,11 @@
-// Sample files for the Files provider, so the explorer, the details pages and
+// Sample data for the Files and Safe providers, so the explorer, the details pages and
 // the Dapps pane have something to show while their UI is designed. Served to
 // every fixture as /_common/seed.js (serve.js); a fixture passes its own plan.
 //
-//   await window.dappSeed.run(dapp, { private: [...], shared: [...] }, test)
+//   await window.dappSeed.run(dapp, { private: [...], shared: [...], safe: [...] }, test)
 //
-// Each entry is [name, maker]; a maker returns { data, type }. Writing twice
+// Each files entry is [name, maker], a maker returns { data, type }, and the
+// list it is in is its mark. A safe entry is [key, value]. Writing twice
 // overwrites, so the button can be pressed again after a wipe.
 (function () {
   const enc = new TextEncoder();
@@ -81,15 +82,22 @@
 
   async function run(dapp, plan, test) {
     let n = 0;
-    for (const root of ['private', 'shared']) {
-      for (const [name, make] of plan[root] || []) {
-        await test(`seed ${root}/${name}`, async () => {
+    for (const visibility of ['private', 'shared']) {
+      for (const [name, make] of plan[visibility] || []) {
+        await test(`seed ${name} (${visibility})`, async () => {
           const { data, type } = await make();
-          const e = await dapp.files.write({ root, name, data, type });
+          const e = await dapp.files.write({ name, data, type, visibility });
           n++;
           return `${e.size} B, ${e.type || type}`;
         });
       }
+    }
+    for (const [key, value] of plan.safe || []) {
+      await test(`seed safe ${key}`, async () => {
+        const e = await dapp.safe.set({ key, value });
+        n++;
+        return `${e.kind}, ${e.size} B`;
+      });
     }
     return n;
   }

@@ -21,7 +21,7 @@
     <div class="row">
       <button id="connect" disabled>Request capabilities</button>
       <button id="run" disabled>Run</button>
-      <button id="seed" disabled title="Writes a few sample files into this dapp’s private folder">Seed sample files</button>
+      <button id="seed" disabled title="Writes a few private sample files">Seed sample files</button>
       <button id="access" disabled title="Calls swarm_requestAccess on its own: with a Swarm row held it resolves at once; after you revoke the Swarm rows it opens the unified sheet again">swarm_requestAccess</button>
     </div>
     <p id="summary" class="muted"></p>
@@ -44,7 +44,7 @@
       <li>With the identity vault locked, the first <code>swarm_createFeed</code> showed the unlock prompt, then completed.</li>
       <li>The details page lists the publisher identity (app-scoped), the feed <code>spec-check</code>, and the publish history entries from this run.</li>
       <li>Revoking <code>swarm:feeds</code> on the details page removes the grant and keeps the feed record (<code>swarm_listFeeds</code> still returns it).</li>
-      <li>Revoke the four Swarm rows on the details page (keep <code>files:private</code>), then press <b>swarm_requestAccess</b>: the unified sheet opens with the four Swarm rows (unticked), never the shipped connect prompt. Reject gives <code>4001</code>; tick the rows and Add, and the button reports connected. Revoke everything and press it again: still the sheet.</li>
+      <li>Revoke the four Swarm rows on the details page (keep <code>files:own</code>), then press <b>swarm_requestAccess</b>: the unified sheet opens with the four Swarm rows (unticked), never the shipped connect prompt. Reject gives <code>4001</code>; tick the rows and Add, and the button reports connected. Revoke everything and press it again: still the sheet.</li>
     </ol>
   </section>
 

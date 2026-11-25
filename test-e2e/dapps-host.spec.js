@@ -35,13 +35,13 @@ const writeOne = (window, url, name) =>
   evalInGuest(
     window,
     url,
-    `window.dapp.files.write({ root: "private", name: ${JSON.stringify(name)}, data: "x", type: "text/plain" }).then(() => "ok", (e) => e.code + " " + (e.data && e.data.reason || ""))`
+    `window.dapp.files.write({ name: ${JSON.stringify(name)}, data: "x", type: "text/plain" }).then(() => "ok", (e) => e.code + " " + (e.data && e.data.reason || ""))`
   );
-const countPrivate = (window, url) =>
+const countOwn = (window, url) =>
   evalInGuest(
     window,
     url,
-    'window.dapp.files.list({ root: "private" }).then((l) => l.items.length, (e) => e.code + " " + (e.data && e.data.reason || ""))'
+    'window.dapp.files.list({ author: "self" }).then((l) => l.items.length, (e) => e.code + " " + (e.data && e.data.reason || ""))'
   );
 
 test('the same fixture on two ports is two dapps; Wipe dev data removes the dev dapps and keeps a production one', async ({
@@ -53,17 +53,17 @@ test('the same fixture on two ports is two dapps; Wipe dev data removes the dev 
   // A production dapp (an ipfs origin through the harness stub) that must survive.
   const ipfsUrl = `ipfs://${CID}/`;
   await serveIpfsFixture(harness, ipfsUrl, { roots: CID });
-  await addDapp(electronApp, window, ipfsUrl, [{ id: 'files:private' }]);
+  await addDapp(electronApp, window, ipfsUrl, [{ id: 'files:own' }]);
   expect(await writeOne(window, ipfsUrl, 'keep.txt')).toBe('ok');
 
-  // The same files fixture on two ports: two keys, the second with an empty folder.
+  // The same files fixture on two ports: two keys, the second with no files.
   const a = `http://files.localhost:${ports[0]}/`;
   const b = `http://files.localhost:${ports[1]}/`;
-  await addDapp(electronApp, window, a, [{ id: 'files:private' }]);
+  await addDapp(electronApp, window, a, [{ id: 'files:own' }]);
   expect(await writeOne(window, a, 'one.txt')).toBe('ok');
-  expect(await countPrivate(window, a)).toBe(1);
-  await addDapp(electronApp, window, b, [{ id: 'files:private' }]);
-  expect(await countPrivate(window, b)).toBe(0);
+  expect(await countOwn(window, a)).toBe(1);
+  await addDapp(electronApp, window, b, [{ id: 'files:own' }]);
+  expect(await countOwn(window, b)).toBe(0);
   const keys = (await window.evaluate(() => window.dapps.list())).map((d) => d.key).sort();
   expect(keys).toEqual([`dev:files:${ports[0]}`, `dev:files:${ports[1]}`, `ipfs://${CID}`].sort());
 
@@ -80,7 +80,7 @@ test('the same fixture on two ports is two dapps; Wipe dev data removes the dev 
   expect(
     await evalInGuest(window, b, 'window.dapp.getCapabilities().then((g) => g.capabilities.length)')
   ).toBe(0);
-  expect(await countPrivate(window, b)).toBe('4100 unauthorized');
+  expect(await countOwn(window, b)).toBe('4100 unauthorized');
   // The production dapp and its file are untouched.
   await navigate(window, ipfsUrl);
   await waitForGuest(electronApp, ipfsUrl);
@@ -88,18 +88,14 @@ test('the same fixture on two ports is two dapps; Wipe dev data removes the dev 
     await evalInGuest(
       window,
       ipfsUrl,
-      'window.dapp.files.readText({ root: "private", name: "keep.txt" })'
+      'window.dapp.files.readText({ name: "keep.txt" })'
     )
   ).toBe('x');
-  // freedom://files: no dev folders, the production folder stands.
+  // freedom://files: no Development section, the production file stands.
   await navigate(window, 'freedom://files');
   const filesPage = await pageFor(electronApp, '/pages/files.html');
-  await filesPage.locator('#realm').selectOption('dev');
-  // No dev folder is left: the Development section is gone (the web folders are the realm's own).
-  await expect(filesPage.locator('[data-test="files-private-dev"]')).toBeHidden();
-  await expect(filesPage.locator('#private-dev-folders .row')).toHaveCount(0);
-  await filesPage.locator('#realm').selectOption('web');
-  await expect(filesPage.locator('[data-test="files-private"]')).toContainText(`ipfs://${CID}`);
+  await expect(filesPage.locator('[data-test="files-list"]')).toContainText(`ipfs://${CID}`);
+  await expect(filesPage.locator('[data-test="files-dev"]')).toBeHidden();
 });
 
 test('a private window has no window.dapp and no indicator', async ({ electronApp, window }) => {

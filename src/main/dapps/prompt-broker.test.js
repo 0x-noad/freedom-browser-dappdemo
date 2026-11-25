@@ -33,4 +33,21 @@ describe('PromptBroker', () => {
     await expect(p).rejects.toMatchObject({ data: { reason: 'navigated' } });
     expect(h1.sent.at(-1)[0]).toBe('dapps:prompt-withdrawn');
   });
+
+  test('settling a kind from elsewhere answers the call and tells the window', async () => {
+    const broker = new PromptBroker();
+    const h1 = host(1);
+    const h2 = host(2);
+    const unlock = broker.request(guest(10, h1), 'unlock', {});
+    const sheet = broker.request(guest(11, h2), 'consent', {});
+    expect(broker.settleKind('unlock', { outcome: 'unlocked' })).toBe(1);
+    await expect(unlock).resolves.toEqual({ outcome: 'unlocked' });
+    expect(h1.sent.at(-1)).toEqual([
+      'dapps:prompt-withdrawn',
+      { token: h1.sent[0][1].token, reason: 'settled' },
+    ]);
+    expect(h2.sent).toHaveLength(1);
+    broker.cancelForGuest(11, 'navigated');
+    await expect(sheet).rejects.toMatchObject({ data: { reason: 'navigated' } });
+  });
 });

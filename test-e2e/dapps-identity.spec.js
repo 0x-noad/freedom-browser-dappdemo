@@ -2,10 +2,10 @@
 // §10.5, §10.7) against the real vault, not the harness's stand-in identity:
 // without a vault a dapp cannot be added and its request opens the
 // create-identity step; with one, the Add that commits rows needs the vault
-// open, a locked vault gates private-root calls behind the host's unlock
-// prompt (a dismissal cached for the document), shared calls and the quota
-// are unaffected, identityChanged reaches the page, and the explorer shows
-// a locked private folder as usage with Unlock.
+// open, a locked vault gates safe calls behind the host's unlock prompt (a
+// dismissal cached until the next unlock), Files calls and the quotas are
+// unaffected, identityChanged reaches the page, the details page shows a
+// locked safe as usage with Unlock, and a fresh launch finds it all sealed.
 
 const { test, expect } = require('./fixtures');
 const { start } = require('../test-dapps/serve');
@@ -32,8 +32,8 @@ function lockVault(electronApp) {
 
 const REQUEST = (ids) =>
   `window.__g = window.dapp.requestCapabilities({ capabilities: ${JSON.stringify(ids.map((id) => ({ id })))} }).then((g) => ({ ok: g.capabilities.map((c) => c.id) }), (e) => ({ err: e.code + " " + e.data.reason })); "sent"`;
-const WRITE = (name) =>
-  `window.__w = window.dapp.files.write({ root: "private", name: ${JSON.stringify(name)}, data: "hi", type: "text/plain" }).then((r) => ({ ok: r.name }), (e) => ({ err: e.code + " " + e.data.reason })); "sent"`;
+const SET = (key) =>
+  `window.__w = window.dapp.safe.set({ key: ${JSON.stringify(key)}, value: "hi" }).then((r) => ({ ok: r.key }), (e) => ({ err: e.code + " " + e.data.reason })); "sent"`;
 
 test.describe('without an identity vault', () => {
   test.use({
@@ -55,7 +55,7 @@ test.describe('without an identity vault', () => {
       locked: false,
       sealed: false,
     });
-    await evalInGuest(window, url, REQUEST(['files:private']));
+    await evalInGuest(window, url, REQUEST(['files:own']));
     // The pane opens on the create-identity step: the banner's button and the host's onboarding.
     await expect(window.locator('[data-test="dapps-banner-create-identity"]')).toBeVisible({
       timeout: 10000,
@@ -72,7 +72,7 @@ test.describe('without an identity vault', () => {
         err: '4100 no_identity',
       });
     // Cached for the document: no second step.
-    await evalInGuest(window, url, REQUEST(['files:private']));
+    await evalInGuest(window, url, REQUEST(['files:own']));
     await expect
       .poll(() => evalInGuest(window, url, 'window.__g'))
       .toEqual({
@@ -84,7 +84,7 @@ test.describe('without an identity vault', () => {
       await evalInGuest(
         window,
         url,
-        'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+        'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
       )
     ).toBe('4100 unauthorized');
     await expect(window.locator('[data-test="dapps-identity"]')).toContainText('No identity yet');
@@ -94,40 +94,43 @@ test.describe('without an identity vault', () => {
 test.describe('with an identity vault', () => {
   test.use({ seedSettings: { dappsDeveloperRealm: true }, seedVault: PASSWORD });
 
-  test('sealed at launch: Add needs the unlock; locked later: private calls prompt, shared ones do not; the explorer shows Unlock (§6.11, §10.7)', async ({
+  test('sealed at launch: Add needs the unlock; locked later: safe calls prompt, Files calls do not; the details page shows Unlock (§6.11, §10.7)', async ({
     electronApp,
     window,
   }) => {
     test.setTimeout(120000);
     await allowRealHttp(electronApp);
-    const url = `http://files.localhost:${port}/`;
+    const url = `http://safe.localhost:${port}/`;
+    const key = `dev:safe:${port}`;
     await navigate(window, url);
     await waitForGuest(electronApp, url);
     await expect(window.locator('[data-test="dapps-identity"]')).toContainText('Identity sealed');
 
     // The sheet, then the unlock prompt as part of its Add (§6.11): the grant follows the unlock.
-    await evalInGuest(window, url, REQUEST(['files:private', 'files:read-shared']));
+    await evalInGuest(window, url, REQUEST(['safe:store']));
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-approve').click();
     const unlock = window.locator('#sidebar-vault-unlock');
-    await expect(unlock).toBeVisible({ timeout: 10000 });
-    await window.locator('#vault-unlock-password-input').fill(PASSWORD);
-    await window.locator('#vault-unlock-password-submit').click();
-    await expect
-      .poll(() => evalInGuest(window, url, 'window.__g'))
-      .toEqual({
-        ok: ['files:private', 'files:read-shared'],
-      });
+    const enterPassword = async () => {
+      await expect(unlock).toBeVisible({ timeout: 10000 });
+      await window.locator('#vault-unlock-password-input').fill(PASSWORD);
+      await window.locator('#vault-unlock-password-submit').click();
+    };
+    await enterPassword();
+    await expect.poll(() => evalInGuest(window, url, 'window.__g')).toEqual({ ok: ['safe:store'] });
     expect(await evalInGuest(window, url, 'window.dapp.getIdentityState()')).toEqual({
       exists: true,
       locked: false,
       sealed: false,
     });
-    await evalInGuest(window, url, WRITE('a.txt'));
-    await expect.poll(() => evalInGuest(window, url, 'window.__w')).toEqual({ ok: 'a.txt' });
+    const run = async (name) => {
+      await evalInGuest(window, url, SET(name));
+      return expect.poll(() => evalInGuest(window, url, 'window.__w'));
+    };
+    await (await run('a')).toEqual({ ok: 'a' });
     await expect(window.locator('[data-test="dapps-identity"]')).toBeHidden();
 
-    // The idle lock: identityChanged reaches the page; private calls prompt, shared calls and the quota do not.
+    // The idle lock: identityChanged reaches the page; the quota answers without a prompt.
     await evalInGuest(
       window,
       url,
@@ -137,61 +140,108 @@ test.describe('with an identity vault', () => {
     await expect
       .poll(() => evalInGuest(window, url, 'window.__id'))
       .toEqual([{ exists: true, locked: true, sealed: false }]);
-    expect(await evalInGuest(window, url, 'window.dapp.getIdentityState()')).toEqual({
-      exists: true,
-      locked: true,
-      sealed: false,
+    expect(await evalInGuest(window, url, 'window.dapp.safe.getQuota()')).toMatchObject({
+      used: 4,
+      count: 1,
     });
-    expect(
-      await evalInGuest(window, url, 'window.dapp.files.getQuota({ root: "private" })')
-    ).toMatchObject({ used: 2, count: 1 });
-    expect(
-      await evalInGuest(
-        window,
-        url,
-        'window.dapp.files.list({ root: "shared", types: ["text/*"] }).then((l) => l.items.length)'
-      )
-    ).toBe(0);
     await expect(window.locator('[data-test="dapps-identity"]')).toContainText('Identity locked');
 
-    // A private write from the fronted tab: the unlock prompt; dismissed → 4100 locked, cached.
-    await evalInGuest(window, url, WRITE('b.txt'));
+    // A set from the fronted tab: the unlock prompt; dismissed → 4100 locked, cached.
+    await evalInGuest(window, url, SET('b'));
     await expect(unlock).toBeVisible({ timeout: 10000 });
     await window.locator('#vault-unlock-cancel').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__w')).toEqual({ err: '4100 locked' });
-    await evalInGuest(window, url, WRITE('c.txt'));
-    await expect.poll(() => evalInGuest(window, url, 'window.__w')).toEqual({ err: '4100 locked' });
+    await (await run('c')).toEqual({ err: '4100 locked' });
     await expect(unlock).toBeHidden();
 
-    // A reload forgets the dismissal; the unlock prompt completes the write.
-    await evalInGuest(window, url, 'location.reload(); "reloading"');
-    await expect
-      .poll(() => evalInGuest(window, url, 'typeof window.dapp').catch(() => 'gone'), {
-        timeout: 15000,
-      })
-      .toBe('object');
-    await evalInGuest(window, url, WRITE('d.txt'));
-    await expect(unlock).toBeVisible({ timeout: 10000 });
-    await window.locator('#vault-unlock-password-input').fill(PASSWORD);
-    await window.locator('#vault-unlock-password-submit').click();
-    await expect.poll(() => evalInGuest(window, url, 'window.__w')).toEqual({ ok: 'd.txt' });
+    // Unlocked from the pane and locked again: the dismissal is spent, so it asks once more.
+    await window.locator('[data-test="dapps-unlock"]').click();
+    await enterPassword();
+    await expect(window.locator('[data-test="dapps-identity"]')).toBeHidden();
+    await lockVault(electronApp);
+    await evalInGuest(window, url, SET('d'));
+    await enterPassword();
+    await expect.poll(() => evalInGuest(window, url, 'window.__w')).toEqual({ ok: 'd' });
     expect(
       await evalInGuest(
         window,
         url,
-        'window.dapp.files.list({ root: "private" }).then((l) => l.items.map((i) => i.name))'
+        'window.dapp.safe.keys().then((l) => l.items.map((i) => i.key))'
       )
-    ).toEqual(['a.txt', 'd.txt']);
+    ).toEqual(['a', 'd']);
 
-    // The explorer while locked: the private folder shows its usage with
-    // Unlock in place of its contents (§10.5, §10.7); a dev-realm dapp's
-    // folder sits under the Development heading (§10.8).
+    // The details page while locked: usage with Unlock in place of the keys
+    // and of Export; Delete all stays (providers/safe.md §9.2).
     await lockVault(electronApp);
+    await navigate(window, `freedom://dapps/${encodeURIComponent(key)}`);
+    const page = await pageFor(electronApp, '/pages/dapps.html');
+    const section = page.locator('[data-test="dapp-section-safe"]');
+    await expect(section).toContainText('Used8 B of 64 MB · 2 keys of 1000');
+    await expect(section.locator('[data-test="safe-keys"]')).toHaveCount(0);
+    await expect(section.locator('[data-test="safe-export"]')).toHaveCount(0);
+    await expect(section.locator('[data-test="safe-delete-all"]')).toBeVisible();
+    await section.locator('[data-test="safe-unlock"]').click();
+    await enterPassword();
+    await expect(section.locator('[data-test="safe-keys"] tbody tr')).toHaveCount(2);
+    await expect(section.locator('[data-test="safe-export"]')).toBeVisible();
+    await expect(section).not.toContainText('"hi"');
+    // Locked again, Delete all still works.
+    await lockVault(electronApp);
+    await expect(section.locator('[data-test="safe-keys"]')).toHaveCount(0);
+    await page.evaluate(() => {
+      window.confirm = () => true;
+    });
+    await section.locator('[data-test="safe-delete-all"]').click();
+    await expect(section).toContainText('0 B of 64 MB · 0 keys');
+  });
+
+  test('Files: the lock gates nothing; sealed, the call waits for the unlock and the explorer shows usage only', async ({
+    electronApp,
+    window,
+  }) => {
+    test.setTimeout(120000);
+    await allowRealHttp(electronApp);
+    const url = `http://files.localhost:${port}/`;
+    await navigate(window, url);
+    await waitForGuest(electronApp, url);
+    // Sealed, with nothing stored: the explorer offers Unlock and lists nothing.
+    await evalInGuest(window, url, REQUEST(['files:own']));
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+    await window.locator('#dapp-sheet-approve').click();
+    const unlock = window.locator('#sidebar-vault-unlock');
+    await expect(unlock).toBeVisible({ timeout: 10000 });
+    await window.locator('#vault-unlock-password-input').fill(PASSWORD);
+    await window.locator('#vault-unlock-password-submit').click();
+    await expect.poll(() => evalInGuest(window, url, 'window.__g')).toEqual({ ok: ['files:own'] });
+    await lockVault(electronApp);
+    // Locked: a private file is written and read back with no prompt.
+    expect(
+      await evalInGuest(
+        window,
+        url,
+        'window.dapp.files.write({ name: "p.txt", data: "kept", type: "text/plain", visibility: "private" }).then(() => window.dapp.files.readText({ name: "p.txt" }))'
+      )
+    ).toBe('kept');
+    await expect(unlock).toBeHidden();
     await navigate(window, 'freedom://files');
     const page = await pageFor(electronApp, '/pages/files.html');
-    await expect(page.locator('[data-test="files-private-unlock"]')).toBeVisible({
-      timeout: 10000,
+    await expect(page.locator('[data-test="files-dev-list"] tbody tr')).toHaveCount(1);
+    await expect(page.locator('[data-test="files-identity-notice"]')).toBeHidden();
+    // Sharing it widens, so it asks for the unlock; dismissed, the mark stays.
+    await page.locator('[data-test="files-mark-change"]').click();
+    await expect(unlock).toBeVisible({ timeout: 10000 });
+    await window.locator('#vault-unlock-cancel').click();
+    await expect(page.locator('[data-test="files-dev-list"] tbody td').nth(3)).toHaveText('private');
+    // Sealed (as a fresh launch is): the files key leaves memory in the harness's hands.
+    await electronApp.evaluate(() => {
+      const req = process.mainModule.require;
+      const keys = req(req('path').join(process.cwd(), 'src/main/dapps/identity-keys.js'));
+      keys._setForTests({ exists: true, sealed: true, locked: true });
     });
-    await expect(page.locator('#private-dev-folders')).toContainText('4 B of 512 MB');
+    await expect(page.locator('[data-test="files-identity-notice"]')).toContainText(
+      'sealed until your first unlock'
+    );
+    await expect(page.locator('[data-test="files-unlock"]')).toBeVisible();
+    await expect(page.locator('[data-test="files-dev"]')).toBeHidden();
   });
 });

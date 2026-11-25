@@ -1,11 +1,13 @@
 - Dapps: sites on bzz, ipfs, ipns and web3 can declare themselves with a `freedom-manifest/2` and get `window.dapp`
-  - One consent sheet in the new Dapps sidebar pane grants Files, Swarm and Radicle access together
-  - Each dapp gets a private folder and access to one shared folder, encrypted at rest and managed in freedom://files
-  - freedom://dapps lists added dapps with a details page for grants, data, activity and removal
+  - One consent sheet in the new Dapps sidebar pane grants Safe, Files, Swarm and Radicle access together
+  - Each dapp gets a safe for its secrets and files it can keep private or share, encrypted at rest and managed on its details page and in freedom://files
+  - freedom://dapps lists added dapps with a details page per dapp: one section per provider with its grants and data, activity and removal
   - A changed build raises an update notice before the new build may use anything
   - A developer setting admits http://<label>.localhost:<port> pages as dapps keyed `dev:<label>:<port>` for local development, with their own data and a one-action wipe
   - Freedom Agent can list, read and (with approval) add shared files through three tools, each behind its own off-by-default switch
-  - Dapp files are encrypted under keys derived from the identity vault: a dapp can be added only once an identity exists, private files close when the vault locks and open again through the unlock prompt, and the shared folder stays readable after the first unlock
-  - A shared read grant covers the whole shared folder, listed by file type; freedom://files shows which provider published a file, with an inspector per file
-  - A shared write that needs more room than the dapp's allowance asks in the Dapps pane; one tap raises the allowance and the write goes through
+  - Dapp files are encrypted under keys derived from the identity vault: a dapp can be added only once an identity exists, safes close when the vault locks and open again through the unlock prompt, and files stay readable after the first unlock
+  - A read grant covers every shared file, listed by file type; freedom://files shows each file's author, whether it is shared, and which provider published it
+  - A write that needs more room than the dapp's allowance asks in the Dapps pane; one tap raises the allowance and the write goes through
   - A dapp can rotate its signing key with the old key's endorsement without losing its grants; an unsigned dapp is marked as such on every sheet and notice
+  - On a tab Freedom Agent holds, every dapp write asks first, and so does the first read of a dapp's safe
+  - When a dapp's signing key changes, nothing the previous build stored is handed to the new signer: it is kept for you to export or delete

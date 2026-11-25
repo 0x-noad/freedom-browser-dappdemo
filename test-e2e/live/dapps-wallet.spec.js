@@ -103,10 +103,11 @@ test('an added dapp connects a wallet through the shipped prompt; the details pa
   const details = electronApp.windows().find((w) => w.url().includes('/pages/dapps.html'));
   await details.waitForLoadState('domcontentloaded');
   await expect(details.locator('#d-key')).toHaveText(key);
-  await expect(details.locator('#d-wallet')).toContainText(/connected: wallet #\d+ on chain \d+/);
+  await expect(details.locator('#d-wallet')).toContainText(/Wallet #\d+\s*connected on chain \d+/);
   await expect(details.locator('#d-wallet button', { hasText: 'Disconnect' })).toHaveCount(1);
   await details.locator('#d-wallet button', { hasText: 'Disconnect' }).click();
-  await expect(details.locator('#d-wallet')).not.toContainText('connected:');
+  // No connection, no section (SPEC §10.4).
+  await expect(details.locator('#d-wallet')).toBeHidden();
   await expect(details.locator('#d-wallet button', { hasText: 'Disconnect' })).toHaveCount(0);
 
   // Back on the page, the connection is gone.

@@ -27,12 +27,11 @@ const LIMITS = Object.freeze({
 });
 
 const KNOWN_PROVIDERS = Object.freeze({
+  // No capability carries a scope in this revision (SPEC.md §6.3).
+  safe: { store: { scope: false } },
   files: {
-    private: { scope: false },
-    // No capability carries a scope in this revision (SPEC.md §6.3): the
-    // shared read is a broad grant bounded by type-named queries.
-    'read-shared': { scope: false },
-    'write-shared': { scope: false },
+    own: { scope: false },
+    read: { scope: false },
   },
   swarm: {
     publish: { scope: false },

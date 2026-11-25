@@ -10,8 +10,8 @@
       const leak = p.providers.some((x) => 'status' in x || 'reason' in x);
       document.body.insertAdjacentHTML('beforeend', `<p id="status">${leak ? 'provider status present: the host leaks user state to a site without a record (SPEC.md §6.2)' : 'no provider status: ids, versions, methods and limits only (SPEC.md §6.2, §7.4)'}</p><pre id="providers">${JSON.stringify(p, null, 1)}</pre>`);
     });
-    d.files.getQuota({ root: 'shared' }).then((q) => { document.body.insertAdjacentHTML('beforeend', `<pre id="quota">shared quota: ${'pool' in q ? 'pool figures present (leak)' : 'no pool figures'}; used ${q.used}, free ${q.free} of ${q.limit}</pre>`); });
-    d.files.list({ root: 'private' }).catch((e) => { document.body.insertAdjacentHTML('beforeend', `<pre id="list">${e.code} ${e.data && e.data.reason}</pre>`); });
-    d.requestCapabilities({ capabilities: [{ id: 'files:private' }] }).catch((e) => { document.body.insertAdjacentHTML('beforeend', `<pre id="request">${e.code} ${e.data && e.data.reason}</pre>`); });
+    d.files.getQuota().then((q) => { document.body.insertAdjacentHTML('beforeend', `<pre id="quota">files quota: ${'pool' in q ? 'pool figures present (leak)' : 'no pool figures'}; used ${q.used}, free ${q.free} of ${q.limit}</pre>`); });
+    d.files.list({ author: 'self' }).catch((e) => { document.body.insertAdjacentHTML('beforeend', `<pre id="list">${e.code} ${e.data && e.data.reason}</pre>`); });
+    d.requestCapabilities({ capabilities: [{ id: 'files:own' }] }).catch((e) => { document.body.insertAdjacentHTML('beforeend', `<pre id="request">${e.code} ${e.data && e.data.reason}</pre>`); });
   }
 </script></body></html>

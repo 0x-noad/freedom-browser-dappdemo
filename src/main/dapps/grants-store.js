@@ -1,8 +1,8 @@
 /**
  * `dapp-grants.json`: the user's recorded decisions per dapp key (SPEC.md
  * §6.8): one sub-object per provider holding, per capability, its scope,
- * always-allow and enabled flags; the dapp's own enabled flag; its shared
- * allowance. Also the pool cap and the Freedom Agent shared-pool access
+ * always-allow and enabled flags; the dapp's own enabled flag; its files
+ * allowance. Also the pool cap and the Freedom Agent shared-files access
  * record (§9.1), which live beside the grants rather than in Settings
  * because they are grants, not preferences.
  *
@@ -13,9 +13,9 @@
  * Shape:
  * { version: 1,
  *   grants: { [key]: { enabled, providers: { [provider]: { [name]: Row } },
- *                      sharedAllowanceBytes? } },
+ *                      allowanceBytes? } },
  *   pool: { capBytes },
- *   agent: { read: { enabled, scope }, add: { enabled } } }
+ *   agent: { read: { enabled }, add: { enabled } } }
  *
  * Row: { scope?, alwaysAllow, enabled, grantedAt }
  */
@@ -35,7 +35,7 @@ const store = createJsonStore('dapp-grants.json', () => ({
   version: 1,
   grants: {},
   pool: { capBytes: DEFAULT_POOL_CAP },
-  agent: { read: { enabled: false, scope: null }, add: { enabled: false } },
+  agent: { read: { enabled: false }, add: { enabled: false } },
 }));
 const listeners = new Set();
 
@@ -66,6 +66,8 @@ function getGrant(key) {
   for (const [provider, rows] of Object.entries(entry.providers || {})) {
     for (const [name, row] of Object.entries(rows)) {
       const id = `${provider}:${name}`;
+      // A row an earlier build granted and the registry no longer has.
+      if (!getCapability(id)) continue;
       const cap = {
         id,
         tier: tierOf(id) || 'consent',
@@ -191,24 +193,24 @@ function listKeys() {
   return Object.keys(store.load().grants);
 }
 
-// A recorded 0 is a real choice (no shared writes); only an unset or
+// A recorded 0 is a real choice (no writes); only an unset or
 // malformed value falls back to the default.
 function bytesOr(value, fallback) {
   return Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
-/** The dapp's shared allowance, never above the pool cap (providers/files.md §8.8). */
-function getSharedAllowance(key) {
+/** The dapp's allowance for its files of both marks, never above the pool cap (providers/files.md §8.8). */
+function getAllowance(key) {
   const entry = rawEntry(key);
-  return Math.min(bytesOr(entry?.sharedAllowanceBytes, DEFAULT_ALLOWANCE), getPoolCap());
+  return Math.min(bytesOr(entry?.allowanceBytes, DEFAULT_ALLOWANCE), getPoolCap());
 }
 
 /** Stores the figure as asked; the cap applies on every read, so a cap raised later restores it. */
-function setSharedAllowance(key, bytes) {
+function setAllowance(key, bytes) {
   if (!Number.isFinite(bytes)) return;
   store.update((data) => {
     const entry = data.grants[key];
-    if (entry) entry.sharedAllowanceBytes = Math.max(0, Math.floor(bytes));
+    if (entry) entry.allowanceBytes = Math.max(0, Math.floor(bytes));
   });
   notify(key, 'allowance');
 }
@@ -228,16 +230,18 @@ function setPoolCap(bytes) {
 function getAgentAccess() {
   const a = store.load().agent || {};
   return {
-    read: { enabled: Boolean(a.read?.enabled), scope: a.read?.scope || null },
+    read: { enabled: Boolean(a.read?.enabled) },
     add: { enabled: Boolean(a.add?.enabled) },
   };
 }
 
 function setAgentAccess(patch) {
   store.update((data) => {
-    const cur = data.agent || { read: { enabled: false, scope: null }, add: { enabled: false } };
-    if (patch.read) cur.read = { ...cur.read, ...patch.read };
-    if (patch.add) cur.add = { ...cur.add, ...patch.add };
+    const cur = data.agent || {};
+    for (const what of ['read', 'add']) {
+      const next = patch[what] || cur[what];
+      cur[what] = { enabled: Boolean(next?.enabled) };
+    }
     data.agent = cur;
   });
   notify(null, 'agent');
@@ -277,8 +281,8 @@ module.exports = {
   remove,
   ensureEntry,
   listKeys,
-  getSharedAllowance,
-  setSharedAllowance,
+  getAllowance,
+  setAllowance,
   getPoolCap,
   setPoolCap,
   getAgentAccess,

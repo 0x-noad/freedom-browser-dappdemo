@@ -18,7 +18,7 @@
 //                           skipped when this is unset
 //
 // Steps per origin: wait for the native node, load the page, request
-// files:private, add on the sheet, run the fixture's battery, read
+// files:own, add on the sheet, run the fixture's battery, read
 // dapp_getManifest and check the recorded root reference. On failure the
 // node's status and the main log are attached.
 
@@ -220,10 +220,10 @@ test.describe('live window.dapp on ipfs:// and ipns://', () => {
     const { manifest: before } = await addAndRun(window);
     expect(before).toMatchObject({ version: '1.0.0', reference: `ipfs:${FIXTURE_CID}` });
 
-    const listPrivate = () =>
+    const listOwn = () =>
       evalInActiveWebview(
         window,
-        'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+        'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
       );
     try {
       publishName(UPDATE_CID);
@@ -232,7 +232,7 @@ test.describe('live window.dapp on ipfs:// and ipns://', () => {
         .poll(
           async () => {
             await openDapp(window, url);
-            return listPrivate();
+            return listOwn();
           },
           {
             message: 'Waiting for the moved name to raise update_pending',
@@ -253,7 +253,7 @@ test.describe('live window.dapp on ipfs:// and ipns://', () => {
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 15_000 });
       await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.0.1');
       await window.locator('#dapp-sheet-approve').click();
-      await expect.poll(listPrivate, { timeout: 15_000 }).toBe('resolved');
+      await expect.poll(listOwn, { timeout: 15_000 }).toBe('resolved');
       const after = await evalInActiveWebview(window, 'window.dapp.getManifest()');
       expect(after).toMatchObject({
         version: '1.0.1',

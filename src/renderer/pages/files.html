@@ -32,33 +32,28 @@
         Files
       </h1>
       <p class="subtitle">
-        The shared folder every allowed dapp can read, and each dapp's private folder. Data on disk
-        is encrypted; this page is the way in and out.
+        Every file dapps, you and Freedom Agent keep on this device. A shared file can be read by
+        any dapp you allow; a private one only by the dapp that made it. Data on disk is encrypted;
+        this page is the way in and out.
       </p>
-      <!-- SPEC §10.5, §10.7: the vault's standing. Sealed: both views show usage and Unlock;
-           a root left by a previous identity shows Delete only. -->
+      <!-- SPEC §10.7: sealed, the page shows usage and Unlock only. -->
       <div id="identity-notice" class="notice hidden" data-test="files-identity-notice"></div>
+      <!-- SPEC §6.11: what another recovery phrase encrypted, one entry. -->
       <div id="previous-identity" class="notice warn hidden" data-test="files-previous-identity"></div>
 
-      <h2 class="section-title">Shared folder <span class="tag" id="realm-tag" hidden></span></h2>
-      <div class="toolbar">
+      <h2 class="section-title">Files</h2>
+      <div class="toolbar" id="files-toolbar">
         <button type="button" class="btn primary" id="add-files">Add files…</button>
         <button type="button" class="btn" id="export-selected" disabled>Export</button>
         <button type="button" class="btn danger" id="delete-selected" disabled>Delete</button>
         <label class="inline"
           >Sort
-          <select id="sort">
+          <select id="sort" data-test="files-sort">
             <option value="author">author</option>
             <option value="date">date added</option>
+            <option value="visibility">visibility</option>
             <option value="location">location</option>
             <option value="name">name</option>
-          </select>
-        </label>
-        <label class="inline"
-          >Realm
-          <select id="realm">
-            <option value="web">production</option>
-            <option value="dev">development</option>
           </select>
         </label>
         <label class="inline"
@@ -67,23 +62,35 @@
             <option value="">all</option>
           </select>
         </label>
-        <span class="muted" id="pool-usage"></span>
+        <label class="inline"
+          >Visibility
+          <select id="mark" data-test="files-mark">
+            <option value="">all</option>
+            <option value="shared">shared</option>
+            <option value="private">private</option>
+          </select>
+        </label>
+        <span class="muted" id="pool-usage" data-test="files-usage"></span>
       </div>
-      <table class="files" id="shared-table" data-test="files-shared">
-        <thead>
-          <tr>
-            <th></th>
-            <th>Name</th>
-            <th>Author</th>
-            <th>Type</th>
-            <th>Size</th>
-            <th>Added</th>
-            <th>Location</th>
-          </tr>
-        </thead>
+      <table class="files" id="files-table" data-test="files-list">
+        <thead></thead>
         <tbody></tbody>
       </table>
-      <div id="shared-empty" class="empty hidden"><p>No shared files yet</p></div>
+      <div id="files-empty" class="empty hidden"><p>No files yet</p></div>
+      <!-- providers/files.md §8.11: private files a signing-key change set aside, the user's alone. -->
+      <section id="held-section" class="hidden" data-test="files-held">
+        <h3 class="sub">Previous build</h3>
+        <div id="held-rows" class="rows"></div>
+      </section>
+      <!-- SPEC §3.6, §10.8: the development pool, under its own heading. -->
+      <section id="dev-section" class="hidden" data-test="files-dev">
+        <h2 class="section-title">Development <span class="tag tag-dev">dev</span></h2>
+        <table class="files" id="dev-table" data-test="files-dev-list">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+        <div id="dev-held-rows" class="rows"></div>
+      </section>
       <!-- SPEC §10.5 slot 2: the inspector, the Files facts and one group per provider
            that holds a publication record on the selected file. -->
       <section id="inspector" class="hidden" data-test="files-inspector">
@@ -122,31 +129,6 @@
         <tbody></tbody>
       </table>
       <div id="agent-activity-empty" class="empty hidden"><p>No Agent activity yet</p></div>
-
-      <h2 class="section-title">Private folders</h2>
-      <div id="private-folders" class="rows" data-test="files-private"></div>
-      <div id="private-empty" class="empty hidden"><p>No private folders yet</p></div>
-      <!-- SPEC §3.6, §10.8: development-realm folders under their own heading. -->
-      <section id="private-dev-section" class="hidden" data-test="files-private-dev">
-        <h3 class="sub">Development <span class="tag tag-dev">dev</span></h3>
-        <div id="private-dev-folders" class="rows"></div>
-      </section>
-      <div id="private-files" class="hidden">
-        <h3 id="private-files-title" class="sub"></h3>
-        <table class="files" id="private-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Type</th>
-              <th>Size</th>
-              <th>Modified</th>
-              <th>Location</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
     </main>
     <script src="scripts/files.js"></script>
   </body>

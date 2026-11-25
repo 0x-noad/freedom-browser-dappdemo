@@ -1,73 +1,59 @@
 /**
- * The Files provider (providers/files.md): a private folder per dapp key and
- * one shared pool per realm, file-shaped, flat, encrypted at rest under keys
- * derived from the identity vault (identity-keys.js, SPEC.md §8.1), with
- * hashed on-disk names and one encrypted sidecar index per root. Nothing
- * here leaves the device.
+ * The Files provider's store (providers/files.md): one flat pool of files per
+ * realm, each with an author and a mark, `shared` or `private`, encrypted at
+ * rest under the files key (identity-keys.js, SPEC.md §8.1). The mark is
+ * access control between dapps and nothing else: files of either mark are
+ * readable once the vault has been unsealed. Nothing here leaves the device.
  *
- * Disk layout under `<userData>/dapp-files/`:
- *   index.private.enc                    the private index, under the private key
- *   index.shared.enc                     the shared index, under the shared key
- *   counters.json                        plain per-folder byte and file counts
- *                                        (files_getQuota and the explorer's usage
- *                                        while a root is unreadable, §8.1), and the
- *                                        tombstones of folders removed while locked
- *   private/<sha256(key)>/<sha256(name)>.bin
- *   shared/<realm>/<sha256(author NUL name)>.bin
+ * Disk layout under `<userData>/dapp-files/<storeId>/` (identity-store.js):
+ *   <realm>/index.enc        every author's files, and the held ones
+ *   <realm>/<random>.bin     one file's bytes each; the index says whose
+ *   counters.json            figures per author and mark, never names (§8.7)
+ *   deferred.json            removals to apply at the next unseal (§8.10)
  *
- * A root is readable only while its key is in memory (§6.11): the private
- * key from unlock to lock, the shared key from the first unlock of a session
- * to exit. A call on an unreadable root throws `4100 locked`; core.js shows
- * the unlock prompt before it gets here. An index that does not decrypt
- * under the current key belongs to a previous identity (§6.11): the root
- * reads `store_unavailable` until the user deletes it from the explorer.
+ * A blob's name says nothing about its author or its name, so a rename, a
+ * re-attribution or a signing-key change moves only index entries.
  *
  * Every method takes a `ctx` built by core.js from the sender frame:
  *   { key, realm, check(capabilityId) → { ok, row | reason } }
- * and returns plain data or throws a DappError (errors.js).
- *
- * The methods that touch a file's bytes (write, writeJson, rename, copy, read,
- * readJson and the user and Agent adds and reads) are async: hashing,
- * encrypting and decrypting run on a worker thread (files-blob-host.js), so a
- * large write never holds Electron's main thread. The ones that mutate the
- * index run one at a time (`serial`), so two writes cannot interleave around
- * the await. Everything else is synchronous and runs on the index alone.
+ * and returns plain data or throws a DappError (errors.js). The methods that
+ * touch bytes are async: hashing and the cipher run on a worker thread
+ * (files-blob-host.js). The ones that change the index run one at a time
+ * (`serial`), so two writes cannot interleave around the await.
  */
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
-const { app } = require('electron');
 const { E } = require('./errors');
 const { checkDeclaredType, matchesAnyPattern, sniff } = require('./mime-sniff');
 const { isValidFileName } = require('./file-names');
-const { encrypt, decrypt } = require('./files-blob');
+const { IdentityStore, ioError } = require('./identity-store');
+const { realmOfKey } = require('./dapp-key');
 const identityKeys = require('./identity-keys');
 const blobs = require('./files-blob-host');
 const grants = require('./grants-store');
 
 const MiB = 1024 * 1024;
 const LIMITS = Object.freeze({
-  PRIVATE_LIMIT: 512 * MiB,
-  PRIVATE_FILE: 64 * MiB,
-  PRIVATE_COUNT: 1000,
-  SHARED_FILE: 512 * MiB,
+  FILE: 512 * MiB,
   LIST_DEFAULT: 200,
   LIST_MAX: 1000,
 });
 
-const ROOTS = ['private', 'shared'];
+const REALMS = ['web', 'dev'];
+const MARKS = ['shared', 'private'];
+// Authors that are not dapps: their files are always shared (§8.1).
 const SPECIAL_AUTHORS = new Set(['user', 'agent']);
-// A MIME pattern in a query (providers/files.md §4): an exact type or a
-// one-family wildcard; `*/*` is refused by the query rule, not here.
+// A MIME pattern in a query (§4): an exact type or a one-family wildcard;
+// `*/*` is refused by the query rule, not here.
 const MIME_PATTERN_RE = /^[a-z0-9!#$&^_.+-]+\/([a-z0-9!#$&^_.+-]+|\*)$/i;
 
 /**
- * The providers that may hold a publication record on a file
- * (providers/files.md §8.6), each with what a valid `ref` is for it. In this
- * revision Swarm alone (providers/swarm.md §9.4: a 64-hex reference, or the
- * 128-hex form of an encrypted one).
+ * The providers that may hold a publication record on a file (§8.6), each
+ * with what a valid `ref` is for it. In this revision Swarm alone
+ * (providers/swarm.md §9.4: 64 hex, or 128 for an encrypted reference).
  */
 const PUBLICATION_PROVIDERS = Object.freeze({
   swarm: {
@@ -76,23 +62,23 @@ const PUBLICATION_PROVIDERS = Object.freeze({
   },
 });
 
-function sha256hex(s) {
-  return crypto.createHash('sha256').update(s).digest('hex');
-}
+const bucket = () => Object.create(null);
+const ZERO = Object.freeze({ used: 0, count: 0 });
 
-/** The entry as a page sees it (providers/files.md §4), never the blob path or the ctime. */
+/** The entry as a page sees it (§4), never the blob's name or the creation time. */
 function publicEntry(entry, author) {
   const pubs = entry.publications || {};
   const published = Object.keys(pubs).length > 0;
   const out = {
     name: entry.name,
+    author,
+    visibility: entry.visibility,
     size: entry.size,
     type: entry.type,
     cid: entry.cid,
     mtime: entry.mtime,
     location: published ? 'published' : 'local',
   };
-  if (author !== undefined) out.author = author;
   if (published) {
     out.publications = {};
     for (const [p, r] of Object.entries(pubs)) out.publications[p] = { ...r };
@@ -103,10 +89,9 @@ function publicEntry(entry, author) {
 class FilesService extends EventEmitter {
   constructor() {
     super();
-    this.index = { private: null, shared: null };
-    this.keys = { private: null, shared: null };
-    this.undecryptable = { private: false, shared: false };
-    this.counters = null;
+    this.store = new IdentityStore('dapp-files', 'files');
+    this.index = bucket();
+    this.openId = null;
     this.chain = Promise.resolve();
     this.watching = false;
   }
@@ -121,13 +106,9 @@ class FilesService extends EventEmitter {
     return run;
   }
 
-  // ---- storage plumbing -------------------------------------------------
+  // ---- storage plumbing ---------------------------------------------------
 
-  root() {
-    return path.join(app.getPath('userData'), 'dapp-files');
-  }
-
-  /** Follows the identity vault: a root whose key changed or went is unloaded. */
+  /** Follows the vault: a store whose key changed is unloaded, and an unseal applies what waited for it. */
   watchKeys() {
     if (this.watching) return;
     this.watching = true;
@@ -135,465 +116,309 @@ class FilesService extends EventEmitter {
   }
 
   syncKeys() {
-    for (const root of ROOTS) {
-      const key = identityKeys.keyFor(root);
-      const held = this.keys[root];
-      if (held && (!key || !key.equals(held))) {
-        this.index[root] = null;
-        this.keys[root] = null;
-      }
-      // A different identity may read what the last one could not: the
-      // flag remembers which key failed and clears when another arrives.
-      const failed = this.undecryptable[root];
-      if (failed && (!key || !key.equals(failed))) this.undecryptable[root] = false;
-    }
+    const id = identityKeys.storeIdFor('files');
+    if (id === this.openId) return;
+    this.index = bucket();
+    this.openId = id;
+    if (id) this.applyDeferred();
   }
 
-  /** Whether a root can be read right now: its key is in memory and its index decrypts. */
-  readable(root) {
+  readable() {
     this.watchKeys();
     this.syncKeys();
-    return identityKeys.canRead(root) && !this.undecryptable[root];
+    return Boolean(this.store.key());
   }
 
-  /**
-   * The explorer's view of each root (SPEC.md §10.5, §10.7): `open`, `locked`
-   * (key not in memory), `previous-identity` (the index does not decrypt) or
-   * `no-identity`.
-   */
-  storeState() {
-    const out = {};
-    const id = identityKeys.getState();
-    for (const root of ROOTS) {
-      if (!id.exists) out[root] = 'no-identity';
-      else if (this.undecryptable[root]) out[root] = 'previous-identity';
-      else if (!this.readable(root)) out[root] = 'locked';
-      else out[root] = 'open';
+  /** The pool's standing: `no-identity`, `sealed`, `open`, or `unavailable` when its index is damaged. */
+  state() {
+    if (!identityKeys.getState().exists) return 'no-identity';
+    if (!this.readable()) return 'sealed';
+    try {
+      this.load('web');
+      return 'open';
+    } catch {
+      return 'unavailable';
     }
-    return out;
   }
 
-  /** Loads a root's index under its key, or throws `locked` / `store_unavailable`. */
-  ensureOpen(root) {
-    if (root === undefined) {
-      this.ensureOpen('private');
-      this.ensureOpen('shared');
-      return;
-    }
+  realmDir(realm) {
+    return path.join(this.store.dir(), realm);
+  }
+
+  blobPath(realm, id) {
+    return path.join(this.realmDir(realm), `${id}.bin`);
+  }
+
+  /** A realm's index, or throws `locked` / `no_identity` / `store_unavailable`. */
+  load(realmName) {
+    const realm = realmName === 'dev' ? 'dev' : 'web';
     this.watchKeys();
     this.syncKeys();
-    if (this.index[root]) return;
-    if (this.undecryptable[root]) throw E.unavailable('store_unavailable');
-    const key = identityKeys.keyFor(root);
-    if (!key) {
-      throw E.unauthorized(identityKeys.getState().exists ? 'locked' : 'no_identity');
-    }
-    const file = this.indexPath(root);
-    let parsed = null;
-    if (fs.existsSync(file)) {
-      try {
-        parsed = JSON.parse(decrypt(key, fs.readFileSync(file), `index:${root}`).toString('utf8'));
-      } catch (err) {
-        // The index exists but is not this identity's (§6.11): shown in the
-        // explorer as from a previous identity, with Delete only.
-        console.error(`[dapps/files] ${root} index unreadable:`, err?.message || err);
-        this.undecryptable[root] = key;
-        throw E.unavailable('store_unavailable');
-      }
-    }
-    this.keys[root] = key;
+    this.store.requireKey();
+    if (this.index[realm]) return this.index[realm];
+    const parsed = this.store.readSealed(
+      path.join(this.realmDir(realm), 'index.enc'),
+      `files/${realm}/index`
+    );
     // Every map keyed by a dapp key, an author or a file name is a
     // null-prototype object: names such as `constructor` or `__proto__` are
     // valid file names (§8.3) and must never resolve to Object.prototype.
-    if (root === 'private') {
-      this.index.private = bucketMap(parsed?.folders);
-      this.applyPrivateTombstones();
-    } else {
-      const pools = parsed?.pools || {};
-      this.index.shared = { web: bucketMap(pools.web), dev: bucketMap(pools.dev) };
-      this.applySharedTombstones();
-    }
+    const authors = bucket();
+    for (const [a, files] of Object.entries(parsed?.authors || {}))
+      authors[a] = Object.assign(bucket(), files);
+    const held = Object.assign(bucket(), parsed?.held);
+    this.index[realm] = { authors, held };
+    return this.index[realm];
   }
 
-  indexPath(root) {
-    return path.join(this.root(), `index.${root}.enc`);
+  save(realmName) {
+    const realm = realmName === 'dev' ? 'dev' : 'web';
+    const ix = this.index[realm];
+    for (const a of Object.keys(ix.authors))
+      if (Object.keys(ix.authors[a]).length === 0) delete ix.authors[a];
+    for (const k of Object.keys(ix.held)) if (ix.held[k].length === 0) delete ix.held[k];
+    this.store.writeSealed(path.join(this.realmDir(realm), 'index.enc'), `files/${realm}/index`, {
+      version: 1,
+      authors: ix.authors,
+      held: ix.held,
+    });
+    this.saveCounters(realm);
   }
 
-  saveIndex(root) {
-    if (root === undefined) {
-      for (const r of ROOTS) if (this.index[r]) this.saveIndex(r);
-      return;
-    }
-    if (!this.index[root] || !this.keys[root]) return;
-    const body =
-      root === 'private'
-        ? { version: 2, folders: this.index.private }
-        : { version: 2, pools: this.index.shared };
-    const idx = this.indexPath(root);
-    const tmp = `${idx}.${process.pid}.tmp`;
+  // ---- plain counters (§8.7) ----------------------------------------------
+
+  counters(realmName, id = this.store.currentId()) {
+    const realm = realmName === 'dev' ? 'dev' : 'web';
+    const c = id ? this.store.readPlain(path.join(id, 'counters.json')) : null;
+    return { authors: c?.[realm]?.authors || {}, held: c?.[realm]?.held || {} };
+  }
+
+  saveCounters(realm) {
+    const ix = this.index[realm];
+    const authors = {};
+    for (const [a, files] of Object.entries(ix.authors)) authors[a] = byMark(files);
+    const held = {};
+    for (const [k, list] of Object.entries(ix.held)) held[k] = sum(list);
+    this.writeCounters(realm, { authors, held });
+  }
+
+  writeCounters(realm, figures) {
+    const id = this.store.currentId();
+    if (!id) return;
+    const rel = path.join(id, 'counters.json');
     try {
-      fs.mkdirSync(this.root(), { recursive: true });
-      fs.writeFileSync(
-        tmp,
-        encrypt(this.keys[root], Buffer.from(JSON.stringify(body), 'utf8'), `index:${root}`)
-      );
-      fs.renameSync(tmp, idx);
-    } catch (err) {
-      throw ioError(err);
-    }
-    this.saveCounters();
-  }
-
-  // ---- plain counters (§8.1: usage stays readable while a root is not) ------
-
-  countersPath() {
-    return path.join(this.root(), 'counters.json');
-  }
-
-  loadCounters() {
-    if (this.counters) return this.counters;
-    let c = null;
-    try {
-      if (fs.existsSync(this.countersPath()))
-        c = JSON.parse(fs.readFileSync(this.countersPath(), 'utf8'));
-    } catch (err) {
-      console.warn('[dapps/files] counters unreadable:', err?.message || err);
-    }
-    this.counters = {
-      private: Object.assign(bucket(), c?.private || {}),
-      shared: {
-        web: Object.assign(bucket(), c?.shared?.web || {}),
-        dev: Object.assign(bucket(), c?.shared?.dev || {}),
-      },
-      privateTombstones: Array.isArray(c?.privateTombstones) ? c.privateTombstones : [],
-      sharedDevWipe: Boolean(c?.sharedDevWipe),
-    };
-    return this.counters;
-  }
-
-  /** Recomputes the counters of every loaded root and writes the file. */
-  saveCounters() {
-    const c = this.loadCounters();
-    if (this.index.private) {
-      c.private = bucket();
-      for (const key of Object.keys(this.index.private)) {
-        c.private[key] = sumBucket(this.index.private[key]);
-      }
-    }
-    if (this.index.shared) {
-      for (const realm of ['web', 'dev']) {
-        c.shared[realm] = bucket();
-        for (const author of Object.keys(this.index.shared[realm])) {
-          c.shared[realm][author] = sumBucket(this.index.shared[realm][author]);
-        }
-      }
-    }
-    const p = this.countersPath();
-    const tmp = `${p}.${process.pid}.tmp`;
-    try {
-      fs.mkdirSync(this.root(), { recursive: true });
-      fs.writeFileSync(tmp, JSON.stringify(c));
-      fs.renameSync(tmp, p);
+      this.store.writePlain(rel, { ...this.store.readPlain(rel), [realm]: figures });
     } catch (err) {
       console.warn('[dapps/files] counters not saved:', err?.message || err);
     }
   }
 
-  /** Folders removed while the private index was unreadable are dropped from it now. */
-  applyPrivateTombstones() {
-    const c = this.loadCounters();
-    if (!c.privateTombstones.length) return;
-    for (const key of c.privateTombstones) delete this.index.private[key];
-    c.privateTombstones = [];
-    this.saveIndex('private');
-  }
+  // ---- blobs ----------------------------------------------------------------
 
-  applySharedTombstones() {
-    const c = this.loadCounters();
-    if (!c.sharedDevWipe) return;
-    for (const files of Object.values(this.index.shared.dev)) {
-      for (const e of Object.values(files)) this.unlinkBlob(e.blob);
-    }
-    this.index.shared.dev = bucket();
-    c.sharedDevWipe = false;
-    this.saveIndex('shared');
-  }
-
-  blobPath(rel) {
-    return path.join(this.root(), rel);
-  }
-
-  keyForRel(rel) {
-    const root = rel.startsWith('private') ? 'private' : 'shared';
-    const key = this.keys[root] || identityKeys.keyFor(root);
-    if (!key) throw E.unauthorized('locked');
-    return key;
-  }
-
-  /** Seals `bytes` into the blob at `rel`; resolves to their CID. */
-  async writeBlob(rel, bytes) {
-    const key = this.keyForRel(rel);
+  /** Seals `bytes` into a new blob; resolves `{ id, cid }`. */
+  async writeBlob(realm, bytes) {
+    const key = this.store.requireKey();
+    const id = crypto.randomBytes(16).toString('hex');
     try {
-      return await blobs.seal(key, bytes, rel, this.blobPath(rel));
+      const cid = await blobs.seal(key, bytes, `files/${realm}/${id}`, this.blobPath(realm, id));
+      return { id, cid };
     } catch (err) {
       throw ioError(err);
     }
   }
 
-  async readBlob(rel) {
-    const key = this.keyForRel(rel);
+  async readBlob(realm, id) {
+    const key = this.store.requireKey();
     try {
-      return await blobs.open(key, rel, this.blobPath(rel));
+      return await blobs.open(key, `files/${realm}/${id}`, this.blobPath(realm, id));
     } catch (err) {
       throw ioError(err);
     }
   }
 
-  /** The caller's bucket for a root, created on demand. */
-  bucketFor(ctx, root, create) {
-    return root === 'private'
-      ? this.privateFolder(ctx.key, create)
-      : this.sharedAuthor(ctx.realm, ctx.key, create);
+  unlinkBlob(realm, id) {
+    this.store.remove(this.blobPath(realm, id));
   }
 
-  /**
-   * The bucket a write lands in once its bytes are sealed. A folder removed
-   * meanwhile (the dapp was removed, dev data wiped) is not recreated: the
-   * blob goes and the write fails.
-   */
-  bucketAfterWrite(ctx, root, hadBucket, rel) {
-    const files = this.bucketFor(ctx, root, false);
-    if (hadBucket && !files) {
-      this.unlinkBlob(rel);
-      throw E.unauthorized('unauthorized');
+  // ---- accounting (from the index when loaded, else the plain counters) -----
+
+  figures(realm) {
+    if (this.readable()) {
+      try {
+        const ix = this.load(realm);
+        const authors = {};
+        for (const [a, files] of Object.entries(ix.authors)) authors[a] = byMark(files);
+        const held = {};
+        for (const [k, list] of Object.entries(ix.held)) held[k] = sum(list);
+        return { authors, held };
+      } catch {
+        /* damaged: the counters still say what was there */
+      }
     }
-    return files || this.bucketFor(ctx, root, true);
+    return this.counters(realm);
   }
 
-  unlinkBlob(rel) {
-    try {
-      fs.rmSync(this.blobPath(rel), { force: true });
-    } catch (err) {
-      console.warn('[dapps/files] unlink failed:', err?.message || err);
-    }
-  }
-
-  privateRel(key, name) {
-    return path.join('private', sha256hex(key), `${sha256hex(name)}.bin`);
-  }
-
-  sharedRel(realm, author, name) {
-    return path.join('shared', realm, `${sha256hex(`${author}\u0000${name}`)}.bin`);
-  }
-
-  // ---- index access -------------------------------------------------------
-
-  privateFolder(key, create) {
-    this.ensureOpen('private');
-    if (!this.index.private[key] && create) this.index.private[key] = bucket();
-    return this.index.private[key] || null;
-  }
-
-  sharedPool(realm) {
-    this.ensureOpen('shared');
-    return this.index.shared[realm === 'dev' ? 'dev' : 'web'];
-  }
-
-  sharedAuthor(realm, author, create) {
-    const pool = this.sharedPool(realm);
-    if (!pool[author] && create) pool[author] = bucket();
-    return pool[author] || null;
-  }
-
-  // ---- accounting (from the index when loaded, else the plain counters) ----
-
-  privateUsage(key) {
-    if (this.index.private) return sumBucket(this.index.private[key]);
-    const c = this.loadCounters().private[key];
-    return { used: c?.used || 0, count: c?.count || 0 };
-  }
-
-  sharedUsage(realm, author) {
-    const r = realm === 'dev' ? 'dev' : 'web';
-    if (this.index.shared) return sumBucket(this.index.shared[r][author]);
-    const c = this.loadCounters().shared[r][author];
-    return { used: c?.used || 0, count: c?.count || 0 };
+  authorUsage(realm, author) {
+    const f = this.figures(realm).authors[author];
+    const shared = f?.shared || ZERO;
+    const priv = f?.private || ZERO;
+    return { shared, private: priv, used: shared.used + priv.used };
   }
 
   poolUsage(realm) {
-    const r = realm === 'dev' ? 'dev' : 'web';
-    const perAuthor = this.index.shared
-      ? Object.values(this.index.shared[r]).map(sumBucket)
-      : Object.values(this.loadCounters().shared[r]);
+    const f = this.figures(realm);
     let used = 0;
     let count = 0;
-    for (const a of perAuthor) {
-      used += a?.used || 0;
-      count += a?.count || 0;
+    for (const a of Object.values(f.authors))
+      for (const m of MARKS) {
+        used += a[m]?.used || 0;
+        count += a[m]?.count || 0;
+      }
+    // Held files count against the cap and against no allowance (§8.11).
+    for (const h of Object.values(f.held)) {
+      used += h.used || 0;
+      count += h.count || 0;
     }
     return { used, count };
   }
 
-  /** §8.2: works whatever the vault's state, from the counters when a root is unreadable. */
-  quotaFor(ctx, root) {
-    if (root === 'private') {
-      const { used, count } = this.privateUsage(ctx.key);
-      return {
-        used,
-        limit: LIMITS.PRIVATE_LIMIT,
-        free: Math.max(0, LIMITS.PRIVATE_LIMIT - used),
-        count,
-        countLimit: LIMITS.PRIVATE_COUNT,
-        fileLimit: LIMITS.PRIVATE_FILE,
-      };
-    }
-    const allowance = grants.getSharedAllowance(ctx.key);
-    const { used } = this.sharedUsage(ctx.realm, ctx.key);
+  /** §8.2: answers whatever the vault's state. `withPool` is the caller's grant (N3). */
+  quotaFor(ctx, withPool) {
+    const limit = grants.getAllowance(ctx.key);
+    const { used } = this.authorUsage(ctx.realm, ctx.key);
+    const free = Math.max(0, limit - used);
+    if (!withPool) return { used, limit, free, fileLimit: LIMITS.FILE };
     const pool = this.poolUsage(ctx.realm);
     const cap = grants.getPoolCap();
     const poolFree = Math.max(0, cap - pool.used);
     return {
       used,
-      limit: allowance,
-      free: Math.min(Math.max(0, allowance - used), poolFree),
-      fileLimit: LIMITS.SHARED_FILE,
+      limit,
+      free: Math.min(free, poolFree),
+      fileLimit: LIMITS.FILE,
       pool: { used: pool.used, limit: cap, free: poolFree },
     };
   }
 
-  // ---- authorisation helpers ---------------------------------------------
+  // ---- authorisation and addressing -----------------------------------------
 
-  requireRoot(root) {
-    if (root !== 'private' && root !== 'shared') throw E.invalidParams('invalid_root');
+  requireName(name) {
+    if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
   }
 
-  requireName(name, reason = 'invalid_name') {
-    if (!isValidFileName(name)) throw E.invalidParams(reason);
-  }
-
-  authorise(ctx, id) {
+  requireGrant(ctx, id) {
     const r = ctx.check(id);
     if (!r.ok) throw E.unauthorized(r.reason);
-    return r.row;
   }
 
-  /** The read grant row for a root, or throws 4100. */
-  readRow(ctx, root) {
-    return this.authorise(ctx, root === 'private' ? 'files:private' : 'files:read-shared');
+  requireVisibility(v) {
+    if (v !== undefined && !MARKS.includes(v)) throw E.invalidParams('invalid_visibility');
   }
 
-  writeRow(ctx, root) {
-    return this.authorise(ctx, root === 'private' ? 'files:private' : 'files:write-shared');
+  /** In `read`, `stat`, `readJson` and a copy's `from`, the caller's own key means "self" (§4). */
+  isOwn(ctx, author) {
+    return author === undefined || author === null || author === 'self' || author === ctx.key;
   }
 
-  /** `author` as a query names it: a key, `user`, `agent`, or `self` for the caller (§4). */
-  resolveAuthor(ctx, author) {
-    if (author === undefined || author === null || author === 'self') return ctx.key;
-    return String(author);
+  own(ctx, realm = ctx.realm) {
+    return this.load(realm).authors[ctx.key] || null;
   }
-
-  /** Resolves a readable file: returns { entry, author } or throws not_found (N4). */
-  locate(ctx, root, author, name) {
-    this.requireRoot(root);
-    this.requireName(name);
-    const row = this.readRow(ctx, root);
-    if (root === 'private') {
-      const e = (this.privateFolder(ctx.key, false) || {})[name];
-      if (!e) throw E.invalidParams('not_found');
-      return { entry: e, author: undefined, row };
-    }
-    // The grant is broad (§3): any author's file, by { author, name }.
-    const a = this.resolveAuthor(ctx, author);
-    const e = (this.sharedAuthor(ctx.realm, a, false) || {})[name];
-    if (!e) throw E.invalidParams('not_found');
-    return { entry: e, author: a, row };
-  }
-
-  // ---- methods -----------------------------------------------------------
 
   /**
-   * The type-named query rule (providers/files.md §4): a shared `list` or
-   * `subscribe` names non-empty `types` (exact or one-family patterns, never
-   * the all-types pattern) unless it is the dapp's own files (`author: "self"`). Throws
-   * `invalid_params` for a malformed list and `types_required` for a missing
-   * one. Returns the validated patterns or null.
+   * A file the caller may read, as `{ entry, author }` (§3): its own with
+   * `files:own`, or with `files:read` when shared; another author's shared
+   * file with `files:read`. Another author's private file and a file that
+   * never existed are the same `not_found` (N4).
    */
-  checkQueryTypes(root, types, author) {
+  locate(ctx, author, name) {
+    if (author !== undefined && author !== null && typeof author !== 'string')
+      throw E.invalidParams('invalid_params');
+    const own = this.isOwn(ctx, author);
+    const read = ctx.check('files:read');
+    const ownGrant = own ? ctx.check('files:own') : null;
+    if (own ? !ownGrant.ok && !read.ok : !read.ok) {
+      const reasons = [read.reason, ownGrant?.reason];
+      throw E.unauthorized(reasons.includes('disabled') ? 'disabled' : 'unauthorized');
+    }
+    this.requireName(name);
+    const a = own ? ctx.key : author;
+    const entry = this.load(ctx.realm).authors[a]?.[name] || null;
+    if (own && entry?.visibility === 'private' && !ownGrant.ok)
+      throw E.unauthorized(ownGrant.reason);
+    if (!entry || (!own && entry.visibility === 'private')) throw E.invalidParams('not_found');
+    return { entry, author: a, own };
+  }
+
+  /** The dapp's own file, for the methods that only write; `not_found` otherwise. */
+  requireOwn(ctx, name) {
+    this.requireGrant(ctx, 'files:own');
+    this.requireName(name);
+    const entry = this.own(ctx)?.[name];
+    if (!entry) throw E.invalidParams('not_found');
+    return entry;
+  }
+
+  // ---- queries (§4) -----------------------------------------------------------
+
+  /**
+   * The type-named query rule: anything that is not the dapp's own
+   * `author: "self"` query names non-empty `types`, exact or one-family
+   * patterns, never the all-types pattern. Returns the patterns, or null for none.
+   */
+  checkQueryTypes(types, self) {
     if (types !== undefined) {
       if (!Array.isArray(types) || types.some((t) => typeof t !== 'string'))
         throw E.invalidParams('invalid_params', undefined, 'types must be an array of strings');
-      for (const t of types) {
-        if (t === '*/*') {
-          if (root === 'shared' && author !== 'self') throw E.invalidParams('types_required');
-          throw E.invalidParams('invalid_params', undefined, '*/* is not a MIME pattern');
-        }
-        if (!MIME_PATTERN_RE.test(t))
+      if (!self && types.includes('*/*')) throw E.invalidParams('types_required');
+      for (const t of types)
+        if (t === '*/*' || !MIME_PATTERN_RE.test(t))
           throw E.invalidParams('invalid_params', undefined, `${t} is not a MIME pattern`);
-      }
     }
-    if (root === 'shared' && author !== 'self' && (!types || !types.length))
-      throw E.invalidParams('types_required');
-    return types && types.length ? types : null;
+    if (!self && !types?.length) throw E.invalidParams('types_required');
+    return types?.length ? types : null;
+  }
+
+  /** The filters of a `list` or `subscribe`, validated; `self` when it is the dapp's own query. */
+  checkQuery({ prefix, suffix, types, author } = {}) {
+    const self = author === 'self';
+    for (const v of [prefix, suffix, author])
+      if (v !== undefined && v !== null && typeof v !== 'string')
+        throw E.invalidParams('invalid_params');
+    return {
+      self,
+      types: this.checkQueryTypes(types, self),
+      prefix: prefix || null,
+      suffix: suffix || null,
+      author: self ? null : author || null,
+    };
   }
 
   list(ctx, params = {}) {
-    const { root, prefix, suffix, types, author, cursor } = params;
-    this.requireRoot(root);
-    this.readRow(ctx, root);
-    let limit = params.limit === undefined ? LIMITS.LIST_DEFAULT : Number(params.limit);
-    if (!Number.isInteger(limit) || limit < 1) throw E.invalidParams('invalid_params');
-    limit = Math.min(limit, LIMITS.LIST_MAX);
-    const patterns = this.checkQueryTypes(root, types, author);
-    if (prefix !== undefined && typeof prefix !== 'string') throw E.invalidParams('invalid_params');
-    if (suffix !== undefined && typeof suffix !== 'string') throw E.invalidParams('invalid_params');
+    const self = params.author === 'self';
+    this.requireGrant(ctx, self ? 'files:own' : 'files:read');
+    const q = this.checkQuery(params);
+    this.requireVisibility(params.visibility);
+    if (params.visibility !== undefined && !self) throw E.invalidParams('invalid_visibility');
+    const { authors } = this.load(ctx.realm);
     const items = [];
-    const pushIf = (entry, a) => {
-      if (prefix && !entry.name.startsWith(prefix)) return;
-      if (suffix && !entry.name.endsWith(suffix)) return;
-      if (patterns && !matchesAnyPattern(entry.type, patterns)) return;
-      items.push(publicEntry(entry, a));
-    };
-    if (root === 'private') {
-      for (const e of Object.values(this.privateFolder(ctx.key, false) || {})) pushIf(e);
-    } else {
-      const pool = this.sharedPool(ctx.realm);
-      const authors =
-        author === undefined || author === null
-          ? Object.keys(pool)
-          : [this.resolveAuthor(ctx, author)];
-      for (const a of authors) {
-        for (const e of Object.values(pool[a] || {})) pushIf(e, a);
+    for (const a of self ? [ctx.key] : q.author ? [q.author] : Object.keys(authors)) {
+      for (const e of Object.values(authors[a] || {})) {
+        if (!self && e.visibility !== 'shared') continue;
+        if (params.visibility && e.visibility !== params.visibility) continue;
+        if (matchesQuery(q, e.name, e.type)) items.push(publicEntry(e, a));
       }
     }
-    items.sort(
-      (x, y) => (x.author || '').localeCompare(y.author || '') || x.name.localeCompare(y.name)
-    );
-    let offset = 0;
-    if (cursor !== undefined) {
-      try {
-        const c = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8'));
-        if (!Number.isInteger(c.o) || c.o < 0) throw new Error('bad');
-        offset = c.o;
-      } catch {
-        throw E.invalidParams('invalid_cursor');
-      }
-    }
-    const page = items.slice(offset, offset + limit);
-    const out = { items: page };
-    if (offset + limit < items.length) {
-      out.nextCursor = Buffer.from(JSON.stringify({ o: offset + limit })).toString('base64url');
-    }
-    return out;
+    return page(items, params);
   }
 
-  stat(ctx, { root, author, name } = {}) {
-    const { entry, author: a } = this.locate(ctx, root, author, name);
-    return publicEntry(entry, a);
+  stat(ctx, { author, name } = {}) {
+    const f = this.locate(ctx, author, name);
+    return publicEntry(f.entry, f.author);
   }
 
-  async read(ctx, { root, author, name } = {}) {
-    const { entry } = this.locate(ctx, root, author, name);
-    const bytes = await this.readBlob(entry.blob);
+  async read(ctx, { author, name } = {}) {
+    const { entry } = this.locate(ctx, author, name);
+    const bytes = await this.readBlob(ctx.realm, entry.id);
     return { bytes, type: entry.type, cid: entry.cid, size: entry.size, mtime: entry.mtime };
   }
 
@@ -608,53 +433,78 @@ class FilesService extends EventEmitter {
     return { value, cid: r.cid };
   }
 
-  /**
-   * @param {object} ctx
-   * @param {{ root, name, data: Buffer, type, ifMatch?, ifNoneMatch? }} params (data already a Buffer)
-   */
+  // ---- writes (§4) --------------------------------------------------------------
+
+  /** @param {{ name, data: Buffer, type, visibility?, ifMatch?, ifNoneMatch? }} params */
   write(ctx, params = {}) {
     return this.serial(() => this.writeNow(ctx, params));
   }
 
-  async writeNow(ctx, { root, name, data, type, ifMatch, ifNoneMatch } = {}) {
-    this.requireRoot(root);
+  async writeNow(ctx, { name, data, type, visibility, ifMatch, ifNoneMatch } = {}) {
+    this.requireGrant(ctx, 'files:own');
     this.requireName(name);
-    this.writeRow(ctx, root);
+    this.requireVisibility(visibility);
     if (!Buffer.isBuffer(data))
       throw E.invalidParams('invalid_params', undefined, 'data is required');
     const checked = checkDeclaredType(type, data);
     if (!checked.ok) throw E.invalidParams(checked.reason);
-    const author = root === 'shared' ? ctx.key : undefined;
-    const hadBucket = Boolean(this.bucketFor(ctx, root, false));
-    const before = this.bucketFor(ctx, root, true)[name] || null;
+    const before = this.own(ctx)?.[name] || null;
     this.checkConditions(before, ifMatch, ifNoneMatch);
-    this.checkQuota(ctx, root, data.length, before);
-    const rel =
-      root === 'private'
-        ? this.privateRel(ctx.key, name)
-        : this.sharedRel(ctx.realm, ctx.key, name);
-    const cid = await this.writeBlob(rel, data);
-    const files = this.bucketAfterWrite(ctx, root, hadBucket, rel);
+    this.checkQuota(ctx, data.length, before);
+    const blob = await this.writeBlob(ctx.realm, data);
+    return this.put(ctx, blob, {
+      name,
+      type: checked.type,
+      size: data.length,
+      // A new file is shared unless its writer says otherwise; an overwrite
+      // that says nothing keeps the mark.
+      markFor: (existing) => visibility || existing?.visibility || 'shared',
+    });
+  }
+
+  /** The index step of a write or a copy, once the bytes are sealed. */
+  put(ctx, blob, { name, type, size, markFor }) {
+    try {
+      // The grant may have gone while the bytes were sealed (the dapp was
+      // removed or revoked, dev data wiped): nothing is written then.
+      this.requireGrant(ctx, 'files:own');
+    } catch (err) {
+      this.unlinkBlob(ctx.realm, blob.id);
+      throw err;
+    }
+    const { authors } = this.load(ctx.realm);
+    const files = authors[ctx.key] || (authors[ctx.key] = bucket());
     const existing = files[name] || null;
     const now = Date.now();
     const entry = {
+      id: blob.id,
       name,
-      size: data.length,
-      type: checked.type,
-      cid,
+      visibility: markFor(existing),
+      size,
+      type,
+      cid: blob.cid,
       mtime: now,
       ctime: existing ? existing.ctime : now,
-      // The same bytes keep their publication records: the references still serve them.
-      publications: existing && existing.cid === cid ? existing.publications || {} : {},
-      blob: rel,
+      // Records follow the bytes they describe (§8.6).
+      publications: existing?.cid === blob.cid ? existing.publications || {} : {},
     };
     files[name] = entry;
-    this.saveIndex(root);
-    this.changed(ctx, root, author, entry, existing ? 'modified' : 'created');
-    return publicEntry(entry, author);
+    try {
+      this.save(ctx.realm);
+    } catch (err) {
+      if (existing) files[name] = existing;
+      else delete files[name];
+      this.unlinkBlob(ctx.realm, blob.id);
+      throw err;
+    }
+    if (existing) this.unlinkBlob(ctx.realm, existing.id);
+    this.changed(ctx.realm, ctx.key, entry, existing ? 'modified' : 'created', {
+      was: existing?.visibility,
+    });
+    return publicEntry(entry, ctx.key);
   }
 
-  writeJson(ctx, { root, name, value, ifMatch, ifNoneMatch } = {}) {
+  writeJson(ctx, { value, ...rest } = {}) {
     let text;
     try {
       text = JSON.stringify(value);
@@ -666,12 +516,9 @@ class FilesService extends EventEmitter {
     if (text === undefined)
       return Promise.reject(E.invalidParams('invalid_params', undefined, 'value is required'));
     return this.write(ctx, {
-      root,
-      name,
+      ...rest,
       data: Buffer.from(text, 'utf8'),
       type: 'application/json',
-      ifMatch,
-      ifNoneMatch,
     });
   }
 
@@ -687,658 +534,541 @@ class FilesService extends EventEmitter {
     }
   }
 
-  /**
-   * A write that breaks several limits reports the first of
-   * `file_too_large`, `too_many_files`, `dapp_quota`, `pool_quota`
-   * (providers/files.md §7): the dapp's own limits before the pool's, since
-   * the dapp can act on its own files while the pool cap needs the user.
-   */
-  checkQuota(ctx, root, size, existing) {
+  /** The first broken limit, in the order of §7: the dapp's own before the pool's. */
+  checkQuota(ctx, size, existing) {
+    if (size > LIMITS.FILE) throw E.quota('file_too_large', LIMITS.FILE, size);
     const replaced = existing ? existing.size : 0;
-    if (root === 'private') {
-      if (size > LIMITS.PRIVATE_FILE) throw E.quota('file_too_large', LIMITS.PRIVATE_FILE, size);
-      const { used, count } = this.privateUsage(ctx.key);
-      if (!existing && count + 1 > LIMITS.PRIVATE_COUNT)
-        throw E.quota('too_many_files', LIMITS.PRIVATE_COUNT, count + 1);
-      const next = used - replaced + size;
-      if (next > LIMITS.PRIVATE_LIMIT) throw E.quota('dapp_quota', LIMITS.PRIVATE_LIMIT, next);
-      return;
-    }
-    if (size > LIMITS.SHARED_FILE) throw E.quota('file_too_large', LIMITS.SHARED_FILE, size);
-    const allowance = grants.getSharedAllowance(ctx.key);
-    const { used } = this.sharedUsage(ctx.realm, ctx.key);
-    const next = used - replaced + size;
+    const allowance = grants.getAllowance(ctx.key);
+    const next = this.authorUsage(ctx.realm, ctx.key).used - replaced + size;
     if (next > allowance) throw E.quota('dapp_quota', allowance, next);
+    this.checkPool(ctx.realm, size - replaced);
+  }
+
+  checkPool(realm, added) {
     const cap = grants.getPoolCap();
-    const pool = this.poolUsage(ctx.realm).used - replaced + size;
-    if (pool > cap) throw E.quota('pool_quota', cap, pool);
+    const next = this.poolUsage(realm).used + added;
+    if (next > cap) throw E.quota('pool_quota', cap, next);
   }
 
   /**
-   * providers/files.md §8.8: what the storage prompt would show for a shared
-   * write of `size` bytes under `name` (replacing a file of that name if one
-   * exists), or null when no prompt is due: the write fits the allowance, the
-   * allowance already equals the cap (the cap is set in the pane), or the
-   * write would not fit the pool either. Whether the user was asked recently
-   * or has touched the page is the caller's question.
+   * §8.8: what the storage prompt would show for a write of `size` bytes
+   * under `name`, or null when none is due: the write fits the allowance,
+   * the allowance already equals the cap, or the pool has no room either.
    */
   storagePromptFor(ctx, name, size) {
-    let bucketNow;
+    let files;
     try {
-      bucketNow = this.bucketFor(ctx, 'shared', false) || {};
+      files = this.own(ctx) || bucket();
     } catch {
       return null;
     }
-    const replaced = typeof name === 'string' && bucketNow[name] ? bucketNow[name].size : 0;
-    const allowance = grants.getSharedAllowance(ctx.key);
+    const replaced = typeof name === 'string' ? files[name]?.size || 0 : 0;
+    const allowance = grants.getAllowance(ctx.key);
     const cap = grants.getPoolCap();
     if (allowance >= cap) return null;
-    const { used } = this.sharedUsage(ctx.realm, ctx.key);
+    const { used } = this.authorUsage(ctx.realm, ctx.key);
     const needed = used - replaced + size;
     if (needed <= allowance) return null;
-    const pool = this.poolUsage(ctx.realm).used - replaced + size;
-    if (pool > cap) return null;
+    if (this.poolUsage(ctx.realm).used - replaced + size > cap) return null;
     return { allowance, used, size, cap, needed };
   }
 
-  delete(ctx, { root, name } = {}) {
-    this.requireRoot(root);
-    this.requireName(name);
-    this.writeRow(ctx, root);
-    const files =
-      root === 'private'
-        ? this.privateFolder(ctx.key, false)
-        : this.sharedAuthor(ctx.realm, ctx.key, false);
-    const entry = files ? files[name] : null;
-    if (!entry) throw E.invalidParams('not_found');
-    // Index first, blob second: a crash in between leaves an orphan blob,
-    // never an index entry pointing at nothing.
-    delete files[name];
-    this.saveIndex(root);
-    this.unlinkBlob(entry.blob);
-    this.changed(ctx, root, root === 'shared' ? ctx.key : undefined, entry, 'deleted');
+  delete(ctx, { name } = {}) {
+    const entry = this.requireOwn(ctx, name);
+    this.drop(ctx.realm, ctx.key, entry);
     return {};
+  }
+
+  /** Index first, blob second: a crash in between leaves an orphan blob, never a dangling entry. */
+  drop(realm, author, entry) {
+    const { authors } = this.load(realm);
+    delete authors[author][entry.name];
+    try {
+      this.save(realm);
+    } catch (err) {
+      (authors[author] || (authors[author] = bucket()))[entry.name] = entry;
+      throw err;
+    }
+    this.unlinkBlob(realm, entry.id);
+    this.changed(realm, author, entry, 'deleted');
   }
 
   rename(ctx, params = {}) {
     return this.serial(() => this.renameNow(ctx, params));
   }
 
-  async renameNow(ctx, { root, from, to } = {}) {
-    this.requireRoot(root);
-    this.requireName(from);
+  renameNow(ctx, { from, to } = {}) {
+    const entry = this.requireOwn(ctx, from);
     this.requireName(to);
-    this.writeRow(ctx, root);
-    const files = this.bucketFor(ctx, root, false);
-    const entry = files ? files[from] : null;
-    if (!entry) throw E.invalidParams('not_found');
-    const author = root === 'shared' ? ctx.key : undefined;
-    if (from === to) return publicEntry(entry, author);
+    if (from === to) return publicEntry(entry, ctx.key);
+    const files = this.own(ctx);
     if (files[to]) throw E.conflict('exists');
-    // The blob is bound to its path (AAD), so a rename re-seals the bytes.
-    const bytes = await this.readBlob(entry.blob);
-    const rel =
-      root === 'private' ? this.privateRel(ctx.key, to) : this.sharedRel(ctx.realm, ctx.key, to);
-    await this.writeBlob(rel, bytes);
-    const after = this.bucketAfterWrite(ctx, root, true, rel);
-    if (after[from] !== entry || after[to]) {
-      // The source went or the target appeared while the bytes were sealed.
-      this.unlinkBlob(rel);
-      throw E.conflict(after[to] ? 'exists' : 'conflict');
+    const next = { ...entry, name: to, mtime: Date.now() };
+    delete files[from];
+    files[to] = next;
+    try {
+      this.save(ctx.realm);
+    } catch (err) {
+      delete files[to];
+      files[from] = entry;
+      throw err;
     }
-    // §8.6: rename keeps the publication records.
-    const next = { ...entry, name: to, blob: rel, mtime: Date.now() };
-    delete after[from];
-    after[to] = next;
-    this.saveIndex(root);
-    this.unlinkBlob(entry.blob);
-    this.changed(ctx, root, author, next, 'renamed', { from });
-    return publicEntry(next, author);
+    this.changed(ctx.realm, ctx.key, next, 'renamed', { from });
+    return publicEntry(next, ctx.key);
   }
 
   copy(ctx, params = {}) {
     return this.serial(() => this.copyNow(ctx, params));
   }
 
-  async copyNow(ctx, { from, to, ifNoneMatch } = {}) {
-    if (!from || !to) throw E.invalidParams('invalid_params');
-    const src = this.locate(ctx, from.root, from.author, from.name);
-    this.requireRoot(to.root);
+  async copyNow(ctx, { from, to, visibility, ifNoneMatch } = {}) {
+    this.requireGrant(ctx, 'files:own');
+    if (!from || typeof from !== 'object' || !to || typeof to !== 'object')
+      throw E.invalidParams('invalid_params');
+    const src = this.locate(ctx, from.author, from.name);
     this.requireName(to.name);
-    this.writeRow(ctx, to.root);
-    const hadBucket = Boolean(this.bucketFor(ctx, to.root, false));
-    const before = this.bucketFor(ctx, to.root, true)[to.name] || null;
+    this.requireVisibility(visibility);
+    const before = this.own(ctx)?.[to.name] || null;
     this.checkConditions(before, undefined, ifNoneMatch);
-    this.checkQuota(ctx, to.root, src.entry.size, before);
-    const bytes = await this.readBlob(src.entry.blob);
-    const rel =
-      to.root === 'private'
-        ? this.privateRel(ctx.key, to.name)
-        : this.sharedRel(ctx.realm, ctx.key, to.name);
-    await this.writeBlob(rel, bytes);
-    const files = this.bucketAfterWrite(ctx, to.root, hadBucket, rel);
-    const existing = files[to.name] || null;
-    const now = Date.now();
-    const entry = {
+    this.checkQuota(ctx, src.entry.size, before);
+    const { own } = src;
+    const { type, size, visibility: sourceMark } = src.entry;
+    const bytes = await this.readBlob(ctx.realm, src.entry.id);
+    const blob = await this.writeBlob(ctx.realm, bytes);
+    return this.put(ctx, blob, {
       name: to.name,
-      size: bytes.length,
-      type: src.entry.type,
-      cid: src.entry.cid,
-      mtime: now,
-      ctime: existing ? existing.ctime : now,
-      // §8.6: a copy keeps the source's publication records (the same bytes).
-      publications: { ...(src.entry.publications || {}) },
-      blob: rel,
-    };
-    files[to.name] = entry;
-    this.saveIndex(to.root);
-    const author = to.root === 'shared' ? ctx.key : undefined;
-    this.changed(ctx, to.root, author, entry, existing ? 'modified' : 'created');
+      type,
+      size,
+      // An own source's mark always wins, so a private file never becomes
+      // shared by being copied; another author's file is shared under a new
+      // name and keeps the mark of the file it overwrites.
+      markFor: (existing) => visibility || (own ? sourceMark : existing?.visibility || 'shared'),
+    });
+  }
+
+  setVisibility(ctx, { name, visibility } = {}) {
+    const entry = this.requireOwn(ctx, name);
+    if (visibility === undefined) throw E.invalidParams('invalid_visibility');
+    this.requireVisibility(visibility);
+    return this.mark(ctx.realm, ctx.key, entry, visibility);
+  }
+
+  mark(realm, author, entry, visibility) {
+    const was = entry.visibility;
+    if (was !== visibility) {
+      entry.visibility = visibility;
+      try {
+        this.save(realm);
+      } catch (err) {
+        entry.visibility = was;
+        throw err;
+      }
+      this.changed(realm, author, entry, 'visibility', { was });
+    }
     return publicEntry(entry, author);
   }
 
-  /**
-   * providers/files.md §8.6: a dapp-reported publication record on its own
-   * file, `verified: false`, one per provider, replaced by a later one.
-   */
-  setPublication(ctx, { root, name, provider, ref } = {}) {
-    this.requireRoot(root);
+  /** §8.6: a dapp-reported record on its own file, one per provider, replaced by a later one. */
+  setPublication(ctx, { name, provider, ref } = {}) {
+    this.requireGrant(ctx, 'files:own');
     this.requireName(name);
-    this.writeRow(ctx, root);
-    const spec = typeof provider === 'string' ? PUBLICATION_PROVIDERS[provider] : null;
+    const spec =
+      typeof provider === 'string' && Object.hasOwn(PUBLICATION_PROVIDERS, provider)
+        ? PUBLICATION_PROVIDERS[provider]
+        : null;
     if (!spec) throw E.invalidParams('unknown_provider');
     if (!spec.isRef(ref)) throw E.invalidParams('invalid_reference');
-    const files =
-      root === 'private'
-        ? this.privateFolder(ctx.key, false)
-        : this.sharedAuthor(ctx.realm, ctx.key, false);
-    const entry = files ? files[name] : null;
-    if (!entry) throw E.invalidParams('not_found');
-    if (!entry.publications) entry.publications = {};
-    entry.publications[provider] = { ref: spec.normalise(ref), at: Date.now(), verified: false };
-    this.saveIndex(root);
-    const author = root === 'shared' ? ctx.key : undefined;
-    this.changed(ctx, root, author, entry, 'published', {
-      publication: { ...entry.publications[provider], provider },
+    const entry = this.requireOwn(ctx, name);
+    this.publish(ctx.realm, ctx.key, entry, provider, spec.normalise(ref), false);
+    return publicEntry(entry, ctx.key);
+  }
+
+  publish(realm, author, entry, provider, ref, verified) {
+    const record = { ref, at: Date.now(), verified };
+    entry.publications = { ...entry.publications, [provider]: record };
+    this.save(realm);
+    this.changed(realm, author, entry, 'published', { publication: { ...record, provider } });
+  }
+
+  /**
+   * A verified record on every file of `key` whose CID matches: the
+   * provider's own main-process publish path saw the bytes
+   * (providers/swarm.md §10 item 5). Sealed, there is no index to match.
+   */
+  markPublishedByCid(key, cid, ref, provider = 'swarm') {
+    const spec = PUBLICATION_PROVIDERS[provider];
+    if (!spec || !spec.isRef(ref) || !this.readable()) return [];
+    const realm = realmOfKey(key);
+    let files;
+    try {
+      files = this.load(realm).authors[key];
+    } catch {
+      return [];
+    }
+    const hits = Object.values(files || {}).filter((e) => e.cid === cid);
+    for (const e of hits) this.publish(realm, key, e, provider, spec.normalise(ref), true);
+    return hits.map((e) => e.name);
+  }
+
+  // ---- the user's side (freedom://files, removal) ----------------------------------
+
+  /** Every file of a realm, of every author and either mark. */
+  userList(realm = 'web') {
+    const out = [];
+    for (const [author, files] of Object.entries(this.load(realm).authors))
+      for (const e of Object.values(files)) out.push({ ...publicEntry(e, author), ctime: e.ctime });
+    return out;
+  }
+
+  /** Private files a signing-key change set aside (§8.11). */
+  userListHeld(realm = 'web') {
+    const out = [];
+    for (const [owner, list] of Object.entries(this.load(realm).held))
+      for (const e of list)
+        out.push({ ...publicEntry(e, undefined), owner, id: e.id, ctime: e.ctime });
+    return out;
+  }
+
+  entryOf(realm, author, name) {
+    return this.load(realm).authors[author]?.[name] || null;
+  }
+
+  userDelete(realm, author, name) {
+    const entry = this.entryOf(realm, author, name);
+    if (!entry) return false;
+    this.drop(realm, author, entry);
+    return true;
+  }
+
+  /** The user may re-mark a dapp's file; `user` and `agent` files are always shared (§8.1). */
+  userSetVisibility(realm, author, name, visibility) {
+    this.requireVisibility(visibility);
+    const entry = this.entryOf(realm, author, name);
+    if (!entry || !visibility || SPECIAL_AUTHORS.has(author)) return false;
+    this.mark(realm, author, entry, visibility);
+    return true;
+  }
+
+  async userRead(realm, author, name) {
+    const entry = this.entryOf(realm, author, name);
+    if (!entry) return null;
+    return { entry: publicEntry(entry, author), bytes: await this.readBlob(realm, entry.id) };
+  }
+
+  heldEntry(realm, owner, id) {
+    return (this.load(realm).held[owner] || []).find((e) => e.id === id) || null;
+  }
+
+  async userReadHeld(realm, owner, id) {
+    const entry = this.heldEntry(realm, owner, id);
+    if (!entry) return null;
+    return { entry: publicEntry(entry, undefined), bytes: await this.readBlob(realm, entry.id) };
+  }
+
+  userDeleteHeld(realm, owner, id) {
+    if (!this.heldEntry(realm, owner, id)) return false;
+    const { held } = this.load(realm);
+    held[owner] = held[owner].filter((e) => e.id !== id);
+    this.save(realm);
+    this.unlinkBlob(realm, id);
+    return true;
+  }
+
+  /** Adds a file from disk with author `user`, shared; the dev pool is closed to it (§8.1). */
+  userAdd(filePath) {
+    return this.serial(async () => {
+      const name = path.basename(filePath).normalize('NFC');
+      if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
+      let data;
+      try {
+        data = fs.readFileSync(filePath);
+      } catch (err) {
+        throw ioError(err);
+      }
+      if (this.entryOf('web', 'user', name)) throw E.conflict('exists');
+      return this.addSpecial('user', name, sniff(data) || guessTypeFromName(name), data);
+    });
+  }
+
+  /** Freedom Agent's add (§9.4): overwrites the Agent's own file of that name and no one else's. */
+  agentAdd({ name, type, data } = {}) {
+    return this.serial(async () => {
+      if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
+      if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
+      const checked = checkDeclaredType(type, data);
+      if (!checked.ok) throw E.invalidParams(checked.reason);
+      return this.addSpecial('agent', name, checked.type, data);
+    });
+  }
+
+  async addSpecial(author, name, type, data) {
+    if (data.length > LIMITS.FILE) throw E.quota('file_too_large', LIMITS.FILE, data.length);
+    const before = this.entryOf('web', author, name);
+    this.checkPool('web', data.length - (before?.size || 0));
+    const blob = await this.writeBlob('web', data);
+    const { authors } = this.load('web');
+    const files = authors[author] || (authors[author] = bucket());
+    const existing = files[name] || null;
+    const now = Date.now();
+    const entry = {
+      id: blob.id,
+      name,
+      visibility: 'shared',
+      size: data.length,
+      type,
+      cid: blob.cid,
+      mtime: now,
+      ctime: existing ? existing.ctime : now,
+      publications: existing?.cid === blob.cid ? existing.publications || {} : {},
+    };
+    files[name] = entry;
+    this.save('web');
+    if (existing) this.unlinkBlob('web', existing.id);
+    this.changed('web', author, entry, existing ? 'modified' : 'created', {
+      was: existing?.visibility,
     });
     return publicEntry(entry, author);
   }
 
-  getQuota(ctx, { root } = {}) {
-    this.requireRoot(root);
-    return this.quotaFor(ctx, root);
-  }
-
-  // ---- verified publication records (providers/files.md §8.6) ---------------
-
-  /**
-   * Writes `provider`'s record, `verified: true`, on every file of `key`
-   * (either root, authored by it) whose CID matches: the provider's own
-   * main-process publish path saw the bytes. A root whose key is not in
-   * memory is skipped (providers/swarm.md §10 item 5).
-   */
-  markPublishedByCid(key, cid, ref, provider = 'swarm') {
-    const spec = PUBLICATION_PROVIDERS[provider];
-    if (!spec || !spec.isRef(ref)) return [];
-    const realm = key.startsWith('dev:') ? 'dev' : 'web';
-    const hits = [];
-    const stamp = { ref: spec.normalise(ref), at: Date.now(), verified: true };
-    for (const root of ROOTS) {
-      if (!this.readable(root)) continue;
-      let files;
-      try {
-        files =
-          root === 'private'
-            ? this.privateFolder(key, false)
-            : this.sharedAuthor(realm, key, false);
-      } catch {
-        continue;
-      }
-      for (const e of Object.values(files || {})) {
-        if (e.cid !== cid) continue;
-        if (!e.publications) e.publications = {};
-        e.publications[provider] = { ...stamp };
-        hits.push({ root, entry: e });
-      }
-      if (hits.some((h) => h.root === root)) this.saveIndex(root);
-    }
-    for (const h of hits) {
-      this.emit('changed', {
-        realm,
-        root: h.root,
-        owner: key,
-        author: key,
-        name: h.entry.name,
-        kind: 'published',
-        cid: h.entry.cid,
-        type: h.entry.type,
-        publication: { ...h.entry.publications[provider], provider },
-      });
-    }
-    return hits.map((h) => h.entry.name);
-  }
-
-  // ---- user operations (freedom://files, removal) ---------------------------
-
-  /** Every shared file of a realm with its author, for the explorer. */
-  userListShared(realm = 'web') {
-    const pool = this.sharedPool(realm);
-    const out = [];
-    for (const [author, files] of Object.entries(pool)) {
-      for (const e of Object.values(files)) out.push({ ...publicEntry(e, author), ctime: e.ctime });
-    }
-    return out;
-  }
-
-  /**
-   * Private folders: usage per dapp key, from the index when the private
-   * key is in memory and from the plain counters otherwise (§10.5), with
-   * whether the contents can be opened right now.
-   */
-  userListPrivate() {
-    const readable = this.readable('private');
-    const keys = readable
-      ? (this.ensureOpen('private'), Object.keys(this.index.private))
-      : Object.keys(this.loadCounters().private).filter(
-          (k) => !this.loadCounters().privateTombstones.includes(k)
-        );
-    return keys.map((key) => ({ key, ...this.privateUsage(key), readable }));
-  }
-
-  userListPrivateFiles(key) {
-    return Object.values(this.privateFolder(key, false) || {}).map((e) => ({
-      ...publicEntry(e),
-      ctime: e.ctime,
-    }));
-  }
-
   usageFor(key) {
-    const realm = key.startsWith('dev:') ? 'dev' : 'web';
-    const p = this.privateUsage(key);
-    const s = this.sharedUsage(realm, key);
+    const realm = realmOfKey(key);
+    const u = this.authorUsage(realm, key);
+    const held = this.figures(realm).held[key] || ZERO;
     return {
-      privateUsed: p.used,
-      privateCount: p.count,
-      privateLimit: LIMITS.PRIVATE_LIMIT,
-      sharedUsed: s.used,
-      sharedCount: s.count,
-      sharedAllowance: grants.getSharedAllowance(key),
+      sharedUsed: u.shared.used,
+      sharedCount: u.shared.count,
+      privateUsed: u.private.used,
+      privateCount: u.private.count,
+      heldUsed: held.used,
+      heldCount: held.count,
+      used: u.used,
+      allowance: grants.getAllowance(key),
     };
   }
 
   summary(realm = 'web') {
-    let privateTotal = 0;
-    const keys = this.index.private
-      ? Object.keys(this.index.private)
-      : Object.keys(this.loadCounters().private);
-    for (const key of keys) {
-      if ((key.startsWith('dev:') ? 'dev' : 'web') === realm)
-        privateTotal += this.privateUsage(key).used;
-    }
     const pool = this.poolUsage(realm);
+    return { poolUsed: pool.used, poolCount: pool.count, poolCap: grants.getPoolCap() };
+  }
+
+  // ---- removal and signing-key change (§8.10, §8.11) ----------------------------------
+
+  /**
+   * The dapp's private and held files go; its shared ones too when the user
+   * asked. Sealed (or with a damaged index) the host cannot tell whose files
+   * are whose, so this is recorded and applied at the next unseal.
+   */
+  removeDapp(key, { removeShared = false } = {}) {
+    if (this.state() !== 'open') {
+      this.defer({ op: 'remove', key, removeShared: Boolean(removeShared) });
+      return { deferred: true };
+    }
+    const realm = realmOfKey(key);
+    const ix = this.load(realm);
+    const files = Object.values(ix.authors[key] || {});
+    const going = files.filter((e) => removeShared || e.visibility === 'private');
+    const held = ix.held[key] || [];
+    if (!going.length && !held.length) return { private: 0, shared: 0, held: 0 };
+    for (const e of going) delete ix.authors[key][e.name];
+    delete ix.held[key];
+    this.save(realm);
+    for (const e of [...going, ...held]) this.unlinkBlob(realm, e.id);
+    for (const e of going) this.changed(realm, key, e, 'deleted');
     return {
-      privateTotal,
-      poolUsed: pool.used,
-      poolCount: pool.count,
-      poolCap: grants.getPoolCap(),
+      private: going.filter((e) => e.visibility === 'private').length,
+      shared: going.filter((e) => e.visibility === 'shared').length,
+      held: held.length,
     };
   }
 
-  userDeleteShared(realm, author, name) {
-    const files = this.sharedAuthor(realm, author, false);
-    const entry = files ? files[name] : null;
-    if (!entry) return false;
-    delete files[name];
-    if (Object.keys(files).length === 0) delete this.sharedPool(realm)[author];
-    this.saveIndex('shared');
-    this.unlinkBlob(entry.blob);
-    this.emit('changed', {
-      realm,
-      root: 'shared',
-      author,
-      name: entry.name,
-      kind: 'deleted',
-      cid: entry.cid,
-      type: entry.type,
-    });
-    return true;
+  /**
+   * A signing-key change (§8.11): the re-added dapp owns no files. Private
+   * ones are held for the user alone, outside any namespace; shared ones
+   * become the user's, which their readers see as a delete and a create.
+   */
+  holdDapp(key) {
+    if (this.state() !== 'open') {
+      this.defer({ op: 'hold', key });
+      return { deferred: true };
+    }
+    const realm = realmOfKey(key);
+    const ix = this.load(realm);
+    const files = Object.values(ix.authors[key] || {});
+    if (!files.length) return { private: 0, shared: 0 };
+    delete ix.authors[key];
+    const user = ix.authors.user || (ix.authors.user = bucket());
+    const moved = [];
+    for (const e of files) {
+      if (e.visibility === 'private') {
+        (ix.held[key] || (ix.held[key] = [])).push(e);
+        continue;
+      }
+      const name = freeName(user, e.name);
+      const next = { ...e, name };
+      user[name] = next;
+      moved.push([e, next]);
+    }
+    this.save(realm);
+    for (const [before, after] of moved) {
+      this.changed(realm, key, before, 'deleted');
+      this.changed(realm, 'user', after, 'created');
+    }
+    return { private: files.length - moved.length, shared: moved.length };
   }
 
-  userDeletePrivate(key, name) {
-    const files = this.privateFolder(key, false);
-    const entry = files ? files[name] : null;
-    if (!entry) return false;
-    delete files[name];
-    this.saveIndex('private');
-    this.unlinkBlob(entry.blob);
-    this.emit('changed', {
-      realm: key.startsWith('dev:') ? 'dev' : 'web',
-      root: 'private',
-      owner: key,
-      author: key,
-      name: entry.name,
-      kind: 'deleted',
-      cid: entry.cid,
-      type: entry.type,
-    });
-    return true;
+  deferredPath() {
+    const id = this.store.currentId();
+    return id ? path.join(id, 'deferred.json') : null;
   }
 
-  /** Adds a file from disk to the shared pool with author `user` (or `agent`). */
-  userAddShared(realm, filePath, author = 'user') {
-    return this.serial(() => this.userAddSharedNow(realm, filePath, author));
+  defer(op) {
+    const rel = this.deferredPath();
+    if (!rel) return;
+    const ops = this.store.readPlain(rel)?.ops || [];
+    this.store.writePlain(rel, { ops: [...ops, op] });
+    if (op.op !== 'remove') return;
+    // The figures follow at once; the files at the next unseal.
+    const realm = realmOfKey(op.key);
+    const c = this.counters(realm);
+    delete c.held[op.key];
+    if (op.removeShared) delete c.authors[op.key];
+    else if (c.authors[op.key]) delete c.authors[op.key].private;
+    this.writeCounters(realm, c);
   }
 
-  async userAddSharedNow(realm, filePath, author) {
-    if (!SPECIAL_AUTHORS.has(author)) throw E.invalidParams('invalid_params');
-    const name = path.basename(filePath).normalize('NFC');
-    if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
-    let data;
+  applyDeferred() {
+    const rel = this.deferredPath();
+    const ops = rel ? this.store.readPlain(rel)?.ops : null;
+    if (!ops?.length || this.state() !== 'open') return;
     try {
-      data = fs.readFileSync(filePath);
+      for (const op of ops) {
+        if (op.op === 'remove') this.removeDapp(op.key, op);
+        else if (op.op === 'hold') this.holdDapp(op.key);
+      }
+      this.store.writePlain(rel, { ops: [] });
     } catch (err) {
-      throw ioError(err);
-    }
-    if (data.length > LIMITS.SHARED_FILE)
-      throw E.quota('file_too_large', LIMITS.SHARED_FILE, data.length);
-    const files = this.sharedAuthor(realm, author, true);
-    if (files[name]) throw E.conflict('exists');
-    const cap = grants.getPoolCap();
-    const pool = this.poolUsage(realm).used + data.length;
-    if (pool > cap) throw E.quota('pool_quota', cap, pool);
-    const type = sniff(data) || guessTypeFromName(name);
-    const rel = this.sharedRel(realm, author, name);
-    const cid = await this.writeBlob(rel, data);
-    if (files[name]) {
-      this.unlinkBlob(rel);
-      throw E.conflict('exists');
-    }
-    const now = Date.now();
-    const entry = {
-      name,
-      size: data.length,
-      type,
-      cid,
-      mtime: now,
-      ctime: now,
-      publications: {},
-      blob: rel,
-    };
-    files[name] = entry;
-    this.saveIndex('shared');
-    this.emit('changed', {
-      realm,
-      root: 'shared',
-      author,
-      name,
-      kind: 'created',
-      cid: entry.cid,
-      type,
-    });
-    return publicEntry(entry, author);
-  }
-
-  /**
-   * Freedom Agent's add (providers/files.md §9.4): author `agent`, pool quota
-   * only, create-only unless the existing file is the Agent's own.
-   */
-  agentAddShared(realm, params = {}) {
-    return this.serial(() => this.agentAddSharedNow(realm, params));
-  }
-
-  async agentAddSharedNow(realm, { name, type, data } = {}) {
-    if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
-    if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
-    const checked = checkDeclaredType(type, data);
-    if (!checked.ok) throw E.invalidParams(checked.reason);
-    if (data.length > LIMITS.SHARED_FILE)
-      throw E.quota('file_too_large', LIMITS.SHARED_FILE, data.length);
-    const author = 'agent';
-    // Create-only across authors: a name another dapp or the user holds is a
-    // clash (§9.4), whatever the Agent's own bucket says.
-    const pool = this.sharedPool(realm);
-    for (const other of Object.keys(pool)) {
-      if (other !== author && pool[other][name]) throw E.conflict('exists');
-    }
-    const files = this.sharedAuthor(realm, author, true);
-    const existing = files[name] || null;
-    const cap = grants.getPoolCap();
-    const poolNext = this.poolUsage(realm).used - (existing ? existing.size : 0) + data.length;
-    if (poolNext > cap) throw E.quota('pool_quota', cap, poolNext);
-    const rel = this.sharedRel(realm, author, name);
-    const cid = await this.writeBlob(rel, data);
-    const now = Date.now();
-    const entry = {
-      name,
-      size: data.length,
-      type: checked.type,
-      cid,
-      mtime: now,
-      ctime: existing ? existing.ctime : now,
-      publications: {},
-      blob: rel,
-    };
-    files[name] = entry;
-    this.saveIndex('shared');
-    this.emit('changed', {
-      realm,
-      root: 'shared',
-      author,
-      name,
-      kind: existing ? 'modified' : 'created',
-      cid: entry.cid,
-      type: entry.type,
-    });
-    return publicEntry(entry, author);
-  }
-
-  /** The index entry of a shared file without its bytes, or null. */
-  userStatShared(realm, author, name) {
-    const entry = (this.sharedAuthor(realm, author, false) || {})[name];
-    return entry ? publicEntry(entry, author) : null;
-  }
-
-  /** Decrypted bytes of a file for export. */
-  async userReadShared(realm, author, name) {
-    const entry = (this.sharedAuthor(realm, author, false) || {})[name];
-    if (!entry) return null;
-    return { entry: publicEntry(entry, author), bytes: await this.readBlob(entry.blob) };
-  }
-
-  async userReadPrivate(key, name) {
-    const entry = (this.privateFolder(key, false) || {})[name];
-    if (!entry) return null;
-    return { entry: publicEntry(entry), bytes: await this.readBlob(entry.blob) };
-  }
-
-  /**
-   * Unlinks a dapp's private folder (removal, §8.4). While the private index
-   * is unreadable (the vault locked or sealed) the folder's blobs go now and
-   * the index entry is dropped the next time the index loads (a tombstone,
-   * §6.11: no per-file events, the dapp finds it empty after unlock).
-   */
-  removePrivateFolder(key) {
-    const realm = key.startsWith('dev:') ? 'dev' : 'web';
-    if (!this.readable('private')) {
-      const c = this.loadCounters();
-      const had = c.private[key] ? c.private[key].count : 0;
-      if (!c.private[key] && !fs.existsSync(path.join(this.root(), 'private', sha256hex(key))))
-        return 0;
-      delete c.private[key];
-      if (!c.privateTombstones.includes(key)) c.privateTombstones.push(key);
-      this.saveCounters();
-      this.rmPrivateDir(key);
-      return had;
-    }
-    const files = this.privateFolder(key, false);
-    if (!files) return 0;
-    const entries = Object.values(files);
-    delete this.index.private[key];
-    this.saveIndex('private');
-    for (const e of entries) this.unlinkBlob(e.blob);
-    this.rmPrivateDir(key);
-    for (const e of entries) {
-      this.emit('changed', {
-        realm,
-        root: 'private',
-        owner: key,
-        author: key,
-        name: e.name,
-        kind: 'deleted',
-        cid: e.cid,
-        type: e.type,
-      });
-    }
-    return entries.length;
-  }
-
-  rmPrivateDir(key) {
-    try {
-      fs.rmSync(path.join(this.root(), 'private', sha256hex(key)), {
-        recursive: true,
-        force: true,
-      });
-    } catch {
-      /* best effort */
+      console.error('[dapps/files] deferred removal failed:', err?.message || err);
     }
   }
 
-  /** Deletes every shared file authored by `key` (removal, when the user asks). */
-  removeSharedByAuthor(key) {
-    const realm = key.startsWith('dev:') ? 'dev' : 'web';
-    const files = this.sharedAuthor(realm, key, false);
-    if (!files) return 0;
-    const entries = Object.values(files);
-    delete this.sharedPool(realm)[key];
-    this.saveIndex('shared');
-    for (const e of entries) this.unlinkBlob(e.blob);
-    for (const e of entries) {
-      this.emit('changed', {
-        realm,
-        root: 'shared',
-        author: key,
-        name: e.name,
-        kind: 'deleted',
-        cid: e.cid,
-        type: e.type,
-      });
-    }
-    return entries.length;
-  }
-
-  /**
-   * Wipes every dev-realm folder and the dev pool (§3.6). Never gated by the
-   * vault (§6.11): a root whose index is unreadable is wiped through its
-   * tombstone when it next loads.
-   */
+  /** Every dev-realm file, under every identity (SPEC.md §3.6, §10.8). */
   wipeDev() {
-    const privateKeys = this.readable('private')
-      ? (this.ensureOpen('private'), Object.keys(this.index.private))
-      : Object.keys(this.loadCounters().private);
-    for (const key of privateKeys) {
-      if (key.startsWith('dev:')) this.removePrivateFolder(key);
+    const current = this.store.currentId();
+    for (const id of [...(current ? [current] : []), ...this.store.previousIds()]) {
+      this.store.remove(path.join(this.store.root(), id, 'dev'));
+      const rel = path.join(id, 'counters.json');
+      const c = this.store.readPlain(rel);
+      if (c) this.store.writePlain(rel, { ...c, dev: { authors: {}, held: {} } });
     }
-    if (this.readable('shared')) {
-      this.ensureOpen('shared');
-      for (const files of Object.values(this.index.shared.dev)) {
-        for (const e of Object.values(files)) this.unlinkBlob(e.blob);
-      }
-      this.index.shared.dev = bucket();
-      this.saveIndex('shared');
-    } else {
-      const c = this.loadCounters();
-      c.shared.dev = bucket();
-      c.sharedDevWipe = true;
-      this.saveCounters();
-      try {
-        fs.rmSync(path.join(this.root(), 'shared', 'dev'), { recursive: true, force: true });
-      } catch {
-        /* best effort */
-      }
-    }
+    delete this.index.dev;
   }
 
-  /**
-   * §6.11: a root left by a previous identity is deleted whole from the
-   * explorer; the host wipes nothing on its own.
-   */
-  purgePreviousIdentity(root) {
-    this.requireRoot(root);
-    if (!this.undecryptable[root]) return false;
-    try {
-      fs.rmSync(this.indexPath(root), { force: true });
-      fs.rmSync(path.join(this.root(), root), { recursive: true, force: true });
-    } catch (err) {
-      throw ioError(err);
-    }
-    const c = this.loadCounters();
-    if (root === 'private') {
-      c.private = bucket();
-      c.privateTombstones = [];
-    } else {
-      c.shared = { web: bucket(), dev: bucket() };
-      c.sharedDevWipe = false;
-    }
-    this.saveCounters();
-    this.undecryptable[root] = false;
-    this.index[root] = null;
-    return true;
+  // ---- a previous identity (SPEC.md §6.11) -----------------------------------------------
+
+  /** What other recovery phrases encrypted: one aggregate figure, outside every quota. */
+  previousIdentity() {
+    const out = { used: 0, count: 0 };
+    for (const id of this.store.previousIds())
+      for (const realm of REALMS) {
+        const c = this.counters(realm, id);
+        for (const a of Object.values(c.authors))
+          for (const m of MARKS) {
+            out.used += a[m]?.used || 0;
+            out.count += a[m]?.count || 0;
+          }
+        for (const h of Object.values(c.held)) {
+          out.used += h.used || 0;
+          out.count += h.count || 0;
+        }
+      }
+    return out.count ? out : null;
   }
 
-  changed(ctx, root, author, entry, kind, extra = {}) {
+  purgePreviousIdentity() {
+    for (const id of this.store.previousIds()) this.store.remove(path.join(this.store.root(), id));
+  }
+
+  // ---- events (§5) --------------------------------------------------------------------------
+
+  /** One change; core.js decides what each subscriber may see of it. `was` is the mark before it. */
+  changed(realm, author, entry, kind, { was, ...extra } = {}) {
     this.emit('changed', {
-      realm: ctx.realm,
-      root,
-      owner: ctx.key,
-      author: root === 'shared' ? author : ctx.key,
+      realm,
+      author,
       name: entry.name,
       kind,
       cid: entry.cid,
       type: entry.type,
+      visibility: entry.visibility,
+      was: was || entry.visibility,
       ...extra,
     });
   }
 
   _reset() {
-    this.index = { private: null, shared: null };
-    this.keys = { private: null, shared: null };
-    this.undecryptable = { private: false, shared: false };
-    this.counters = null;
+    this.index = bucket();
+    this.openId = null;
+    this.store.reset();
   }
 }
 
-/** A fixed message to the page; the system's own text (it carries paths) goes to the log only. */
-function ioError(err) {
-  const code = err && err.code;
-  console.warn('[dapps/files] I/O error:', err?.message || err);
-  if (code === 'ENOSPC') return E.internal('disk_full', 'The disk is full');
-  return E.internal('io_error', 'The file store could not complete the operation');
-}
-
-function bucket() {
-  return Object.create(null);
-}
-
-function sumBucket(files) {
+function sum(entries) {
   let used = 0;
   let count = 0;
-  for (const e of Object.values(files || {})) {
+  for (const e of entries) {
     used += e.size;
     count++;
   }
   return { used, count };
 }
 
-/** A null-prototype copy of a map of maps (keys → buckets) read from JSON. */
-function bucketMap(obj) {
-  const out = bucket();
-  if (!obj || typeof obj !== 'object') return out;
-  for (const k of Object.keys(obj)) {
-    const v = obj[k];
-    if (!v || typeof v !== 'object') continue;
-    out[k] = Object.assign(bucket(), v);
-  }
+function byMark(files) {
+  const out = {};
+  for (const m of MARKS) out[m] = sum(Object.values(files).filter((e) => e.visibility === m));
   return out;
+}
+
+function matchesQuery(q, name, type) {
+  if (q.prefix && !name.startsWith(q.prefix)) return false;
+  if (q.suffix && !name.endsWith(q.suffix)) return false;
+  return !q.types || matchesAnyPattern(type, q.types);
+}
+
+/** One page of a listing, sorted by author and name; offset cursors (SPEC.md §7.9). */
+function page(items, { limit, cursor } = {}) {
+  let n = limit === undefined ? LIMITS.LIST_DEFAULT : Number(limit);
+  if (!Number.isInteger(n) || n < 1) throw E.invalidParams('invalid_params');
+  n = Math.min(n, LIMITS.LIST_MAX);
+  items.sort((x, y) => x.author.localeCompare(y.author) || x.name.localeCompare(y.name));
+  let offset = 0;
+  if (cursor !== undefined) {
+    try {
+      offset = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8')).o;
+      if (!Number.isInteger(offset) || offset < 0) throw new Error('bad');
+    } catch {
+      throw E.invalidParams('invalid_cursor');
+    }
+  }
+  const out = { items: items.slice(offset, offset + n) };
+  if (offset + n < items.length)
+    out.nextCursor = Buffer.from(JSON.stringify({ o: offset + n })).toString('base64url');
+  return out;
+}
+
+/** `name`, or the first numbered variant of it that is free (§8.11). */
+function freeName(files, name) {
+  if (!files[name]) return name;
+  const ext = path.extname(name);
+  const stem = name.slice(0, name.length - ext.length);
+  for (let i = 2; ; i++) {
+    let base = stem;
+    let candidate = `${base} (${i})${ext}`;
+    while (Buffer.byteLength(candidate, 'utf8') > 255 && base) {
+      base = [...base].slice(0, -1).join('');
+      candidate = `${base} (${i})${ext}`;
+    }
+    if (!files[candidate]) return candidate;
+  }
 }
 
 const EXT_TYPES = {
@@ -1357,4 +1087,11 @@ function guessTypeFromName(name) {
 
 const filesService = new FilesService();
 
-module.exports = { filesService, FilesService, LIMITS, PUBLICATION_PROVIDERS, MIME_PATTERN_RE };
+module.exports = {
+  filesService,
+  FilesService,
+  LIMITS,
+  PUBLICATION_PROVIDERS,
+  matchesQuery,
+  page,
+};

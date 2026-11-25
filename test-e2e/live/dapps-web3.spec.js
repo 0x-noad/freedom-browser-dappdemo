@@ -71,7 +71,7 @@ test.describe('live window.dapp on web3://', () => {
       `(async () => {
         const out = { dapp: typeof window.dapp, fetch: typeof window.dapp?.fetch };
         out.manifest = await window.dapp.getManifest().then(() => 'resolved', (e) => e.code + ' ' + (e.data && e.data.reason));
-        out.request = await window.dapp.requestCapabilities({ capabilities: [{ id: 'files:private' }] }).then(() => 'resolved', (e) => e.code + ' ' + (e.data && e.data.reason));
+        out.request = await window.dapp.requestCapabilities({ capabilities: [{ id: 'files:own' }] }).then(() => 'resolved', (e) => e.code + ' ' + (e.data && e.data.reason));
         out.providers = await window.dapp.getProviders().then((p) => p.providers.map((x) => x.id).sort(), (e) => e.code);
         return out;
       })()`

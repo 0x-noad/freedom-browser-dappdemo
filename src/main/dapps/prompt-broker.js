@@ -90,20 +90,21 @@ class PromptBroker {
     this.pending.delete(token);
     if (this.byHost.get(entry.hostId) === token) this.byHost.delete(entry.hostId);
     if (error) {
-      try {
-        if (!entry.host.isDestroyed())
-          entry.host.send('dapps:prompt-withdrawn', {
-            token,
-            reason: error.data?.reason || 'error',
-          });
-      } catch {
-        /* window gone */
-      }
+      this.withdraw(entry, error.data?.reason || 'error');
       entry.reject(error);
     } else {
       entry.resolve(answer);
     }
     return true;
+  }
+
+  withdraw(entry, reason) {
+    try {
+      if (!entry.host.isDestroyed())
+        entry.host.send('dapps:prompt-withdrawn', { token: entry.token, reason });
+    } catch {
+      /* window gone */
+    }
   }
 
   /** The chrome's answer for a token; only the window that drew the sheet may answer it. */
@@ -132,11 +133,17 @@ class PromptBroker {
     return token ? this.pending.get(token) : null;
   }
 
-  /** Settles every pending prompt of `kind` with `answer`: an unlock or an identity that came from elsewhere (§6.11). */
+  /**
+   * Settles every pending prompt of `kind` with `answer`: an unlock that came
+   * from elsewhere (§6.11). The chrome did not answer, so it is told.
+   */
   settleKind(kind, answer) {
     let n = 0;
-    for (const [token, entry] of this.pending) {
-      if (entry.kind === kind && this.settle(token, answer, null)) n++;
+    for (const [token, entry] of [...this.pending]) {
+      if (entry.kind !== kind) continue;
+      if (!this.settle(token, answer, null)) continue;
+      n++;
+      this.withdraw(entry, 'settled');
     }
     return n;
   }

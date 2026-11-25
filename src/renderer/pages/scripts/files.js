@@ -1,4 +1,4 @@
-// freedom://files: the files explorer (providers/files.md §9.3). freedomAPI
+// freedom://files: the files explorer (SPEC.md §10.5, providers/files.md §9.3). freedomAPI
 // is exposed by webview-preload.js; the store lives in src/main/dapps.
 
 (function () {
@@ -26,10 +26,10 @@
     return n;
   };
 
-  let shared = [];
+  // Every file of both realms, and what a signing-key change set aside.
+  let items = [];
+  let held = [];
   let selected = new Set();
-  let realm = 'web';
-  let privateKey = null;
   let authorFilter = '';
   let inspected = null;
   // The providers' display names for the location column and the inspector
@@ -65,7 +65,8 @@
       else dd.textContent = v;
       facts.appendChild(dd);
     };
-    if (f.author !== undefined) fact('Author', f.author, true);
+    fact('Author', f.author, true);
+    fact('Visibility', f.visibility);
     fact('Type', f.type, true);
     fact('Size', fmtBytes(f.size));
     fact('CID', f.cid, true);
@@ -109,171 +110,242 @@
     return Boolean(r && !r.refused);
   }
 
-  /** The vault's standing across the page: sealed, and roots left by a previous identity. */
-  function renderIdentity(state, identity) {
+  /** The vault's standing (§10.7) and the previous identity's entry (§6.11). */
+  function renderIdentity(r) {
     const notice = $('identity-notice');
     notice.replaceChildren();
-    const sealed = identity && identity.exists && identity.sealed;
-    notice.classList.toggle('hidden', !sealed && identity?.exists !== false);
-    if (identity && identity.exists === false) {
-      notice.appendChild(
-        document.createTextNode('No identity yet: dapp files are kept under your identity, and nothing can be added until one exists.')
-      );
-    } else if (sealed) {
-      notice.appendChild(
-        document.createTextNode('Your identity is sealed until your first unlock: files open after it. ')
-      );
-      const btn = el('button', 'btn small', 'Unlock');
-      btn.type = 'button';
-      btn.dataset.test = 'files-unlock';
-      btn.addEventListener('click', async () => {
+    const sealed = r.state === 'sealed';
+    const text = {
+      'no-identity':
+        'No identity yet: dapp files are kept under your identity, and nothing can be added until one exists.',
+      sealed: 'Your identity is sealed until your first unlock: files open after it. ',
+      unavailable: 'The files store is damaged and could not be opened.',
+    }[r.state];
+    notice.classList.toggle('hidden', !text);
+    if (text) notice.appendChild(document.createTextNode(text));
+    if (sealed) {
+      const btn = button('Unlock', async () => {
         await requestUnlock('Open your dapp files');
         refresh();
       });
+      btn.dataset.test = 'files-unlock';
       notice.appendChild(btn);
     }
     const prev = $('previous-identity');
     prev.replaceChildren();
-    const roots = Object.entries(state || {})
-      .filter(([, v]) => v === 'previous-identity')
-      .map(([k]) => k);
-    prev.classList.toggle('hidden', roots.length === 0);
-    for (const root of roots) {
-      const line = el('div');
-      line.appendChild(
+    prev.classList.toggle('hidden', !r.previous);
+    if (r.previous) {
+      prev.appendChild(
         document.createTextNode(
-          `${root === 'private' ? 'The private folders' : 'The shared folder'} on this device belong to a previous identity and cannot be read. `
+          `From a previous identity: ${fmtBytes(r.previous.used)} in ${r.previous.count} files, unreadable unless that recovery phrase is imported again. `
         )
       );
-      const btn = el('button', 'btn small danger', 'Delete');
-      btn.type = 'button';
-      btn.dataset.test = `files-purge-${root}`;
-      btn.addEventListener('click', async () => {
-        if (!window.confirm(`Delete the ${root} dapp files left by a previous identity? This cannot be undone.`)) return;
-        await api().filesPurgePrevious(root);
-        refresh();
-      });
-      line.appendChild(btn);
-      prev.appendChild(line);
+      const btn = button(
+        'Delete',
+        async () => {
+          if (!window.confirm('Delete the files a previous identity left? This cannot be undone.'))
+            return;
+          await api().filesPurgePrevious();
+          refresh();
+        },
+        'danger'
+      );
+      btn.dataset.test = 'files-purge-previous';
+      prev.appendChild(btn);
     }
   }
-  const isDevKey = (key) => typeof key === 'string' && key.startsWith('dev:');
 
-  const keyOf = (f) => `${f.author}\u0000${f.name}`;
+  const button = (label, onClick, cls = '') => {
+    const b = el('button', `btn small ${cls}`.trim(), label);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+  };
 
-  // `freedom://files/author/<encodedKey>` (the details page's Files link)
-  // opens the explorer filtered to that author, in that key's realm.
+  const isDappKey = (author) => author !== 'user' && author !== 'agent';
+  const keyOf = (f) => `${f.realm}\u0000${f.author}\u0000${f.name}`;
+  const targetOf = (f) => ({ realm: f.realm, author: f.author, name: f.name });
+
+  // `freedom://files/author/<encodedKey>` (the details page's link, the
+  // pane's Files button) opens the explorer filtered to that author.
   function readHashFilter() {
     const [kind, encoded] = location.hash.replace(/^#/, '').split('/');
     if (kind !== 'author' || !encoded) return;
     try {
       authorFilter = decodeURIComponent(encoded);
     } catch {
-      return;
+      /* not a key: no filter */
     }
-    realm = isDevKey(authorFilter) ? 'dev' : 'web';
-    $('realm').value = realm;
   }
 
   function renderAuthorOptions() {
     const sel = $('author');
-    const authors = [...new Set(shared.map((f) => f.author))].sort();
+    const authors = [...new Set(items.map((f) => f.author))].sort();
     if (authorFilter && !authors.includes(authorFilter)) authors.push(authorFilter);
     sel.replaceChildren();
-    const all = document.createElement('option');
-    all.value = '';
-    all.textContent = 'all';
-    sel.appendChild(all);
-    for (const a of authors) {
+    for (const a of ['', ...authors]) {
       const o = document.createElement('option');
       o.value = a;
-      o.textContent = a;
+      o.textContent = a || 'all';
       sel.appendChild(o);
     }
     sel.value = authorFilter;
   }
 
-  function sortItems(items) {
+  function sortItems(list) {
     const by = $('sort').value;
     const c = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    return items.slice().sort((a, b) => {
+    return list.slice().sort((a, b) => {
       if (by === 'author') return c(a.author, b.author) || c(a.name, b.name);
       if (by === 'date') return c(b.ctime || 0, a.ctime || 0);
+      if (by === 'visibility') return c(b.visibility, a.visibility) || c(a.name, b.name);
       if (by === 'location') return c(a.location, b.location) || c(a.name, b.name);
       return c(a.name, b.name);
     });
   }
 
-  function renderShared() {
-    const tb = $('shared-table').querySelector('tbody');
-    tb.replaceChildren();
-    const visible = authorFilter ? shared.filter((f) => f.author === authorFilter) : shared;
-    for (const f of sortItems(visible)) {
-      const tr = el('tr');
-      const k = keyOf(f);
-      tr.classList.toggle('selected', selected.has(k));
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = selected.has(k);
-      cb.addEventListener('change', () => {
-        if (cb.checked) selected.add(k);
-        else selected.delete(k);
-        renderShared();
+  const HEADINGS = ['', 'Name', 'Author', 'Visibility', 'Type', 'Size', 'Added', 'Location', ''];
+
+  function fileRow(f) {
+    const tr = el('tr');
+    const k = keyOf(f);
+    tr.dataset.name = f.name;
+    tr.classList.toggle('selected', selected.has(k));
+    tr.classList.toggle('inspected', Boolean(inspected && keyOf(inspected) === k));
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = selected.has(k);
+    cb.setAttribute('aria-label', `Select ${f.name}`);
+    cb.addEventListener('change', () => {
+      if (cb.checked) selected.add(k);
+      else selected.delete(k);
+      render();
+    });
+    const pick = el('td');
+    pick.appendChild(cb);
+    const name = el('td');
+    const open = el('button', 'link-btn', f.name);
+    open.type = 'button';
+    open.addEventListener('click', () => {
+      inspected = inspected && keyOf(inspected) === k ? null : f;
+      render();
+    });
+    name.appendChild(open);
+    tr.append(
+      pick,
+      name,
+      el('td', 'mono', f.author),
+      el('td', null, f.visibility),
+      el('td', 'mono', f.type),
+      el('td', null, fmtBytes(f.size)),
+      el('td', null, fmtTime(f.ctime)),
+      el('td', null, locationText(f))
+    );
+    // SPEC §10.5 slot 3: Export, Delete and, for a dapp's file, the mark change.
+    const actions = el('td', 'actions');
+    actions.appendChild(button('Export', () => api().filesExport({ items: [targetOf(f)] })));
+    if (isDappKey(f.author)) {
+      const to = f.visibility === 'shared' ? 'private' : 'shared';
+      const mark = button(to === 'private' ? 'Make private' : 'Share', async () => {
+        await api().filesSetVisibility({ ...targetOf(f), visibility: to });
+        refresh();
       });
-      const td0 = el('td');
-      td0.appendChild(cb);
-      tr.appendChild(td0);
-      const nameCell = el('td', null, f.name);
-      nameCell.className = 'file-name';
-      nameCell.addEventListener('click', () => {
-        inspected = inspected && keyOf(inspected) === k ? null : f;
-        renderInspector(inspected);
-        renderShared();
-      });
-      tr.classList.toggle('inspected', Boolean(inspected && keyOf(inspected) === k));
-      tr.appendChild(nameCell);
-      tr.appendChild(el('td', 'mono', f.author));
-      tr.appendChild(el('td', 'mono', f.type));
-      tr.appendChild(el('td', null, fmtBytes(f.size)));
-      tr.appendChild(el('td', null, fmtTime(f.ctime)));
-      tr.appendChild(el('td', null, locationText(f)));
-      tb.appendChild(tr);
+      mark.dataset.test = 'files-mark-change';
+      actions.appendChild(mark);
     }
-    $('shared-empty').classList.toggle('hidden', visible.length > 0);
-    $('export-selected').disabled = selected.size === 0;
-    $('delete-selected').disabled = selected.size === 0;
+    actions.appendChild(button('Delete', () => confirmDelete([f])));
+    tr.appendChild(actions);
+    return tr;
   }
 
-  async function loadShared() {
-    const r = await api().filesShared(realm);
-    renderIdentity(r.state, r.identity);
-    if (!r.ok) {
-      // SPEC §10.7: while sealed (or the shared root is unreadable) the list
-      // is empty but the usage figures still show.
-      shared = [];
-      renderShared();
-      renderInspector(null);
-      if (r.summary) {
-        $('pool-usage').textContent = `${fmtBytes(r.summary.poolUsed)} of ${fmtBytes(r.summary.poolCap)} used · ${r.summary.poolCount} files`;
-        $('pool-cap-line').textContent = `${fmtBytes(r.summary.poolCap)} cap · ${fmtBytes(r.summary.poolUsed)} used · set in the Dapps pane (Total dapp storage)`;
-      }
-      return;
-    }
-    shared = r.items;
-    selected = new Set([...selected].filter((k) => shared.some((f) => keyOf(f) === k)));
-    if (inspected) {
-      inspected = shared.find((f) => keyOf(f) === keyOf(inspected)) || null;
-      renderInspector(inspected);
-    }
+  function fillTable(table, list) {
+    const head = el('tr');
+    for (const h of HEADINGS) head.appendChild(el('th', null, h));
+    table.querySelector('thead').replaceChildren(head);
+    table.querySelector('tbody').replaceChildren(...sortItems(list).map(fileRow));
+  }
+
+  function heldRow(f) {
+    const row = el('div', 'row');
+    row.dataset.test = 'files-held-row';
+    const main = el('div', 'row-main');
+    main.appendChild(el('div', 'row-title', f.name));
+    main.appendChild(
+      el('div', 'row-help', `${f.owner} · ${f.type} · ${fmtBytes(f.size)} · ${fmtTime(f.ctime)}`)
+    );
+    const controls = el('div', 'row-controls');
+    const target = { realm: f.realm, owner: f.owner, id: f.id };
+    controls.append(
+      button('Export', () => api().filesExport({ held: [target] })),
+      button(
+        'Delete',
+        async () => {
+          if (!window.confirm(`Delete ${f.name} of the previous build? This cannot be undone.`))
+            return;
+          await api().filesDelete({ held: [target] });
+          refresh();
+        },
+        'danger'
+      )
+    );
+    row.append(main, controls);
+    return row;
+  }
+
+  function render() {
+    const mark = $('mark').value;
+    const visible = items.filter(
+      (f) => (!authorFilter || f.author === authorFilter) && (!mark || f.visibility === mark)
+    );
+    const web = visible.filter((f) => f.realm !== 'dev');
+    const dev = visible.filter((f) => f.realm === 'dev');
+    fillTable($('files-table'), web);
+    fillTable($('dev-table'), dev);
+    $('files-table').classList.toggle('hidden', web.length === 0);
+    $('files-empty').classList.toggle('hidden', web.length > 0);
+    const heldIn = (realm) =>
+      held
+        .filter((f) => f.realm === realm && (!authorFilter || f.owner === authorFilter))
+        .map(heldRow);
+    $('held-rows').replaceChildren(...heldIn('web'));
+    $('dev-held-rows').replaceChildren(...heldIn('dev'));
+    $('held-section').classList.toggle('hidden', !$('held-rows').childElementCount);
+    $('dev-section').classList.toggle(
+      'hidden',
+      dev.length === 0 && !$('dev-held-rows').childElementCount
+    );
+    $('export-selected').disabled = selected.size === 0;
+    $('delete-selected').disabled = selected.size === 0;
+    renderInspector(inspected);
+  }
+
+  async function loadFiles() {
+    const r = await api().filesList();
+    renderIdentity(r);
+    items = r.items;
+    held = r.held;
+    selected = new Set([...selected].filter((k) => items.some((f) => keyOf(f) === k)));
+    inspected = (inspected && items.find((f) => keyOf(f) === keyOf(inspected))) || null;
+    $('add-files').disabled = !r.ok;
+    const u = r.summary;
     $('pool-usage').textContent =
-      `${fmtBytes(r.summary.poolUsed)} of ${fmtBytes(r.summary.poolCap)} used · ${r.summary.poolCount} files`;
+      `${fmtBytes(u.poolUsed)} of ${fmtBytes(u.poolCap)} used · ${u.poolCount} files`;
     $('pool-cap-line').textContent =
-      `${fmtBytes(r.summary.poolCap)} cap · ${fmtBytes(r.summary.poolUsed)} used · set in the Dapps pane (Total dapp storage)`;
-    $('realm-tag').hidden = realm !== 'dev';
-    $('realm-tag').textContent = 'dev';
-    $('realm-tag').className = 'tag tag-dev';
+      `${fmtBytes(u.poolCap)} cap · ${fmtBytes(u.poolUsed)} used · set in the Dapps pane (Total dapp storage)`;
     renderAuthorOptions();
-    renderShared();
+    render();
+  }
+
+  async function confirmDelete(list) {
+    const shared = list.some((f) => f.visibility === 'shared');
+    if (
+      !window.confirm(
+        `Delete ${list.length === 1 ? list[0].name : `${list.length} files`}? This cannot be undone.${shared ? ' Dapps reading a shared file will see it disappear.' : ''}`
+      )
+    )
+      return;
+    await api().filesDelete({ items: list.map(targetOf) });
+    refresh();
   }
 
   async function loadAllowances() {
@@ -282,7 +354,7 @@
     box.replaceChildren();
     for (const d of list) {
       // The tiles carry each dapp's usage, so no per-dapp details call is needed.
-      const usage = d.usage || { sharedUsed: 0, sharedAllowance: 0, sharedCount: 0 };
+      const u = d.usage.files;
       const row = el('div', 'row');
       const main = el('div', 'row-main');
       main.appendChild(el('div', 'row-title', `${d.name} · ${d.key}`));
@@ -290,7 +362,7 @@
         el(
           'div',
           'row-help',
-          `shared: ${fmtBytes(usage.sharedUsed)} of ${fmtBytes(usage.sharedAllowance)} · ${usage.sharedCount} files`
+          `${fmtBytes(u.used)} of ${fmtBytes(u.allowance)} · ${u.sharedCount} shared, ${u.privateCount} private`
         )
       );
       row.appendChild(main);
@@ -334,7 +406,7 @@
     const tb = $('agent-activity').querySelector('tbody');
     tb.replaceChildren();
     if (locked) {
-      // SPEC §6.12, §10.7: the Agent log is under the shared key, unreadable while sealed.
+      // SPEC §6.12, §10.7: the Agent log is under the files key, unreadable while sealed.
       const tr = el('tr');
       const td = el('td', 'muted', 'The Agent log opens after your first unlock. ');
       const btn = el('button', 'btn small', 'Unlock');
@@ -361,151 +433,33 @@
     $('agent-activity-empty').classList.toggle('hidden', entries.length > 0 || locked);
   }
 
-  async function loadPrivate() {
-    const r = await api().filesPrivate();
-    const box = $('private-folders');
-    const devBox = $('private-dev-folders');
-    box.replaceChildren();
-    devBox.replaceChildren();
-    if (!r.ok) return;
-    // SPEC §3.6, §10.8: development-realm folders go under their own heading.
-    const dev = r.folders.filter((f) => f.realm === 'dev');
-    $('private-dev-section').classList.toggle('hidden', dev.length === 0);
-    for (const f of r.folders) {
-      const row = el('div', 'row');
-      const main = el('div', 'row-main');
-      const title = el('div', 'row-title', `${f.name || '(removed dapp)'} · ${f.key}`);
-      if (f.realm === 'dev') title.appendChild(el('span', 'tag tag-dev', ' dev'));
-      // The record is gone or a signing-key warning is pending: a previous build's folder.
-      if (f.previousBuild) title.appendChild(el('span', 'tag', ' previous build'));
-      main.appendChild(title);
-      main.appendChild(
-        el('div', 'row-help', `${fmtBytes(f.used)} of ${fmtBytes(f.limit)} · ${f.count} files`)
-      );
-      row.appendChild(main);
-      const ctl = el('div', 'row-controls');
-      if (f.readable === false) {
-        // SPEC §10.5, §10.7: usage only, with Unlock in place of the contents and Export.
-        const unlock = el('button', 'btn small', 'Unlock');
-        unlock.type = 'button';
-        unlock.dataset.test = 'files-private-unlock';
-        unlock.addEventListener('click', async () => {
-          await requestUnlock(f.name || f.key);
-          refresh();
-        });
-        ctl.appendChild(unlock);
-      } else {
-        const open = el('button', 'btn small', 'Open');
-        open.type = 'button';
-        open.addEventListener('click', () => openPrivate(f));
-        const exp = el('button', 'btn small', 'Export');
-        exp.type = 'button';
-        exp.addEventListener('click', () => api().dappsExportPrivate(f.key));
-        ctl.append(open, exp);
-      }
-      const del = el('button', 'btn small danger', 'Delete');
-      del.type = 'button';
-      del.addEventListener('click', async () => {
-        if (
-          !window.confirm(
-            `Delete every file in the private folder of ${f.key}? This cannot be undone.`
-          )
-        )
-          return;
-        await api().filesDeletePrivateFolder(f.key);
-        refresh();
-      });
-      ctl.appendChild(del);
-      row.appendChild(ctl);
-      (f.realm === 'dev' ? devBox : box).appendChild(row);
-    }
-    $('private-empty').classList.toggle('hidden', r.folders.length > 0);
-  }
-
-  async function openPrivate(f) {
-    privateKey = f.key;
-    $('private-files').classList.remove('hidden');
-    $('private-files-title').textContent = `${f.name || f.key} · private folder`;
-    const r = await api().filesPrivateList(f.key);
-    const tb = $('private-table').querySelector('tbody');
-    tb.replaceChildren();
-    for (const e of r.ok ? r.items : []) {
-      const tr = el('tr');
-      tr.appendChild(el('td', null, e.name));
-      tr.appendChild(el('td', 'mono', e.type));
-      tr.appendChild(el('td', null, fmtBytes(e.size)));
-      tr.appendChild(el('td', null, fmtTime(e.mtime)));
-      tr.appendChild(el('td', null, locationText(e)));
-      const td = el('td');
-      const exp = el('button', 'btn small', 'Export');
-      exp.type = 'button';
-      exp.addEventListener('click', () =>
-        api().filesExport({ root: 'private', key: f.key, name: e.name })
-      );
-      const del = el('button', 'btn small danger', 'Delete');
-      del.type = 'button';
-      del.addEventListener('click', async () => {
-        await api().filesDelete({ root: 'private', key: f.key, name: e.name });
-        openPrivate(f);
-        loadPrivate();
-      });
-      td.append(exp, document.createTextNode(' '), del);
-      tr.appendChild(td);
-      tb.appendChild(tr);
-    }
-  }
-
   async function refresh() {
-    await loadShared();
-    await loadPrivate();
+    await loadFiles();
     await loadAllowances();
     await loadAgent();
-    if (privateKey) {
-      const r = await api().filesPrivate();
-      const f = r.ok && r.folders.find((x) => x.key === privateKey);
-      if (f) openPrivate(f);
-      else $('private-files').classList.add('hidden');
-    }
   }
 
+  const chosen = () => items.filter((f) => selected.has(keyOf(f)));
+
   function wire() {
-    $('sort').addEventListener('change', renderShared);
-    $('realm').addEventListener('change', () => {
-      realm = $('realm').value;
-      selected = new Set();
-      loadShared();
-    });
+    $('sort').addEventListener('change', render);
+    $('mark').addEventListener('change', render);
     $('author').addEventListener('change', () => {
       authorFilter = $('author').value;
-      selected = new Set();
-      renderShared();
+      render();
     });
     $('add-files').addEventListener('click', async () => {
-      const r = await api().filesAdd(realm);
+      const r = await api().filesAdd();
       if (r.errors?.length)
         window.alert(
           r.errors.map((e) => `${e.file}: ${e.error.data?.reason || e.error.message}`).join('\n')
         );
-      loadShared();
+      loadFiles();
     });
-    $('export-selected').addEventListener('click', async () => {
-      for (const f of shared.filter((x) => selected.has(keyOf(x)))) {
-        await api().filesExport({ root: 'shared', realm, author: f.author, name: f.name });
-      }
-    });
-    $('delete-selected').addEventListener('click', async () => {
-      const items = shared.filter((x) => selected.has(keyOf(x)));
-      if (
-        !window.confirm(
-          `Delete ${items.length} shared file(s)? Dapps reading them will see them disappear.`
-        )
-      )
-        return;
-      for (const f of items)
-        await api().filesDelete({ root: 'shared', realm, author: f.author, name: f.name });
-      selected = new Set();
-      loadShared();
-    });
+    $('export-selected').addEventListener('click', () =>
+      api().filesExport({ items: chosen().map(targetOf) })
+    );
+    $('delete-selected').addEventListener('click', () => confirmDelete(chosen()));
     $('agent-log-clear').addEventListener('click', async () => {
       await api().dappsClearActivity('agent');
       loadAgent();

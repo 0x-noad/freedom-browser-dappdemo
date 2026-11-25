@@ -25,10 +25,10 @@
 
   $('#connect').onclick = async () => {
     clear();
-    await t('dapp_requestCapabilities files:private resolves with the grant', async () => {
-      const g = await dapp.requestCapabilities({ capabilities: [{ id: 'files:private' }] });
+    await t('dapp_requestCapabilities files:own resolves with the grant', async () => {
+      const g = await dapp.requestCapabilities({ capabilities: [{ id: 'files:own' }] });
       assert(g.enabled, 'enabled');
-      eq(g.capabilities.map((c) => c.id).join(','), 'files:private', 'ids');
+      eq(g.capabilities.map((c) => c.id).join(','), 'files:own', 'ids');
       return JSON.stringify(g);
     });
   };
@@ -59,26 +59,26 @@
       return 'absent';
     });
     const held = await dapp.getCapabilities();
-    if (!held.capabilities.some((c) => c.id === 'files:private' && c.enabled)) {
+    if (!held.capabilities.some((c) => c.id === 'files:own' && c.enabled)) {
       await t('without a grant, files_write is 4100 unauthorized (no prompt)', () =>
-        expectError(4100, 'unauthorized', () => dapp.files.write({ root: 'private', name: 'x.txt', data: 'x', type: 'text/plain' })));
+        expectError(4100, 'unauthorized', () => dapp.files.write({ name: 'x.txt', data: 'x', type: 'text/plain' })));
       await t('silent reconnect / events need the grant: press Request first', () => { throw skip('no grant'); });
       return;
     }
     await t('silent reconnect: the same request resolves without a sheet (< 1.5 s)', async () => {
       const t0 = performance.now();
-      await dapp.requestCapabilities({ capabilities: [{ id: 'files:private' }] });
+      await dapp.requestCapabilities({ capabilities: [{ id: 'files:own' }] });
       const ms = performance.now() - t0;
       assert(ms < 1500, `took ${Math.round(ms)} ms`);
       return `${Math.round(ms)} ms`;
     });
-    await t('private folder is keyed by the dapp key: write, read back, event, delete', async () => {
-      await dapp.files.subscribe({ root: 'private' });
+    await t('files are kept under the dapp key: write, read back, event, delete', async () => {
+      await dapp.files.subscribe({ author: 'self' });
       const ev = once(dapp, 'files:changed', (e) => e.name === 'ipfs-check.txt');
-      const w = await dapp.files.write({ root: 'private', name: 'ipfs-check.txt', data: `hello from ${expectedKey}`, type: 'text/plain' });
+      const w = await dapp.files.write({ name: 'ipfs-check.txt', data: `hello from ${expectedKey}`, type: 'text/plain' });
       const e = await ev;
-      eq(await dapp.files.readText({ root: 'private', name: 'ipfs-check.txt' }), `hello from ${expectedKey}`, 'read back');
-      await dapp.files.delete({ root: 'private', name: 'ipfs-check.txt' });
+      eq(await dapp.files.readText({ name: 'ipfs-check.txt' }), `hello from ${expectedKey}`, 'read back');
+      await dapp.files.delete({ name: 'ipfs-check.txt' });
       return `cid=${w.cid.slice(0, 16)}… event=${e.kind}`;
     });
   }

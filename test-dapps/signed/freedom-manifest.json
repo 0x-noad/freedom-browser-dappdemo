@@ -5,12 +5,17 @@
   "icon": "./icon.png",
   "version": "1.0.0",
   "capabilities": {
+    "safe": {
+      "store": {
+        "why": "Keeps one secret to show grants survive an ordinary update."
+      }
+    },
     "files": {
-      "private": {
+      "own": {
         "why": "Keeps one file to show grants survive an ordinary update."
       }
     }
   },
   "publicKey": "z5Hyoo6u3mj18RgJZs9s1rHBsMSSYbweDyAWXWY7AKma3",
-  "signature": "z3ZJMDUHNHQsaA6QVAVLFZ42Fso2DBidNTEY3qoAX6VQ8ZpDQZ8WDYQCJe9j1pT8JapLByQQ2HtBYAbL2GS153vQG"
+  "signature": "z5KmJvGy28anwfX5qGEucLNzd8cjGGgkrLdcFcbQBiMnivxBe4XFP4oxXDUd6vLb7xZTAcHxA9LX6ViuF7YtTtFyZ"
 }

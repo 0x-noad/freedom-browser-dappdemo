@@ -118,53 +118,73 @@
     dl.appendChild(dd);
   }
 
-  function capRow(d, row) {
+  const button = (label, onClick, cls = '') => {
+    const b = el('button', `btn small ${cls}`.trim(), label);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+  };
+
+  const check = (label, checked, onChange) => {
+    const l = el('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = checked;
+    cb.addEventListener('change', () => onChange(cb.checked));
+    l.append(cb, document.createTextNode(label));
+    return l;
+  };
+
+  /** One row of the page: a title, help lines, controls at the end. */
+  function rowOf({ title, help = [], controls = [], test }) {
     const r = el('div', 'row');
-    r.dataset.test = `cap-row-${row.id}`;
+    if (test) r.dataset.test = test;
     const main = el('div', 'row-main');
-    const title = el('div', 'row-title', `${row.id} · ${row.label}`);
-    // SPEC §12.3: the experimental tag marks the row here as on the sheet.
-    if (row.experimental) title.appendChild(el('span', 'tag tag-warn', 'experimental'));
-    main.appendChild(title);
-    if (row.why) main.appendChild(authorText('div', row.why, 'row-help'));
-    const help = [];
-    if (row.scope && (row.scope.types?.length || row.scope.authors?.length))
-      help.push(`scope: ${JSON.stringify(row.scope)}`);
-    help.push(`tier: ${row.tier}`);
-    main.appendChild(el('div', 'row-help', help.join(' · ')));
+    main.appendChild(typeof title === 'string' ? el('div', 'row-title', title) : title);
+    for (const h of help) main.appendChild(typeof h === 'string' ? el('div', 'row-help', h) : h);
     r.appendChild(main);
-    const ctl = el('div', 'row-controls');
-    const en = el('label');
-    const encb = document.createElement('input');
-    encb.type = 'checkbox';
-    encb.checked = row.enabled;
-    encb.addEventListener('change', async () => {
-      await api().dappsSetCapabilityEnabled(d.key, row.id, encb.checked);
-      loadDetails();
-    });
-    en.append(encb, document.createTextNode('enabled'));
-    ctl.appendChild(en);
-    if (row.alwaysAllowEligible) {
-      const aa = el('label');
-      const aacb = document.createElement('input');
-      aacb.type = 'checkbox';
-      aacb.checked = row.alwaysAllow;
-      aacb.addEventListener('change', async () => {
-        await api().dappsSetAlwaysAllow(d.key, row.id, aacb.checked);
-        loadDetails();
-      });
-      aa.append(aacb, document.createTextNode('always allow'));
-      ctl.appendChild(aa);
+    if (controls.length) {
+      const ctl = el('div', 'row-controls');
+      ctl.append(...controls);
+      r.appendChild(ctl);
     }
-    const rev = el('button', 'btn small', 'Revoke');
-    rev.type = 'button';
-    rev.addEventListener('click', async () => {
-      await api().dappsRevoke(d.key, [row.id]);
-      loadDetails();
-    });
-    ctl.appendChild(rev);
-    r.appendChild(ctl);
     return r;
+  }
+
+  /** A capability the dapp declares or holds (SPEC §10.4): enabled, always-allow where eligible, revoke. */
+  function capRow(d, row) {
+    const help = [];
+    if (row.why) help.push(authorText('div', row.why, 'row-help'));
+    let controls = [];
+    if (row.ungrantable) help.push('This browser does not have this provider.');
+    else if (!row.held) help.push('Not granted.');
+    else {
+      controls = [
+        check('enabled', row.enabled, async (on) => {
+          await api().dappsSetCapabilityEnabled(d.key, row.id, on);
+          loadDetails();
+        }),
+      ];
+      if (row.alwaysAllowEligible)
+        controls.push(
+          check('always allow', row.alwaysAllow, async (on) => {
+            await api().dappsSetAlwaysAllow(d.key, row.id, on);
+            loadDetails();
+          })
+        );
+      controls.push(
+        button('Revoke', async () => {
+          await api().dappsRevoke(d.key, [row.id]);
+          loadDetails();
+        })
+      );
+    }
+    return rowOf({
+      title: row.ungrantable ? row.id : `${row.id} · ${row.label}`,
+      help,
+      controls,
+      test: `cap-row-${row.id}`,
+    });
   }
 
   /** Opens an app URL (`bzz://…`, `rad:…`, `freedom://…`) in a new tab. */
@@ -214,8 +234,8 @@
       pend.classList.remove('hidden');
     } else pend.classList.add('hidden');
 
-    // Info (SPEC §10.4): everything read-only. URL fields open in a new tab
-    // on a click only; author text is the dapp's own words (N12).
+    // Dapp (SPEC §10.4). URL fields open in a new tab on a click only; author
+    // text is the dapp's own words (N12).
     const facts = $('d-facts');
     facts.replaceChildren();
     fact(facts, 'Version', d.version || '?');
@@ -255,42 +275,7 @@
       facts.appendChild(dd);
     }
     fact(facts, 'Added', fmtTime(d.addedAt));
-    fact(facts, 'Declared capabilities', d.manifestCapabilityIds.join(', ') || 'none');
-    if (d.unknownProviders?.length) fact(facts, 'Unknown providers', d.unknownProviders.join(', '));
 
-    const data = $('d-data');
-    data.replaceChildren();
-    // SPEC §6.11: the page stays open while the vault is locked; only a
-    // store left by a previous identity is worth a notice here.
-    const storeWarn = $('d-store-warning');
-    const previous = d.store && Object.values(d.store).includes('previous-identity');
-    storeWarn.classList.toggle('hidden', !previous);
-    if (previous)
-      storeWarn.textContent =
-        'The dapp files on this device were encrypted under a previous identity and cannot be read; freedom://files can delete them.';
-    fact(
-      data,
-      'Private folder',
-      `${fmtBytes(d.usage.privateUsed)} of ${fmtBytes(d.usage.privateLimit)} · ${d.usage.privateCount} files`
-    );
-    fact(
-      data,
-      'Shared files',
-      `${fmtBytes(d.usage.sharedUsed)} of ${fmtBytes(d.usage.sharedAllowance)} allowance · ${d.usage.sharedCount} files`
-    );
-    const link = el('dd');
-    link.appendChild(
-      openLink('Open in freedom://files', `freedom://files/author/${encodeURIComponent(d.key)}`)
-    );
-    data.appendChild(el('dt', null, 'Explorer'));
-    data.appendChild(link);
-
-    const sw = $('d-swarm');
-    sw.replaceChildren();
-    if (d.swarm) renderSwarm(sw, d.swarm);
-
-    // Settings (SPEC §10.4), in order: Enabled, Capabilities, Storage,
-    // Seeded repositories, Wallet, Remove dapp.
     const enabled = $('d-enabled');
     enabled.checked = d.enabled;
     enabled.onchange = async () => {
@@ -298,55 +283,32 @@
       loadDetails();
     };
 
-    const caps = $('d-caps');
-    caps.replaceChildren(...d.rows.map((r) => capRow(d, r)));
-    if (!d.rows.length) caps.appendChild(el('p', 'muted', 'No capabilities granted'));
+    $('d-providers').replaceChildren(...d.sections.map((sec) => providerSection(d, sec)));
 
-    renderStorage($('d-storage'), d);
-
-    const rad = $('d-radicle');
-    rad.replaceChildren();
-    if (d.radicle) {
-      rad.appendChild(el('h3', 'sub', 'Seeded repositories'));
-      const ul = el('ul');
-      if (d.radicle.seeds?.length) {
-        for (const rid of d.radicle.seeds) {
-          const li = el('li', null, `${rid} `);
-          const btn = el('button', 'btn small', 'Unseed');
-          btn.type = 'button';
-          btn.addEventListener('click', async () => {
-            await api().dappsRadicleUnseed(d.key, rid);
-            loadDetails();
-          });
-          li.appendChild(btn);
-          ul.appendChild(li);
-        }
-      } else ul.appendChild(el('li', 'muted', 'no repositories seeded by this dapp'));
-      rad.appendChild(ul);
-    }
+    // The wallet is not a provider; no connection, no section (SPEC §6.14, §10.4).
     const w = $('d-wallet');
     w.replaceChildren();
-    w.appendChild(el('h3', 'sub', 'Wallet'));
+    w.classList.toggle('hidden', !d.wallet);
     if (d.wallet) {
-      const p = el(
-        'div',
-        null,
-        `connected: wallet #${d.wallet.walletIndex} on chain ${d.wallet.chainId} `
+      w.appendChild(el('h2', 'section-title', 'Wallet'));
+      w.appendChild(
+        rowOf({
+          title: `Wallet #${d.wallet.walletIndex}`,
+          help: [`connected on chain ${d.wallet.chainId}`],
+          controls: [
+            button('Disconnect', async () => {
+              await api().dappsDisconnectWallet(d.key);
+              loadDetails();
+            }),
+          ],
+        })
       );
-      const btn = el('button', 'btn small', 'Disconnect');
-      btn.type = 'button';
-      btn.addEventListener('click', async () => {
-        await api().dappsDisconnectWallet(d.key);
-        loadDetails();
-      });
-      p.appendChild(btn);
-      w.appendChild(p);
-    } else w.appendChild(el('div', 'muted', 'not connected'));
+    }
 
     const tb = $('d-activity').querySelector('tbody');
     tb.replaceChildren();
     if (d.activityLocked) {
-      // SPEC §6.12, §10.7: the log is under the shared key, unreadable while sealed.
+      // SPEC §6.12, §10.7: the log is under the files key, unreadable while sealed.
       const tr = el('tr');
       const td = el('td', 'muted', 'The activity log opens after your first unlock. ');
       const btn = el('button', 'btn small', 'Unlock');
@@ -366,7 +328,8 @@
       tr.appendChild(
         el('td', null, `${e.provider || ''} ${e.action}${e.auto ? ' (always-allow)' : ''}`)
       );
-      tr.appendChild(el('td', 'mono', e.target || ''));
+      const what = e.source ? `${e.source} → ${e.target || ''}` : e.target || '';
+      tr.appendChild(el('td', 'mono', e.mark ? `${what} (${e.mark})` : what));
       tr.appendChild(el('td', null, e.size ? fmtBytes(e.size) : ''));
       tb.appendChild(tr);
     }
@@ -378,52 +341,233 @@
     if (openRemove) openRemoveConfirm();
   }
 
-  /**
-   * providers/files.md §8.8, §9.2: the shared allowance as a preset chooser
-   * (1, 2, 4, 8 GB), never above the pool cap; the current figure is kept as
-   * an extra option when it is none of the presets. Lowering it deletes
-   * nothing: writes fail 4300 until usage falls under it.
-   */
-  function renderStorage(box, d) {
-    box.replaceChildren();
-    const row = el('div', 'row');
-    row.dataset.test = 'dapp-storage-row';
-    const main = el('div', 'row-main');
-    main.appendChild(el('div', 'row-title', 'Shared allowance'));
-    main.appendChild(
-      el(
-        'div',
-        'row-help',
-        `${fmtBytes(d.usage.sharedUsed)} used of ${fmtBytes(d.usage.sharedAllowance)} · the pool cap is ${fmtBytes(d.usage.poolCap)}, set in the Dapps pane · lowering it deletes nothing`
-      )
+  /** SPEC §10.4: a provider's section, in the order main sends them; its own document says what is in it. */
+  function providerSection(d, sec) {
+    const box = el('section');
+    box.dataset.test = `dapp-section-${sec.id}`;
+    const title = el('h2', 'section-title', sec.name);
+    if (sec.experimental) title.appendChild(el('span', 'tag tag-warn', 'experimental'));
+    box.appendChild(title);
+    const render = { safe: renderSafe, files: renderFiles, swarm: renderSwarm, radicle: renderRadicle }[
+      sec.id
+    ];
+    if (render) render(box, d, sec);
+    const rows = el('div', 'rows');
+    rows.append(...sec.rows.map((r) => capRow(d, r)));
+    if (!sec.rows.length) rows.appendChild(el('p', 'muted', 'No capabilities granted'));
+    box.appendChild(rows);
+    return box;
+  }
+
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+  /** providers/safe.md §9.2: usage always; the keys while unlocked, never their values. */
+  function renderSafe(box, d, sec) {
+    const dl = el('dl', 'facts');
+    fact(
+      dl,
+      'Used',
+      `${fmtBytes(sec.usage.used)} of ${fmtBytes(sec.usage.limit)} · ${plural(sec.usage.count, 'key')} of ${sec.usage.countLimit}`
     );
-    row.appendChild(main);
-    const ctl = el('div', 'row-controls');
+    box.appendChild(dl);
+    const controls = el('div', 'toolbar');
+    const confirmAll = async () => {
+      if (!window.confirm(`Delete everything ${d.name} keeps in its safe? This cannot be undone.`))
+        return;
+      await api().safeDeleteAll(d.key);
+      loadDetails();
+    };
+    if (sec.locked) {
+      const unlock = button('Unlock', async () => {
+        await api().dappsRequestUnlock('Open a safe').catch(() => null);
+        loadDetails();
+      });
+      unlock.dataset.test = 'safe-unlock';
+      controls.append(
+        el('span', 'muted', 'The keys open when you unlock your identity.'),
+        unlock
+      );
+    } else if (sec.usage.count) {
+      const exp = button('Export', () => api().safeExport(d.key));
+      exp.dataset.test = 'safe-export';
+      controls.appendChild(exp);
+    }
+    if (sec.usage.count) {
+      const all = button('Delete all', confirmAll, 'danger');
+      all.dataset.test = 'safe-delete-all';
+      controls.appendChild(all);
+    }
+    if (controls.childElementCount) box.appendChild(controls);
+    if (sec.unavailable)
+      box.appendChild(el('div', 'notice warn', 'This safe is damaged and could not be opened.'));
+    if (sec.items?.length) {
+      const table = el('table', 'files');
+      table.dataset.test = 'safe-keys';
+      const head = el('tr');
+      for (const h of ['Key', 'Kind', 'Size', 'Changed', '']) head.appendChild(el('th', null, h));
+      const tbody = el('tbody');
+      for (const i of sec.items) {
+        const tr = el('tr');
+        tr.appendChild(el('td', 'mono', i.key));
+        tr.appendChild(el('td', null, i.kind));
+        tr.appendChild(el('td', null, fmtBytes(i.size)));
+        tr.appendChild(el('td', null, fmtTime(i.mtime)));
+        const td = el('td');
+        td.appendChild(
+          button('Delete', async () => {
+            await api().safeDelete(d.key, i.key);
+            loadDetails();
+          })
+        );
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      }
+      const thead = el('thead');
+      thead.appendChild(head);
+      table.append(thead, tbody);
+      box.appendChild(table);
+    }
+    // §8.7: what a signing-key change left, the user's alone.
+    const apart = el('div', 'rows');
+    for (const h of sec.held) {
+      apart.appendChild(
+        rowOf({
+          title: 'Previous build',
+          help: [`${fmtBytes(h.used)} · ${plural(h.count, 'key')} · set aside ${fmtTime(h.at)}`],
+          controls: [
+            button('Export', () => api().safeExport(d.key, h.id)),
+            button(
+              'Delete',
+              async () => {
+                if (!window.confirm('Delete the safe of the previous build? This cannot be undone.'))
+                  return;
+                await api().safeDeleteHeld(d.key, h.id);
+                loadDetails();
+              },
+              'danger'
+            ),
+          ],
+          test: 'safe-held',
+        })
+      );
+    }
+    if (sec.previous) {
+      apart.appendChild(
+        rowOf({
+          title: 'From a previous identity',
+          help: [
+            `${fmtBytes(sec.previous.used)} · unreadable unless that recovery phrase is imported again`,
+          ],
+          controls: [
+            button(
+              'Delete',
+              async () => {
+                if (
+                  !window.confirm(
+                    'Delete what a previous identity left of this safe? This cannot be undone.'
+                  )
+                )
+                  return;
+                await api().safePurgePrevious(d.key);
+                loadDetails();
+              },
+              'danger'
+            ),
+          ],
+          test: 'safe-previous',
+        })
+      );
+    }
+    if (apart.childElementCount) box.appendChild(apart);
+  }
+
+  /** providers/files.md §9.2: usage split by mark, the allowance, the way into the explorer. */
+  function renderFiles(box, d, sec) {
+    const u = sec.usage;
+    const dl = el('dl', 'facts');
+    fact(dl, 'Used', `${fmtBytes(u.used)} of ${fmtBytes(u.allowance)}`);
+    fact(dl, 'Shared', `${fmtBytes(u.sharedUsed)} · ${plural(u.sharedCount, 'file')}`);
+    fact(dl, 'Private', `${fmtBytes(u.privateUsed)} · ${plural(u.privateCount, 'file')}`);
+    if (u.heldCount)
+      fact(
+        dl,
+        'Previous build',
+        `${fmtBytes(u.heldUsed)} · ${plural(u.heldCount, 'private file')}, yours to export or delete in freedom://files`
+      );
+    dl.appendChild(el('dt', null, 'Explorer'));
+    const link = el('dd');
+    link.appendChild(
+      openLink('Open in freedom://files', `freedom://files/author/${encodeURIComponent(d.key)}`)
+    );
+    dl.appendChild(link);
+    box.appendChild(dl);
+    box.appendChild(allowanceRow(d, u));
+  }
+
+  /**
+   * providers/files.md §8.8: the allowance as a preset chooser (1, 2, 4,
+   * 8 GB), never above the pool cap; the current figure is kept as an extra
+   * option when it is none of the presets. Lowering it deletes nothing.
+   */
+  function allowanceRow(d, u) {
     const select = document.createElement('select');
     select.id = 'd-allowance';
     select.dataset.test = 'dapp-allowance';
-    const current = d.usage.sharedAllowance;
-    const options = ALLOWANCE_PRESETS.filter((b) => b <= d.usage.poolCap);
-    if (!options.includes(current)) options.push(current);
+    const options = ALLOWANCE_PRESETS.filter((b) => b <= u.poolCap);
+    if (!options.includes(u.allowance)) options.push(u.allowance);
     for (const bytes of options.sort((a, b) => a - b)) {
       const o = document.createElement('option');
       o.value = String(bytes);
-      o.textContent = ALLOWANCE_PRESETS.includes(bytes) ? fmtBytes(bytes) : `${fmtBytes(bytes)} (custom)`;
-      o.selected = bytes === current;
+      o.textContent = ALLOWANCE_PRESETS.includes(bytes)
+        ? fmtBytes(bytes)
+        : `${fmtBytes(bytes)} (custom)`;
+      o.selected = bytes === u.allowance;
       select.appendChild(o);
     }
     select.addEventListener('change', async () => {
       await api().filesSetAllowance(d.key, Number(select.value));
       loadDetails();
     });
-    ctl.appendChild(select);
-    row.appendChild(ctl);
-    box.appendChild(row);
+    return rowOf({
+      title: 'Allowance',
+      help: [
+        `Covers its files of both marks. Total dapp storage is ${fmtBytes(u.poolCap)}, set in the Dapps pane. Lowering it deletes nothing.`,
+      ],
+      controls: [select],
+      test: 'dapp-storage-row',
+    });
+  }
+
+  /** providers/radicle.md §9.2: the repositories this dapp seeded. */
+  function renderRadicle(box, d, sec) {
+    const rows = el('div', 'rows');
+    for (const rid of sec.radicle?.seeds || []) {
+      rows.appendChild(
+        rowOf({
+          title: rid,
+          help: ['seeded by this dapp'],
+          controls: [
+            button('Unseed', async () => {
+              await api().dappsRadicleUnseed(d.key, rid);
+              loadDetails();
+            }),
+          ],
+          test: 'radicle-seed',
+        })
+      );
+    }
+    box.appendChild(el('h3', 'sub', 'Seeded repositories'));
+    box.appendChild(
+      rows.childElementCount ? rows : el('p', 'muted', 'No repositories seeded by this dapp')
+    );
   }
 
   // providers/swarm.md §9.2: identity, feeds and the publish history.
-  function renderSwarm(sw, swarm) {
-    sw.appendChild(el('h3', 'sub', 'Swarm'));
+  function renderSwarm(box, _d, sec) {
+    const { swarm } = sec;
+    if (!swarm) return;
+    const sw = el('div', 'subblock');
+    box.appendChild(sw);
     const ul = el('ul');
     const id = swarm.identity;
     const idLi = el('li', null, 'publisher identity: ');
@@ -491,7 +635,7 @@
       if (location.hash.endsWith('/remove')) location.hash = encodeURIComponent(currentKey);
     });
     $('rc-export').addEventListener('click', async () => {
-      await api().dappsExportPrivate(currentKey);
+      await api().dappsExport(currentKey);
     });
     $('rc-ok').addEventListener('click', async () => {
       const key = currentKey;
@@ -507,21 +651,32 @@
     if (api().onDappsChanged) api().onDappsChanged(() => route());
   }
 
-  /** The §8.4 confirm: names the dapp and its bytes, offers an export, asks about shared files. */
+  /** The §8.4 confirm: names the dapp and what it holds under each provider, offers an export, asks about shared files. */
   function openRemoveConfirm() {
     const d = details;
     if (!d) return;
     $('rc-title').textContent = `Remove ${d.name}?`;
+    const { safe, files } = d.usage;
+    const held = d.sections.find((s) => s.id === 'safe')?.held || [];
+    const parts = [
+      `${fmtBytes(safe.used)} in its safe (${plural(safe.count, 'key')})`,
+      `${fmtBytes(files.privateUsed)} in private files (${files.privateCount})`,
+      `${fmtBytes(files.sharedUsed)} in shared files (${files.sharedCount})`,
+    ];
+    if (held.length || files.heldCount)
+      parts.push(
+        `${fmtBytes(held.reduce((n, h) => n + h.used, 0) + files.heldUsed)} held from a previous build`
+      );
+    if (d.sections.some((s) => s.previous)) parts.push('what a previous identity left of its safe');
     $('rc-body').textContent =
-      `${d.key} holds ${fmtBytes(d.usage.privateUsed)} in its private folder (${d.usage.privateCount} files) and authored ${d.usage.sharedCount} shared files (${fmtBytes(d.usage.sharedUsed)}). Its grants, wallet connection, record and activity log are removed. This cannot be undone.`;
+      `${d.key} holds ${parts.join(', ')}. Its safe, its private files and anything held from a previous build are deleted, with its grants, wallet connection, record and activity log. This cannot be undone.`;
     $('rc-shared').checked = false;
     $('rc-shared-label').textContent =
-      `Also remove its ${d.usage.sharedCount} shared files (${fmtBytes(d.usage.sharedUsed)}); other dapps may be reading them`;
-    const seeds = d.radicle?.seeds || [];
-    $('rc-unseed-row').classList.toggle('hidden', seeds.length === 0);
+      `Also remove its ${plural(files.sharedCount, 'shared file')} (${fmtBytes(files.sharedUsed)}); other dapps may be reading them`;
+    $('rc-unseed-row').classList.toggle('hidden', d.seeds.length === 0);
     $('rc-unseed').checked = false;
     $('rc-unseed-label').textContent =
-      `Also stop seeding the ${seeds.length} Radicle repositories it asked for (kept by default)`;
+      `Also stop seeding the ${plural(d.seeds.length, 'Radicle repository', 'Radicle repositories')} it asked for (kept by default)`;
     $('remove-confirm').classList.remove('hidden');
   }
 

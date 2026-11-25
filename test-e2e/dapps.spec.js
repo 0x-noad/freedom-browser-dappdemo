@@ -47,12 +47,12 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-state', 'grey');
 
     // Public tier works before any grant; gated calls are 4100 unauthorized.
-    const quota = await evalInGuest(window, url, 'window.dapp.files.getQuota({ root: "private" })');
-    expect(quota.limit).toBe(536870912);
+    const quota = await evalInGuest(window, url, 'window.dapp.files.getQuota()');
+    expect(quota.fileLimit).toBe(536870912);
     const unauth = await evalInGuest(
       window,
       url,
-      'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+      'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
     );
     expect(unauth).toBe('4100 unauthorized');
 
@@ -60,20 +60,20 @@ test.describe('window.dapp in the development realm', () => {
     await evalInGuest(
       window,
       url,
-      'window.__grant = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }, { id: "files:read-shared" }, { id: "files:write-shared" }] }).then((g) => ({ ok: g }), (e) => ({ err: { code: e.code, reason: e.data && e.data.reason } })); "sent"'
+      'window.__grant = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }, { id: "files:read" }] }).then((g) => ({ ok: g }), (e) => ({ err: { code: e.code, reason: e.data && e.data.reason } })); "sent"'
     );
     const sheet = window.locator('#sidebar-dapp-sheet');
     await expect(sheet).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-key')).toHaveText(`dev:files:${port}`);
-    await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(3);
-    await expect(window.locator('#dapp-sheet-rows')).toContainText(
-      'Everything in your shared folder'
-    );
-    // providers/files.md §9.1: the row's own words name the whole pool; no scope line.
-    await expect(window.locator('#dapp-sheet-rows')).toContainText(
-      'Read files in your shared folder'
-    );
-    await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row-scope')).toHaveCount(0);
+    // providers/files.md §9.1: two rows, each with its string and disclosure verbatim.
+    await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(2);
+    for (const text of [
+      'Store files on this device',
+      'Files this dapp stores go in your shared folder, where dapps you allow can read them, unless the dapp marks them private.',
+      'Read files other dapps shared',
+      'Everything in your shared folder, including which dapp added each file, is visible to every dapp you allow to read it.',
+    ])
+      await expect(window.locator('#dapp-sheet-rows')).toContainText(text);
     // SPEC §4.6: the fixture is unsigned, and the header says so.
     await expect(window.locator('[data-test="dapp-sheet-unsigned"]')).toHaveText(
       'This dapp is not signed by its author.'
@@ -90,9 +90,8 @@ test.describe('window.dapp in the development realm', () => {
     const grant = await evalInGuest(window, url, 'window.__grant');
     expect(grant.ok).toBeTruthy();
     expect(grant.ok.capabilities.map((c) => c.id).sort()).toEqual([
-      'files:private',
-      'files:read-shared',
-      'files:write-shared',
+      'files:own',
+      'files:read',
     ]);
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-state', 'blue');
 
@@ -107,7 +106,7 @@ test.describe('window.dapp in the development realm', () => {
     const disabled = await evalInGuest(
       window,
       url,
-      'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+      'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
     );
     expect(disabled).toBe('4100 disabled');
     await window.locator('#dapps-banner-actions button', { hasText: 'Resume' }).click();
@@ -116,7 +115,7 @@ test.describe('window.dapp in the development realm', () => {
       await evalInGuest(
         window,
         url,
-        'window.dapp.files.list({ root: "private" }).then(() => "resolved")'
+        'window.dapp.files.list({ author: "self" }).then(() => "resolved")'
       )
     ).toBe('resolved');
 
@@ -124,7 +123,7 @@ test.describe('window.dapp in the development realm', () => {
     await evalInGuest(
       window,
       url,
-      'window.__g2 = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "resolved", (e) => e.code + " " + e.data.reason); "sent"'
+      'window.__g2 = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "resolved", (e) => e.code + " " + e.data.reason); "sent"'
     );
     await expect(sheet).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-reject').click();
@@ -133,7 +132,7 @@ test.describe('window.dapp in the development realm', () => {
       await evalInGuest(
         window,
         url,
-        'window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+        'window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
       )
     ).toBe('4001 user_rejected');
     await expect(sheet).toBeHidden();
@@ -204,7 +203,7 @@ test.describe('window.dapp in the development realm', () => {
       .poll(() =>
         evalInGuest(window, url, 'document.querySelector("#quota") && document.querySelector("#quota").textContent')
       )
-      .toMatch(/^shared quota: no pool figures; used 0, free (\d+) of \1$/);
+      .toMatch(/^files quota: no pool figures; used 0, free (\d+) of \1$/);
     await expect(window.locator('#dapp-indicator')).toBeHidden();
 
     const legacy = `http://legacy.localhost:${port}/`;
@@ -238,7 +237,7 @@ test.describe('window.dapp in the development realm', () => {
       await evalInGuest(
         window,
         url,
-        'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "ok", (e) => e.code); "sent"'
+        'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code); "sent"'
       );
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await window.locator('#dapp-sheet-approve').click();
@@ -247,7 +246,7 @@ test.describe('window.dapp in the development realm', () => {
       // Bump the version and add a capability, then reload.
       const bumped = JSON.parse(original);
       bumped.version = '1.1.0';
-      bumped.capabilities.files['write-shared'] = { why: 'New in 1.1.0.' };
+      bumped.capabilities.files.read = { why: 'New in 1.1.0.' };
       fs.writeFileSync(manifestPath, JSON.stringify(bumped, null, 2));
       await navigate(window, url);
       await waitForGuest(electronApp, url);
@@ -257,7 +256,7 @@ test.describe('window.dapp in the development realm', () => {
             evalInGuest(
               window,
               url,
-              'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+              'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
             ),
           { timeout: 15000 }
         )
@@ -271,7 +270,7 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.1.0');
       const newRow = window.locator(
-        '#dapp-sheet-rows .dapps-sheet-row[data-id="files:write-shared"] input[type="checkbox"]:not([data-role])'
+        '#dapp-sheet-rows .dapps-sheet-row[data-id="files:read"] input[type="checkbox"]:not([data-role])'
       );
       await expect(newRow).not.toBeChecked();
       await window.locator('#dapp-sheet-approve').click();
@@ -281,13 +280,13 @@ test.describe('window.dapp in the development realm', () => {
             evalInGuest(
               window,
               url,
-              'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+              'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
             ),
           { timeout: 15000 }
         )
         .toBe('resolved');
       const g = await evalInGuest(window, url, 'window.dapp.getCapabilities()');
-      expect(g.capabilities.map((c) => c.id)).toEqual(['files:private']);
+      expect(g.capabilities.map((c) => c.id)).toEqual(['files:own']);
       expect((await evalInGuest(window, url, 'window.dapp.getManifest()')).version).toBe('1.1.0');
     } finally {
       fs.writeFileSync(manifestPath, original);
@@ -305,14 +304,14 @@ test.describe('window.dapp in the development realm', () => {
     await evalInGuest(
       window,
       url,
-      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "ok", (e) => e.code); "sent"'
+      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code); "sent"'
     );
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-approve').click();
     await evalInGuest(
       window,
       url,
-      'window.dapp.files.write({ root: "private", name: "hello.txt", data: "hello", type: "text/plain" })'
+      'window.dapp.files.write({ name: "hello.txt", data: "hello", type: "text/plain", visibility: "private" })'
     );
 
     // SPEC §10.2: the developer setting lives in a collapsed group; its tag shows outside it.
@@ -329,16 +328,26 @@ test.describe('window.dapp in the development realm', () => {
     await dappsPage.locator('[data-test="dapp-tile"]').click();
     await expect(dappsPage.locator('[data-test="dapp-details"]')).toBeVisible();
     await expect(dappsPage.locator('#d-key')).toHaveText(`dev:core:${port}`);
-    await expect(dappsPage.locator('[data-test="cap-row-files:private"]')).toBeVisible();
-    await expect(dappsPage.locator('#d-data')).toContainText('1 files');
+    await expect(dappsPage.locator('[data-test="cap-row-files:own"]')).toBeVisible();
+    // SPEC §10.4: Dapp, then one section per provider in registry order.
+    await expect(dappsPage.locator('[data-test="dapp-section-files"]')).toContainText(
+      '5 B · 1 file'
+    );
+    await expect(dappsPage.locator('#d-providers > section')).toHaveCount(2);
+    await expect(dappsPage.locator('#d-providers > section').nth(1)).toHaveAttribute(
+      'data-test',
+      'dapp-section-radicle'
+    );
+    await expect(dappsPage.locator('[data-test="dapp-section-wallet"]')).toBeHidden();
     await dappsPage.screenshot({ path: testInfo.outputPath('details.png'), fullPage: true });
 
     await navigate(window, 'freedom://files');
     const filesPage = await pageFor(electronApp, '/pages/files.html');
-    await filesPage.locator('#realm').selectOption('dev');
-    // SPEC §3.6, §10.8: a dev folder sits under the Development heading, not among the web ones.
-    await expect(filesPage.locator('[data-test="files-private-dev"]')).toContainText(`dev:core:${port}`);
-    await expect(filesPage.locator('[data-test="files-private"]')).not.toContainText(`dev:core:${port}`);
+    // SPEC §3.6, §10.8: a dev file sits under the Development heading, not among the web ones.
+    await expect(filesPage.locator('[data-test="files-dev-list"]')).toContainText('hello.txt');
+    await expect(filesPage.locator('[data-test="files-dev-list"]')).toContainText(`dev:core:${port}`);
+    await expect(filesPage.locator('[data-test="files-list"]')).toBeHidden();
+    await expect(filesPage.locator('#files-empty')).toBeVisible();
     await expect(filesPage.locator('[data-test="files-agent-activity"]')).toBeHidden();
     await expect(filesPage.locator('#agent-activity-empty')).toBeVisible();
     await filesPage.screenshot({ path: testInfo.outputPath('files.png'), fullPage: true });
@@ -372,7 +381,7 @@ test.describe('window.dapp in the development realm', () => {
       await evalInGuest(
         window,
         url,
-        'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "ok", (e) => e.code); "sent"'
+        'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code); "sent"'
       );
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await expect(window.locator('#dapp-sheet-tags')).toContainText('signed');
@@ -445,6 +454,13 @@ test.describe('window.dapp in the development realm', () => {
         updatePending: false,
       });
 
+      // Something of the previous build's under both providers (§5.7).
+      await evalInGuest(
+        window,
+        url,
+        'Promise.all([window.dapp.files.write({ name: "p.txt", data: "private", type: "text/plain", visibility: "private" }), window.dapp.files.write({ name: "s.txt", data: "shared", type: "text/plain" })])'
+      );
+
       // A different key with no endorsement: the warning withdraws every grant; Re-add shows the full sheet.
       fs.writeFileSync(
         manifestPath,
@@ -458,11 +474,12 @@ test.describe('window.dapp in the development realm', () => {
             evalInGuest(
               window,
               url,
-              'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+              'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
             ),
           { timeout: 15000 }
         )
-        .toBe('4100 update_pending');
+        .toBe('4100 unauthorized');
+      // Every grant is withdrawn, so the call fails on that (§5.7, §6.11's order).
       await expect
         .poll(() =>
           evalInGuest(
@@ -492,8 +509,32 @@ test.describe('window.dapp in the development realm', () => {
             'window.dapp.getCapabilities().then((g) => g.capabilities.length)'
           )
         )
-        .toBe(1);
+        .toBe(2);
       expect((await evalInGuest(window, url, 'window.dapp.getManifest()')).version).toBe('2.0.0');
+      // The new signer has nothing of the previous build's: its private file is
+      // held for the user, its shared file is the user's.
+      expect(
+        await evalInGuest(
+          window,
+          url,
+          'window.dapp.files.list({ author: "self" }).then((l) => l.items.length)'
+        )
+      ).toBe(0);
+      await navigate(window, 'freedom://files');
+      const filesPage = await pageFor(electronApp, '/pages/files.html');
+      const heldRow = filesPage.locator('#dev-held-rows [data-test="files-held-row"]');
+      await expect(heldRow).toHaveCount(1);
+      await expect(heldRow).toContainText('p.txt');
+      await expect(heldRow.locator('button')).toHaveText(['Export', 'Delete']);
+      const moved = filesPage.locator('[data-test="files-dev-list"] tbody tr');
+      await expect(moved).toHaveCount(1);
+      await expect(moved).toContainText('s.txt');
+      await expect(moved.locator('td').nth(2)).toHaveText('user');
+      await filesPage.evaluate(() => {
+        window.confirm = () => true;
+      });
+      await heldRow.locator('button', { hasText: 'Delete' }).click();
+      await expect(heldRow).toHaveCount(0);
     } finally {
       fs.writeFileSync(manifestPath, original);
     }
@@ -512,7 +553,7 @@ test.describe('window.dapp in the development realm', () => {
     await evalInGuest(
       window,
       url,
-      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }, { id: "swarm:publish" }, { id: "swarm:messaging" }] }).then((g) => g, (e) => ({ err: e.code })); "sent"'
+      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }, { id: "swarm:publish" }, { id: "swarm:messaging" }] }).then((g) => g, (e) => ({ err: e.code })); "sent"'
     );
     const sheet = window.locator('#sidebar-dapp-sheet');
     await expect(sheet).toBeVisible({ timeout: 10000 });
@@ -618,19 +659,19 @@ test.describe('window.dapp in the development realm', () => {
     await evalInGuest(
       window,
       url,
-      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }, { id: "files:write-shared" }] }).then(() => "ok", (e) => e.code); "sent"'
+      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }, { id: "files:read" }] }).then(() => "ok", (e) => e.code); "sent"'
     );
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-approve').click();
     await evalInGuest(
       window,
       url,
-      'window.dapp.files.write({ root: "private", name: "a.txt", data: "a", type: "text/plain" })'
+      'window.dapp.files.write({ name: "a.txt", data: "a", type: "text/plain", visibility: "private" })'
     );
     await evalInGuest(
       window,
       url,
-      'window.dapp.files.write({ root: "shared", name: "s.txt", data: "s", type: "text/plain" })'
+      'window.dapp.files.write({ name: "s.txt", data: "s", type: "text/plain" })'
     );
 
     await navigate(window, `freedom://dapps/${encodeURIComponent(`dev:files:${port}`)}`);
@@ -638,7 +679,7 @@ test.describe('window.dapp in the development realm', () => {
     await expect(page.locator('#d-key')).toHaveText(`dev:files:${port}`);
     // Pause one capability: the matching call fails 4100 disabled; the other still works.
     await page
-      .locator('[data-test="cap-row-files:private"] input[type="checkbox"]')
+      .locator('[data-test="cap-row-files:own"] input[type="checkbox"]')
       .first()
       .uncheck();
     await expect
@@ -646,7 +687,7 @@ test.describe('window.dapp in the development realm', () => {
         evalInGuest(
           window,
           url,
-          'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+          'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
         )
       )
       .toBe('4100 disabled');
@@ -654,11 +695,11 @@ test.describe('window.dapp in the development realm', () => {
       await evalInGuest(
         window,
         url,
-        'window.dapp.files.write({ root: "shared", name: "s2.txt", data: "s", type: "text/plain" }).then(() => "resolved")'
+        'window.dapp.files.list({ types: ["text/plain"] }).then((l) => l.items.map((i) => i.name).join())'
       )
-    ).toBe('resolved');
+    ).toBe('s.txt');
     await page
-      .locator('[data-test="cap-row-files:private"] input[type="checkbox"]')
+      .locator('[data-test="cap-row-files:own"] input[type="checkbox"]')
       .first()
       .check();
     await expect
@@ -666,33 +707,35 @@ test.describe('window.dapp in the development realm', () => {
         evalInGuest(
           window,
           url,
-          'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code)'
+          'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code)'
         )
       )
       .toBe('resolved');
-    // Revoke write-shared: unauthorized, the event reaches the page.
+    // Revoke files:read: unauthorized, the event reaches the page.
     await evalInGuest(
       window,
       url,
       'window.__ev = new Promise((r) => window.dapp.on("capabilitiesChanged", r)); "armed"'
     );
     await page
-      .locator('[data-test="cap-row-files:write-shared"] button', { hasText: 'Revoke' })
+      .locator('[data-test="cap-row-files:read"] button', { hasText: 'Revoke' })
       .click();
     expect((await evalInGuest(window, url, 'window.__ev')).capabilities.map((c) => c.id)).toEqual([
-      'files:private',
+      'files:own',
     ]);
     expect(
       await evalInGuest(
         window,
         url,
-        'window.dapp.files.write({ root: "shared", name: "s3.txt", data: "s", type: "text/plain" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+        'window.dapp.files.list({ types: ["text/plain"] }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
       )
     ).toBe('4100 unauthorized');
 
     // Remove: the confirm names the bytes and keeps shared files by default.
     await page.locator('#d-remove').click();
-    await expect(page.locator('#rc-body')).toContainText('authored 2 shared files');
+    await expect(page.locator('#rc-body')).toContainText('0 B in its safe (0 keys)');
+    await expect(page.locator('#rc-body')).toContainText('1 B in private files (1)');
+    await expect(page.locator('#rc-body')).toContainText('1 B in shared files (1)');
     await expect(page.locator('#rc-shared')).not.toBeChecked();
     await page.locator('#rc-ok').click();
     await expect(page.locator('#launcher')).toBeVisible();
@@ -702,9 +745,8 @@ test.describe('window.dapp in the development realm', () => {
     );
     await navigate(window, 'freedom://files');
     const filesPage = await pageFor(electronApp, '/pages/files.html');
-    await filesPage.locator('#realm').selectOption('dev');
-    await expect(filesPage.locator('[data-test="files-shared"] tbody')).toContainText('s.txt');
-    await expect(filesPage.locator('#private-empty')).toBeVisible();
+    await expect(filesPage.locator('[data-test="files-dev-list"] tbody tr')).toHaveCount(1);
+    await expect(filesPage.locator('[data-test="files-dev-list"] tbody')).toContainText('s.txt');
   });
 });
 
@@ -734,7 +776,7 @@ test.describe('the consent sheet is bound to its tab', () => {
     await evalInGuest(
       window,
       files,
-      'window.__done = undefined; window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => { window.__done = "ok"; }, (e) => { window.__done = e.code + " " + e.data.reason; }); "sent"'
+      'window.__done = undefined; window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => { window.__done = "ok"; }, (e) => { window.__done = e.code + " " + e.data.reason; }); "sent"'
     );
     const sheet = window.locator('#sidebar-dapp-sheet');
     await window.waitForTimeout(2000);

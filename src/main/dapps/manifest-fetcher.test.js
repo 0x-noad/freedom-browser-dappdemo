@@ -83,7 +83,7 @@ describe('fetchManifest', () => {
     description: 'A fixture.',
     icon: './icon.png',
     version: '1.0.0',
-    capabilities: { files: { private: { why: 'Keeps data.' } } },
+    capabilities: { files: { own: { why: 'Keeps data.' } } },
   };
   const body = Buffer.from(JSON.stringify(manifest));
   const ipfs = { key: `ipfs://${CID}`, scheme: 'ipfs', realm: 'web', origin: `ipfs://${CID}/` };

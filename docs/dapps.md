@@ -10,8 +10,11 @@ granted access on one consent sheet in the Dapps sidebar pane.
 | Part                                                                                       | Files                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Dapp key, manifest fetch and validation, root reference, update notices, consent, dispatch | `src/main/dapps/core.js`, `dapp-key.js`, `manifest-fetcher.js`, `manifest-validator.js`, `manifest-signature.js`, `icon.js`                                                  |
-| Stores (`dapps.json`, `dapp-grants.json`, `dapp-activity.json`)                            | `src/main/dapps/dapps-store.js`, `grants-store.js`, `activity-log.js`, `json-store.js`                                                                                       |
-| Files provider (`dapp-files/`: encrypted private folders and shared pool)                  | `src/main/dapps/files-service.js`, `identity-keys.js`, `cid.js`, `mime-sniff.js`, `file-names.js`                                                                             |
+| Stores (`dapps.json`, `dapp-grants.json`, `dapp-activity/`)                                  | `src/main/dapps/dapps-store.js`, `grants-store.js`, `activity-log.js`, `json-store.js`                                                                                       |
+| Identity-keyed stores and their keys                                                       | `src/main/dapps/identity-keys.js`, `identity-store.js`                                                                                                                       |
+| Safe provider (`dapp-safe/`: one encrypted key-value store per dapp)                        | `src/main/dapps/safe-service.js`                                                                                                                                             |
+| Files provider (`dapp-files/`: one encrypted pool, files marked shared or private)          | `src/main/dapps/files-service.js`, `files-worker.js`, `cid.js`, `mime-sniff.js`, `file-names.js`                                                                             |
+| Decrypted exports with an `index.json`                                                      | `src/main/dapps/dapp-export.js`                                                                                                                                              |
 | Prompts drawn by the chrome, one per window                                                | `src/main/dapps/prompt-broker.js`, `src/renderer/lib/dapps-ui.js`                                                                                                            |
 | Shipped-provider integration (Swarm, Radicle, wallet)                                      | `src/main/dapps/shipped-providers.js`; hooks in `src/main/swarm/swarm-provider-ipc.js`, `src/main/swarm/permission-manifests.js`, `src/main/radicle/radicle-provider-ipc.js` |
 | Page shim (`window.dapp`) and the internal pages' API                                      | `src/main/webview-preload.js` (`DAPP_INJECT_SOURCE`, `freedomAPI.dapps*` / `files*`)                                                                                         |
@@ -27,7 +30,8 @@ granted access on one consent sheet in the Dapps sidebar pane.
   webview preload, which invokes `dapp:request`. Main derives the dapp key
   from the sender frame, never from the page.
 - Main → page: `dapp:event` (`capabilitiesChanged`, `updatePending`,
-  `updateApplied`, `files:changed`).
+  `updateApplied`, `providersChanged`, `identityChanged`, `files:changed`,
+  `safe:changed`).
 - Main → chrome: `dapps:prompt` with a token; chrome answers with
   `dapps:prompt-answer`. One sheet per window; a sheet dies with its tab.
 - Chrome and the internal pages read and change grants over `dapps:*`
@@ -39,7 +43,7 @@ The Dapps pane's **Development realm** toggle (setting `dappsDeveloperRealm`,
 off by default, in the collapsed **Developer settings** group) admits
 `http://<label>.localhost[:port]` pages as dapps keyed `dev:<label>:<port>`
 (`80` when the URL names none), with
-their own private folders and their own shared pool. While it is on,
+their own safes and their own files pool. While it is on,
 `getPermissionKey` itself emits `dev:<label>:<port>` for such an origin, in both
 processes, so the shipped Swarm, Radicle, wallet and site-permission stores
 agree on the key with no mapping layer (SPEC.md §3.6). The port is part of
@@ -49,11 +53,15 @@ removes all of it. Fixtures: `test-dapps/README.md`.
 
 ## Encryption at rest
 
-Since the spec's 2026-11-20 revision the two Files data keys derive from the
-identity vault (`src/main/dapps/identity-keys.js`, SPEC.md §8.1): no key file,
-no OS credential store. The earlier `safeStorage`-wrapped profile key
-(`crypto-store.js`, `dapp-files/key.enc`) was removed; see the 2026-11-20
-section below.
+Two keys derive from the identity vault's BIP-39 seed (HKDF-SHA256,
+`src/main/dapps/identity-keys.js`, SPEC.md §8.1): `freedom-dapp-safe/1`,
+dropped on every lock, and `freedom-dapp-files/1`, kept from the first unlock
+until exit. No key file and no OS credential store. Each store keeps its data
+under an id derived from its key (`identity-store.js`), one directory per
+recovery phrase, so what another phrase encrypted shows as "from a previous
+identity" and opens again if that phrase is imported back. Beside the
+encrypted data, in clear: usage counters keyed by dapp key, and removals
+waiting for the next unseal. Data of builds before 0a24a23 is not migrated.
 
 ## Audit (2026-11-12)
 
@@ -78,9 +86,8 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
 - The Files index keeps every map as a null-prototype object: `constructor`
   and `__proto__` are ordinary file names. The index is saved before a blob
   is unlinked, so a crash leaves an orphan blob and never a dangling entry.
-  The activity log is kept under the data key (`dapp-activity.enc`): a
-  private file's name appears nowhere on disk in clear. I/O errors reach the
-  page with a fixed message.
+  The activity log is encrypted too: a file's name appears nowhere on disk
+  in clear. I/O errors reach the page with a fixed message.
 - A write's size is judged before its bytes are copied, both in the page
   shim (512 MiB) and in main, and writes have a per-key byte budget like
   reads. `dapp_fetch` of a `web3:` target is limited to 30 per minute and a
@@ -99,7 +106,7 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   only (SPEC.md §6.2, §7.4, §7.5): `dapp_getProviders` carries `status` and
   `reason` for added dapps alone, `providersChanged` goes to added dapps
   alone, and `files_getQuota` returns the defaults (nothing used, no pool)
-  until the dapp is added, with the pool figures only while a shared row is
+  until the dapp is added, with the pool figures only while a Files row is
   held (providers/files.md §8.2, N3).
 - Hashing, encrypting and writing a file's bytes, and reading and decrypting
   them, run on a worker thread (`files-worker.js` through the shared
@@ -109,25 +116,12 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
 
 ## Surfaces after the spec's 2026-11-18 commits (S1–S5)
 
-- The details page is a title bar (icon, name, key, the manifest
-  `description` beneath the name, Launch) and exactly two headers. **Info**
-  holds everything read-only: version, root reference, signing key,
-  homepage, source and author (URLs open in a new tab on click only; a
-  `rad:` source opens the repository page), `minSpecVersion` with a marker
-  when above the host's, usage figures with the explorer link, Swarm
-  identity, feeds and publish history, the activity
-  log with Clear. **Settings** holds, in order: Enabled (the whole-dapp
-  pause), Capabilities (with an experimental tag where the provider is),
-  Storage (the shared allowance as 1 / 2 / 4 / 8 GB presets, never above the
-  pool cap), Seeded repositories with Unseed, Wallet with Disconnect, and
-  Remove dapp set apart.
 - The pool cap is **Total dapp storage** in the Dapps pane summary (4 / 8 /
   16 / 32 GB, default 8 GB). `freedom://files` shows the cap and each
   allowance with links to where they are set and has no storage controls.
   An allowance is clamped to the cap on every read, so a cap raised later
   restores the stored figure. A write that breaks several limits reports the
-  first of `file_too_large`, `too_many_files`, `dapp_quota`, `pool_quota`
-  (files.md §7, P42).
+  first of `file_too_large`, `dapp_quota`, `pool_quota` (files.md §7, P42).
 - Author text (N12): `name`, `description`, every `why` and `author.name`
   render as plain text in italics with quotation marks and a "The dapp's
   own words" title, on the sheet, the pane banner, the tiles and the details
@@ -160,21 +154,16 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   one that does not verify.
 - `$schema` (a string) is accepted in the served manifest and ignored;
   inline on `web3://` it is a manifest error (§4.2, P60).
-- The storage prompt (providers/files.md §8.8, P58): a `shared` write,
-  `writeJson` or copy over the allowance, when the allowance is below the
+- The storage prompt (providers/files.md §8.8, P58): a write, `writeJson` or
+  copy over the allowance, when the allowance is below the
   cap and the write fits the pool, asks in the Dapps pane ("<name> needs
   more storage") with the presets above the allowance that fit the write
   (the cap itself when it is not a preset); one tap sets the allowance and
   the write proceeds. Not now, the 300 s timeout or closing the sidebar
   reject `4300 dapp_quota` and cache the decline for the document. No prompt
   without a user gesture in the last 60 s (the guest's input stream,
-  `external-protocol.js` `lastUserGestureAt`), under Agent custody, on
-  `private`, or when nothing would fit.
-- A scoped `files:read-shared` row says its scope in plain words
-  (providers/files.md §9.1, P61): "Read PNG, JPEG and MP3 files in your
-  shared folder", "Read images in your shared folder", "Read files from
-  Gallery in your shared folder", "Read your own files in your shared
-  folder"; the exact types and the authors' keys (with names) sit beneath.
+  `external-protocol.js` `lastUserGestureAt`), under Agent custody, or when
+  nothing would fit.
 - The update notice opens with a plain sentence (§5.3, P62): signed, same
   key or rotated, "This dapp's contents have been changed by its author.";
   unsigned, "This dapp has changed since you added it." plus the §4.6
@@ -189,66 +178,37 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
 
 ## After the spec's 2026-11-20 commits (specVersion 1 at f47d5a6)
 
-- **The identity vault is required** (§6.11, §8.1). The dapp data keys are
-  derived in `src/main/dapps/identity-keys.js` from the vault's BIP-39 seed
-  with HKDF-SHA256 and the info strings `freedom-dapp-files/private/1` and
-  `freedom-dapp-files/shared/1`, at the first unlock of a session; the
-  private key is dropped on lock, the shared key kept until exit
-  (`src/main/identity/vault.js` gained `onVaultEvent`). No key file and no
-  OS credential store: `crypto-store.js` and its test are removed and the
-  §8.1 keychain warnings are gone. Data written
-  by earlier builds under the old profile key is unreadable and ignored.
-- `files-service.js` keeps one encrypted index per root (`index.private.enc`,
-  `index.shared.enc`) and plain `counters.json` with per-folder byte and
-  file counts, so `files_getQuota`, the pane summary and the explorer's usage
-  work while a root is unreadable. A root whose index does not decrypt under
-  the current identity is `store_unavailable` and shows in `freedom://files`
-  as "from a previous identity" with Delete only. A private folder removed
-  while locked (Remove dapp, Wipe dev data) goes through a tombstone applied
-  when the index next loads; the dev pool wiped while sealed likewise.
-- Gating (§6.11) in `core.js`: a Files call naming `root: "private"` while
-  locked, or either root while sealed (`files_getQuota` and
-  `files_unsubscribe` never), shows the host's unlock prompt as a broker
-  prompt of kind `unlock` (the chrome calls `showVaultUnlock`); an unlock from
-  any source settles it (`broker.settleKind`); a dismissal is `4100 locked`,
-  cached for the document. The order of the 4100 reasons is the spec's: the
-  grant row is checked before the lock. The sheet's Add that commits a new
-  or widened row, approving a notice, re-adding after a key change,
-  always-allow on, Resume, the Agent switches on, raising the cap or an
-  allowance (the storage prompt's accept included), the developer setting
-  on, and a private or sealed export all prompt for unlock first
+Storage and gating as revised by the 2026-11-25 section below.
+
+- **The identity vault is required** (§6.11, §8.1): `identity-keys.js`
+  follows `src/main/identity/vault.js`, which gained `onVaultEvent`.
+- The order of the 4100 reasons is the spec's: the grant row is checked
+  before the lock. The sheet's Add that commits a new or widened row,
+  approving a notice, re-adding after a key change, always-allow on, Resume,
+  the Agent switches on, raising the cap or an allowance (the storage
+  prompt's accept included), the developer setting on, marking a file shared
+  in the explorer, and an export the state closes all prompt for unlock first
   (`gateWidening`); a refusal returns the unchanged state with `refused`.
   Narrowing actions and Wipe dev data never prompt.
 - Without a vault `dapp_requestCapabilities` and the pane's Add open the
-  create-identity step: a broker prompt of kind `create-identity`, which the
-  chrome answers by opening the host's onboarding; the banner shows **Create
+  create-identity step: a broker prompt of kind `create-identity`, for which
+  the chrome opens the host's onboarding and answers once it is closed; the
+  banner shows **Create
   identity** with "Dapps keep their data under your identity". A dismissal
   is `4100 no_identity`, cached for the document until an identity exists.
   `dapp_getIdentityState` and `identityChanged` (added dapps only); a site
   without a record reads `{ exists: true, locked: false, sealed: false }`.
-- `files:read-shared` carries no scope (§6.3): a scope on any Files row is a
-  manifest error and `invalid_params` in a request. A shared `files_list` or
-  `files_subscribe` must name `types` (exact or one-family patterns, never
-  `*/*`) unless `author` is `"self"` (`types_required`); `suffix` narrows
-  by name on both roots; any shared file reads by `{ author, name }`. The
-  consent row has no scope line. Freedom Agent's read switch is plain on/off
-  and `dapp_files_list` follows the same rule (`types` required).
+- Freedom Agent's read switch is plain on/off and `dapp_files_list` names
+  `types` like any reader.
 - Publication records (§8.6, §10.5): `entry.publications[provider] = { ref,
   at, verified }`, `location: "published"` while any exists;
-  `files_setPublication({ root, name, provider, ref })` replaces
-  `files_setPublished` (`unknown_provider`, `invalid_reference`); the Swarm
-  publish path writes `publications.swarm` with `verified: true` on a CID
-  match, skipping a root whose key is not in memory. `files:changed` carries
+  `files_setPublication({ name, provider, ref })` (`unknown_provider`,
+  `invalid_reference`); the Swarm publish path writes `publications.swarm`
+  with `verified: true` on a CID match, and nothing while sealed. `files:changed` carries
   `publication` with its `provider`. The explorer's location column shows
   the provider's name ("Swarm", "Swarm (dapp-reported)") and a click on a
   file name opens the inspector: the Files facts and one group per provider
   with the reference and a `bzz://` link.
-- The two activity logs are stored under the shared data key
-  (`dapp-activity.shared.enc`, P78): readable once unsealed, through every
-  later lock, unreadable while sealed, when the details page and the
-  explorer show Unlock in their place; entries recorded while sealed wait in
-  memory; Clear works without the key (the file goes whole). A clear-text
-  `dapp-activity.json` from the interim build is imported once.
 - A Swarm feed or SOC write that ran under always-allow no longer resets the
   vault's idle timer (`meta.approval === 'auto'`; providers/swarm.md §10
   item 11, P79); a write the user approved on its prompt still does.
@@ -258,20 +218,64 @@ in `docs/dapps-audit-2026-11-12.md`. Rules the audits settled:
   `FREEDOM_TEST_IDENTITY=real` or the `seedVault` fixture option turn the
   real vault on. `test-e2e/dapps-identity.spec.js` covers the create-identity
   step, the Add-time unlock, lock and unlock prompts, the cached dismissal,
-  `identityChanged`, and the explorer's locked folder.
+  `identityChanged`, the locked Safe section and the sealed explorer.
   `dapps-store-warning.spec.js` is skipped: the surface it covered is gone.
 - Not done: the delete-vault sentence of §10.6. Upstream v0.8.8 has no
   user-facing delete-vault screen (the only `deleteVault` call is the
   onboarding's Touch ID clean-up), so there is nothing to add it to yet
   (FEEDBACK row 65).
 
+## After the spec's 2026-11-25 commit (0a24a23, P81–P86)
+
+- **Safe** (`safe:store`, providers/safe.md) is a provider of its own: a
+  key-value store per dapp, JSON or bytes, 64 MB, 8 MB per value, 1 000 keys.
+  Every call but `safe_getQuota` and `safe_unsubscribe` needs the vault
+  unlocked; the activity log has the action and the size, never the key; no
+  Agent access; not in the explorer.
+- **Files** is one pool without roots (`files:own`, `files:read`). Every file
+  has an author and a mark, `shared` or `private`; a new one is shared unless
+  its writer says otherwise. `author: "self"` lists both marks; every other
+  query names `types` and sees shared files only; another author's private
+  file is `not_found` and raises nothing. Only a sealed vault gates Files.
+  A mark change is `visibility` to the author and `created` or `deleted` to
+  everyone else. One allowance covers both marks.
+- **A dismissed unlock** is cached for the document until the vault unlocks,
+  from any source.
+- **Agent custody** (§9.2): on a tab Freedom Agent holds, every write is a
+  broker prompt of kind `custody-write` (the content for files, the action
+  and the size for the safe); the first safe read of a document is
+  `custody-safe-read` with the spec's warning, and no `safe:changed` before
+  Allow. Refusals are `4100 agent_custody`, also for a Swarm write prompt of
+  an added dapp (`approveWrite` in `swarm-provider.js`). No storage prompt
+  under custody.
+- **A signing-key change** hands nothing to the new signer: on re-add
+  (which does not happen if it fails) `safeService.hold` sets the safe aside
+  and `filesService.holdDapp` holds the private files and re-attributes the
+  shared ones to `user`. Held data is listed as "previous build" with Export
+  and Delete, counts against no allowance, and goes with the dapp. While
+  sealed the files part is recorded and applied at the next unseal, as is a
+  removal.
+- **Provider events** `files:changed` and `safe:changed` are withheld while a
+  notice is unanswered, the dapp has no valid manifest, or it is paused.
+- **The details page** is sections: Dapp, one per provider that is declared,
+  held or has data (unknown providers last, ungrantable), Wallet when
+  connected, Remove dapp. **The explorer** is one list with author and
+  visibility columns, both filters, a mark change per dapp file, the dev
+  files under their own heading, held files apart.
+- **Exports** (`dapp-export.js`) write a folder with one file per key or file
+  and an `index.json` that says what each is.
+- Corrected on the way: a relinquish or revoke ends the dapp's subscriptions
+  in every tab; an unlock that settles a prompt from elsewhere tells the
+  chrome to close it; Clear on one log while sealed no longer takes the
+  others; the page shim waits as long as a prompt does.
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in
 order with no one at the keyboard: lint, the dapps, Swarm, Radicle and renderer
 unit suites with the fixture tools, the harness specs (`test-e2e/dapps*.spec.js`,
-including the fixtures' manual checks, the slow Files checks and the §8.1
-store warnings and the storage prompt), and the local live runs: Swarm on `bee dev` behind
+including the fixtures' manual checks, the slow Files checks, the safe,
+the storage prompt and the custody prompts), and the local live runs: Swarm on `bee dev` behind
 `test-dapps/_tools/bee-dev-shim.js` with deferred uploads (the whole write
 battery, GSOC included), Radicle on the isolated node, IPFS on a throwaway
 Kubo, and the wallet connection with a seeded vault. `--network` adds the
@@ -302,16 +306,16 @@ the summary lands in `test-results/dapps-suite.md`.
 - The shipped Radicle seed and unseed prompts name the RID only, not the
   repository's name (providers/radicle.md §9.1); the Agent's `dapp_files_read`
   returns text inline only up to 256 KiB and attaches larger text files.
-- Not automated: the Freedom Agent's prompts on a tab it holds (the Agent's
-  Files tools are unit-tested; the pane prompt for an Agent add and a Radicle
-  write from an Agent-held tab need a live Agent); the surfaces that open an
-  OS dialog (Add files and Export in `freedom://files`, Export private data,
-  the private folder's Export); `swarm_sendPss` (needs a peer to target),
+- Not automated: the pane prompt for an Agent add and a Radicle write from a
+  tab the Agent holds, which need a live Agent (the Files and Safe custody
+  prompts run in the harness with the custody set from main); the OS dialogs
+  behind Add files and Export in `freedom://files` (the Safe's Export runs
+  with the dialog stubbed); `swarm_sendPss` (needs a peer to target),
   `swarm_disconnect` and `radicle_disconnect` (they end the battery's own
   connection), and `radicle_commentPatch` (the fixture repository has no
   patch). Everything else the host does for dapps runs in `npm run
   test:dapps`: the development realm's wipe and port keys, private windows,
-  missing and invalid manifests on an added dapp, the unusable store,
+  missing and invalid manifests on an added dapp,
   `dapp_fetch`'s redirect, size and budget rules, the IPC policy per sender,
   and every other Swarm and Radicle method through the fixture batteries.
 - Upstream, not this branch: a `--profile-dir` launch (and any profile

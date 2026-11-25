@@ -11,15 +11,16 @@ With the **Development realm** toggle on in the Dapps pane, open
 `http://<folder>.localhost:8768/` in Freedom; the dapp key is `dev:<folder>:8768`.
 Bare `http://localhost:8768/` lists the fixtures, each link opening in a new
 tab. `core`, `files` and `swarm` have a **Seed sample files** button that
-writes files of several types and sizes into their private folders (`files`
-also into the shared folder) through `_common/seed.js`, served to every
-fixture as `/_common/seed.js`, so the explorer and the details pages have
-something to show.
+writes files of several types and sizes (`files` in both marks, the others
+private) through `_common/seed.js`, served to every fixture as
+`/_common/seed.js`, so the explorer and the details pages have something to
+show.
 
 | Folder        | What it checks                                                                                                                                                                                                                                                    | Needs                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `core/`       | SPEC.md core: detection, `dapp_*` methods, error shape, consent, decline cache, events, update notice (bump the version in its manifest and reload)                                                                                                               | nothing                                                                 |
-| `files/`      | every `files_*` method, type-named shared queries, conditional writes, type sniffing, quota and rate-limit errors, change events (copied from `FreedomBrowserDappSpec/examples/files`)                                                                                               | nothing                                                                 |
+| `safe/`       | every `safe_*` method: JSON and byte values, conditional writes, key rules, the three quota errors, listing and paging (copied from `FreedomBrowserDappSpec/examples/safe`) | nothing                                                                 |
+| `files/`      | every `files_*` method, the shared and private marks, type-named queries, conditional writes, type sniffing, quota and rate-limit errors, change events (copied from `FreedomBrowserDappSpec/examples/files`)                                                                                               | nothing                                                                 |
 | `signed/`     | a signed manifest; re-sign with `_tools/sign-manifest.js` under another seed to raise the signing-key warning                                                                                                                                                     | nothing                                                                 |
 | `swarm/`      | the four Swarm rows on the unified sheet, `swarm_requestAccess` without a second prompt, publishData with the publication record, publishChunk with readData and readChunk, publishFiles with getUploadStatus, feeds (create, write, update, read), the signing identity and a single-owner chunk written and read back, GSOC messaging (write checks skip on a node without postage)                                        | a running Bee/Ant node with a usable postage batch for the write checks |
 | `radicle/`    | the two Radicle rows, node status, seed records, the unseed rule, and three signed writes behind their prompts: an issue, a comment on it and its state change                                                                                                                                                                             | the Radicle integration enabled; a RID (`_tools/radicle-home.js` bakes one) |
@@ -34,14 +35,16 @@ harness's `ipfs:` / `ipns:` stubs (raw CID, IPNS with and without the roots
 header, an Ethereum name); `dapps-ui.spec.js` makes the core and files pages'
 manual checks assertions (indicator states, the connect prompt before Add and
 `4100 not_in_manifest` after, the developer setting going off, the sheet's
-header without a scope line, the launcher tile, the details page's usage and
-rows, the shared file's author and sort in `freedom://files`, the remove
-confirm); `dapps-files-slow.spec.js` runs the files page's slow checks with
-the budgets emptied from the main process; `dapps-identity.spec.js` runs
+header, the launcher tile, the details page's sections, usage and rows, the
+marks, filters and sort in `freedom://files`, the remove confirm);
+`dapps-files-slow.spec.js` runs the files page's slow checks;
+`dapps-safe.spec.js` runs the safe page's checks and limits, the details
+page's Safe section with a real export, and the Agent-custody prompts for
+safe and files; `dapps-identity.spec.js` runs
 against a real identity vault (the `seedVault` fixture option, or
 `FREEDOM_TEST_IDENTITY=real` for none): the create-identity step, the unlock
-prompt at Add and on a locked private call, the cached dismissal,
-`identityChanged` and the explorer's locked folder. Every other dapps spec
+prompt at Add and on a locked safe call, the cached dismissal,
+`identityChanged`, the locked Safe section and the sealed explorer. Every other dapps spec
 runs on the harness's stand-in identity (unlocked, deterministic keys), so
 the fixtures need no password. The Swarm and Radicle pages' manual checks live in the live specs
 (`test-e2e/live/dapps-swarm.spec.js`, `dapps-radicle.spec.js`), the wallet
@@ -213,7 +216,7 @@ adopts the node on 1633 (the live fixtures seed that decision) and serves
 
 Two cases:
 
-1. Added with `files:private` and `swarm:publish`: the unified sheet carries
+1. Added with `files:own` and `swarm:publish`: the unified sheet carries
    the four Swarm rows, `swarm_requestAccess` resolves at once with no
    shipped prompt, `swarm_getCapabilities` says the node can publish, the
    per-call publish prompt in the Dapps pane names the site, type and size,
@@ -361,7 +364,7 @@ npx playwright test --project=live test-e2e/live/dapps-web3.spec.js
 
 Live result, 2026-11-11 (4 s): `window.dapp` is an object with `dapp_fetch`
 (web3 only, SPEC.md §7.14); `dapp_getManifest` and `dapp_requestCapabilities`
-reject `4100 no_manifest`; `dapp_getProviders` lists files, radicle and swarm;
+reject `4100 no_manifest`; `dapp_getProviders` lists the four providers;
 no battery indicator in the chrome.
 
 `_tools/sign-manifest.js <manifest.json> <seed-hex|->` signs a manifest

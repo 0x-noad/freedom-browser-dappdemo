@@ -1,21 +1,22 @@
 /**
- * Freedom Agent's access to the shared pool (providers/files.md §9.4): the
- * three tools `dapp_files_list`, `dapp_files_read` and `dapp_files_add`,
- * applied here under the Agent's own grant record (never a dapp's). The read
- * switch is a plain on/off: the Agent lists by type under the same rule as a
- * dapp (§4, `types_required`) and reads any shared file it names. The Agent
- * never touches a private folder. Reads are undetectable by dapps (no event,
- * no counter); an add is an ordinary change for readers whose subscription
- * names its type. Every read and add is logged for the user under the
- * `agent` key (§6.12).
+ * Freedom Agent's access to the user's shared files (providers/files.md
+ * §9.4): the three tools `dapp_files_list`, `dapp_files_read` and
+ * `dapp_files_add`, applied here under the Agent's own grant record (never a
+ * dapp's). The Agent lists by type under the same rule as a dapp (§4,
+ * `types_required`) and reads any shared file it names; a private file does
+ * not exist for it, and it has no tool that reaches a safe. Reads are
+ * undetectable by dapps (no event, no counter); an add is an ordinary change
+ * for readers whose subscription names its type. Every read and add is
+ * logged for the user under the `agent` key (§6.12). While the vault is
+ * sealed every tool fails `locked`.
  */
 
 const grants = require('./grants-store');
 const activity = require('./activity-log');
 const { E } = require('./errors');
-const { matchesAnyPattern, isMimeType } = require('./mime-sniff');
+const { isMimeType } = require('./mime-sniff');
 const { isValidFileName } = require('./file-names');
-const { filesService, LIMITS } = require('./files-service');
+const { filesService, matchesQuery, page } = require('./files-service');
 
 const AGENT_KEY = 'agent';
 const REALM = 'web';
@@ -50,44 +51,23 @@ function logEntry(action, target, size, conversationId) {
   });
 }
 
-/** `files_list` on `shared` by type (§4): `types` required and non-empty, `suffix` as for a dapp. */
+/** `files_list` over shared files, by type (§4); the Agent is no dapp and has no "self". */
 function list(params = {}, conversationId = null) {
   requireRead();
-  const { prefix, suffix, types, author, cursor } = params;
-  let limit = params.limit === undefined ? LIMITS.LIST_DEFAULT : Number(params.limit);
-  if (!Number.isInteger(limit) || limit < 1) throw E.invalidParams('invalid_params');
-  limit = Math.min(limit, LIMITS.LIST_MAX);
-  // The Agent is no dapp and has no "self": the rule is the dapp's without the exemption.
-  const patterns = filesService.checkQueryTypes('shared', types, undefined);
-  if (prefix !== undefined && typeof prefix !== 'string') throw E.invalidParams('invalid_params');
-  if (suffix !== undefined && typeof suffix !== 'string') throw E.invalidParams('invalid_params');
+  if (params.author === 'self') throw E.invalidParams('invalid_params');
+  const q = filesService.checkQuery(params);
   const items = filesService
-    .userListShared(REALM)
-    .filter((e) => author === undefined || author === null || e.author === String(author))
-    .filter((e) => !prefix || e.name.startsWith(prefix))
-    .filter((e) => !suffix || e.name.endsWith(suffix))
-    .filter((e) => matchesAnyPattern(e.type, patterns))
-    .map((e) => {
-      const { ctime: _ctime, ...pub } = e;
-      return pub;
-    })
-    .sort((x, y) => (x.author || '').localeCompare(y.author || '') || x.name.localeCompare(y.name));
-  let offset = 0;
-  if (cursor !== undefined) {
-    try {
-      const c = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8'));
-      if (!Number.isInteger(c.o) || c.o < 0) throw new Error('bad');
-      offset = c.o;
-    } catch {
-      throw E.invalidParams('invalid_cursor');
-    }
-  }
-  const page = items.slice(offset, offset + limit);
-  const out = { items: page };
-  if (offset + limit < items.length) {
-    out.nextCursor = Buffer.from(JSON.stringify({ o: offset + limit })).toString('base64url');
-  }
-  logEntry('agent_list', `${patterns.join(',')}${prefix ? ` ${prefix}*` : ''}`, null, conversationId);
+    .userList(REALM)
+    .filter((e) => e.visibility === 'shared' && (!q.author || e.author === q.author))
+    .filter((e) => matchesQuery(q, e.name, e.type))
+    .map(({ ctime: _ctime, ...pub }) => pub);
+  const out = page(items, params);
+  logEntry(
+    'agent_list',
+    `${q.types.join(',')}${q.prefix ? ` ${q.prefix}*` : ''}`,
+    null,
+    conversationId
+  );
   return out;
 }
 
@@ -95,17 +75,17 @@ function isTextType(type) {
   return /^text\//i.test(type) || /^application\/(?:[\w.+-]+\+)?json$/i.test(type);
 }
 
-/** One shared file by { author, name }: the entry and its bytes (N4: absent reads as not_found). */
+/** One shared file by { author, name }: the entry and its bytes (N4: absent and private alike are not_found). */
 async function read({ author, name } = {}, conversationId = null) {
   requireRead();
   if (typeof author !== 'string' || !author) throw E.invalidParams('invalid_params');
   if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
-  const stat = filesService.userStatShared(REALM, author, name);
-  if (!stat) throw E.invalidParams('not_found');
+  const stat = filesService.entryOf(REALM, author, name);
+  if (!stat || stat.visibility !== 'shared') throw E.invalidParams('not_found');
   // Judged on the index before the blob is decrypted: nothing larger than an
   // attachment may hold is read into memory.
   if (stat.size > MAX_READ_BYTES) throw E.quota('file_too_large', MAX_READ_BYTES, stat.size);
-  const found = await filesService.userReadShared(REALM, author, name);
+  const found = await filesService.userRead(REALM, author, name);
   if (!found) throw E.invalidParams('not_found');
   logEntry('agent_read', `${author}/${name}`, found.entry.size, conversationId);
   return {
@@ -118,22 +98,20 @@ async function read({ author, name } = {}, conversationId = null) {
   };
 }
 
-/** Create-only unless the existing file's author is `agent`; author `agent`, pool quota only. */
+/** Author `agent`, always shared, pool quota only; overwrites the Agent's own file of that name and no one else's. */
 async function add({ name, type, data } = {}, conversationId = null) {
   requireAdd();
   if (!isValidFileName(name)) throw E.invalidParams('invalid_name');
   if (!isMimeType(type)) throw E.invalidParams('invalid_type');
   if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
-  const entry = await filesService.agentAddShared(REALM, { name, type, data });
+  const entry = await filesService.agentAdd({ name, type, data });
   logEntry('agent_add', `${AGENT_KEY}/${name}`, data.length, conversationId);
   return entry;
 }
 
 /** The existing `agent` file of that name, or null (for the approval barrier's "overwrite" line). */
 function existing(name) {
-  const found = filesService
-    .userListShared(REALM)
-    .find((e) => e.author === AGENT_KEY && e.name === name);
+  const found = filesService.entryOf(REALM, AGENT_KEY, name);
   return found ? { size: found.size, type: found.type } : null;
 }
 

@@ -22,19 +22,25 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
-test('entries are kept under the shared key: a private file name is nowhere on disk in clear (§6.12, §8.1)', () => {
-  activity.record('name.eth', {
-    provider: 'files',
-    action: 'write',
-    target: 'private/secret-plan.txt',
-    size: 3,
-  });
+const logs = () => {
+  try {
+    return fs.readdirSync(path.join(tmpDir, 'dapp-activity'));
+  } catch {
+    return [];
+  }
+};
+
+test('entries are kept under the files key: a file name is nowhere on disk in clear (§6.12, §8.1)', () => {
+  activity.record('name.eth', { provider: 'files', action: 'write', target: 'secret-plan.txt', mark: 'private' });
   expect(activity.get('name.eth')[0]).toMatchObject({
     action: 'write',
-    target: 'private/secret-plan.txt',
+    target: 'secret-plan.txt',
+    mark: 'private',
   });
-  const enc = fs.readFileSync(path.join(tmpDir, 'dapp-activity.shared.enc'));
-  expect(enc.toString('latin1')).not.toContain('secret-plan');
+  const [file] = logs();
+  expect(file).not.toContain('name');
+  const enc = fs.readFileSync(path.join(tmpDir, 'dapp-activity', file), 'latin1');
+  expect(enc).not.toContain('secret-plan');
   activity._reset();
   expect(activity.get('name.eth')).toHaveLength(1);
   activity.clear('name.eth');
@@ -42,43 +48,52 @@ test('entries are kept under the shared key: a private file name is nowhere on d
   expect(activity.get('name.eth')).toEqual([]);
 });
 
-test('readable once unsealed, through a later lock; unreadable while sealed, with entries buffered and Clear still working', () => {
-  activity.record('name.eth', { provider: 'files', action: 'write', target: 'private/a.txt' });
-  // The lock drops the private key only: the log stays readable.
+test('readable through a lock; sealed, entries wait in memory and land at the next unseal', () => {
+  activity.record('name.eth', { provider: 'files', action: 'write', target: 'a.txt' });
   identityKeys._setForTests({ ...OPEN, locked: true });
   expect(activity.readable()).toBe(true);
   expect(activity.get('name.eth')).toHaveLength(1);
-  // Sealed: nothing can be read; a record waits in memory and lands on unseal.
   identityKeys._setForTests({ ...OPEN, sealed: true });
   expect(activity.readable()).toBe(false);
   expect(() => activity.get('name.eth')).toThrow('locked');
   activity.record('name.eth', { provider: 'core', action: 'paused' });
   identityKeys._setForTests(OPEN);
   expect(activity.get('name.eth').map((e) => e.action)).toEqual(['paused', 'write']);
-  // Clear while sealed removes the file whole: nothing is readable afterwards.
+});
+
+test("Clear while sealed takes one dapp's log and leaves the others", () => {
+  activity.record('a.eth', { provider: 'files', action: 'write', target: 'a.txt' });
+  activity.record('b.eth', { provider: 'files', action: 'write', target: 'b.txt' });
   identityKeys._setForTests({ ...OPEN, sealed: true });
-  activity.clear('name.eth');
+  activity.record('a.eth', { provider: 'core', action: 'paused' });
+  activity.clear('a.eth');
   identityKeys._setForTests(OPEN);
+  expect(activity.get('a.eth')).toEqual([]);
+  expect(activity.get('b.eth')).toHaveLength(1);
+});
+
+test('a log written by another identity starts afresh; a damaged one is dropped', () => {
+  activity.record('name.eth', { provider: 'files', action: 'write', target: 'a.txt' });
+  identityKeys._setForTests({ ...OPEN, keyring: 'another phrase' });
+  expect(activity.get('name.eth')).toEqual([]);
+  activity.record('name.eth', { provider: 'files', action: 'write', target: 'b.txt' });
+  expect(activity.get('name.eth')).toHaveLength(1);
+  fs.writeFileSync(path.join(tmpDir, 'dapp-activity', logs()[0]), 'garbage');
+  activity._reset();
   expect(activity.get('name.eth')).toEqual([]);
 });
 
-test('a log written by another identity starts afresh; a clear-text log of an earlier build is imported once', () => {
-  activity.record('name.eth', { provider: 'files', action: 'write', target: 'private/a.txt' });
-  identityKeys._setForTests({ ...OPEN, keyring: 'another phrase' });
-  expect(activity.get('name.eth')).toEqual([]);
-  activity._reset();
-  identityKeys._reset();
-  identityKeys._setForTests(OPEN);
-  fs.rmSync(path.join(tmpDir, 'dapp-activity.shared.enc'), { force: true });
-  const legacy = path.join(tmpDir, 'dapp-activity.json');
-  fs.writeFileSync(
-    legacy,
-    JSON.stringify({
-      version: 1,
-      log: { 'name.eth': [{ t: Date.now(), action: 'write', target: 'private/old.txt' }] },
-    })
-  );
-  expect(activity.get('name.eth')[0].target).toBe('private/old.txt');
-  expect(fs.existsSync(legacy)).toBe(false);
-  expect(fs.existsSync(path.join(tmpDir, 'dapp-activity.shared.enc'))).toBe(true);
+test('a ring of 1 000 entries, none older than 30 days', () => {
+  for (let i = 0; i < 1003; i++) activity.record('n.eth', { provider: 'files', action: 'write', target: `f${i}` });
+  const log = activity.get('n.eth');
+  expect(log).toHaveLength(activity.MAX_ENTRIES);
+  expect(log[0].target).toBe('f1002');
+  expect(log.at(-1).target).toBe('f3');
+  const real = Date.now;
+  Date.now = () => real() + activity.MAX_AGE_MS + 1000;
+  try {
+    expect(activity.get('n.eth')).toEqual([]);
+  } finally {
+    Date.now = real;
+  }
 });

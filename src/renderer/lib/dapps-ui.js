@@ -39,10 +39,13 @@ const truncateKey = (key) =>
 
 const monogram = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?';
 
-/** SPEC §4.2: the host is older than the manifest's minSpecVersion. */
 // SPEC §4.6: the one warning an unsigned dapp carries wherever its signing state is named.
 const UNSIGNED_WARNING = 'This dapp is not signed by its author.';
+// SPEC §9.2, verbatim.
+const SAFE_READ_WARNING =
+  'Freedom Agent is in control of this tab and may see what this dapp reads from its Safe.';
 
+/** SPEC §4.2: the host is older than the manifest's minSpecVersion. */
 const needsNewerLine = (minSpecVersion) =>
   minSpecVersion
     ? `Needs Freedom spec ${minSpecVersion} or newer`
@@ -258,7 +261,7 @@ function renderBanner(state) {
   };
   const files = el('button', 'dapps-btn', 'Files');
   files.type = 'button';
-  // The explorer filtered to this dapp's shared files (providers/files.md §9.2).
+  // The explorer filtered to this dapp (providers/files.md §9.2).
   files.onclick = () => openInternal(`freedom://files/author/${encodeURIComponent(state.key)}`);
   bannerActions.append(details, pause, files);
 }
@@ -305,8 +308,8 @@ async function refreshSummary() {
     grid.appendChild(el('dd', null, v));
   };
   row('Added dapps', String(s.added));
-  row('Private data', fmtBytes(s.privateTotal));
-  row('Shared folder', `${fmtBytes(s.poolUsed)} of ${fmtBytes(s.poolCap)}`);
+  row('Safes', fmtBytes(s.safeTotal));
+  row('Files', `${fmtBytes(s.poolUsed)} of ${fmtBytes(s.poolCap)}`);
   grid.appendChild(el('dt', null, 'Total dapp storage'));
   const capCell = el('dd');
   capCell.appendChild(poolCapChooser(s.poolCap));
@@ -323,8 +326,8 @@ async function refreshSummary() {
         ? 'add'
         : 'off'
   );
-  if (s.store && Object.values(s.store).includes('previous-identity'))
-    row('Files store', 'holds data from a previous identity (see freedom://files)');
+  if (s.previousIdentity)
+    row('Previous identity', `${fmtBytes(s.previousIdentity.used)} of files (see freedom://files)`);
   renderIdentityLine(els.identityLine, s.identity);
   els.toggleDev.checked = Boolean(s.settings.developerRealm);
   els.devOnTag.hidden = !s.settings.developerRealm;
@@ -378,7 +381,7 @@ export function renderIdentityLine(target, identity) {
     document.createTextNode(
       identity.sealed
         ? 'Identity sealed: dapp files open after your first unlock. '
-        : 'Identity locked: private dapp files stay closed until you unlock. '
+        : 'Identity locked: dapp safes stay closed until you unlock. '
     )
   );
   const btn = el('button', 'dapps-link-btn', 'Unlock');
@@ -465,20 +468,6 @@ function rowElement(row, { ticked, showAlways }) {
     const why = el('div', 'dapps-sheet-row-why dapps-author-text', row.why);
     why.title = "The dapp's own words";
     wrap.appendChild(why);
-  }
-  // providers/files.md §9.1: the row's own words carry the scope in plain
-  // language (the label); the exact types and the authors' keys sit beneath,
-  // so a name on the label has its key one line down.
-  if (row.scope && (row.scope.types?.length || row.scope.authors?.length)) {
-    const parts = [];
-    if (row.scope.types?.length) parts.push(`Types: ${row.scope.types.join(', ')}`);
-    if (row.scope.authors?.length) {
-      const authors = row.scopeAuthors?.length
-        ? row.scopeAuthors.map((a) => (a.name ? `${a.id} (${a.name})` : a.id))
-        : row.scope.authors;
-      parts.push(`Authors: ${authors.join(', ')}`);
-    }
-    wrap.appendChild(el('div', 'dapps-sheet-row-scope', parts.join('; ')));
   }
   if (row.disclosure) wrap.appendChild(el('div', 'dapps-sheet-row-disclosure', row.disclosure));
   if (showAlways && row.alwaysAllowEligible) {
@@ -592,14 +581,14 @@ function showConsentSheet(prompt) {
 
 
 /**
- * providers/files.md §8.8: a shared write over the dapp's allowance asks the
+ * providers/files.md §8.8: a write over the dapp's allowance asks the
  * user for a figure. One tap on a preset sets the allowance and the write
  * proceeds; Not now, the timeout or a closed sidebar fail it as `4300`.
  */
 function showStoragePrompt(prompt) {
   const { model } = prompt;
   fillHeader(model, `${model.name || 'This dapp'} needs more storage`);
-  els.intro.textContent = `Writing ${model.fileName} (${fmtBytes(model.size)}) needs ${fmtBytes(model.needed)} of shared storage; the dapp's allowance is ${fmtBytes(model.allowance)} (${fmtBytes(model.used)} used). Total dapp storage is ${fmtBytes(model.cap)}, set in this pane.`;
+  els.intro.textContent = `Writing ${model.fileName} (${fmtBytes(model.size)}) needs ${fmtBytes(model.needed)} of storage; the dapp's allowance is ${fmtBytes(model.allowance)} (${fmtBytes(model.used)} used). Total dapp storage is ${fmtBytes(model.cap)}, set in this pane.`;
   els.rows.replaceChildren();
   const presets = el('div', 'dapps-storage-presets');
   presets.dataset.test = 'dapp-storage-presets';
@@ -646,8 +635,9 @@ function showUnlockPrompt(prompt) {
 /**
  * SPEC §6.4, §10.2: without an identity vault a dapp's request opens the
  * pane on the create-identity step: the banner's Create identity and the
- * host's onboarding. Completing it settles the prompt from main; closing
- * the onboarding answers it dismissed.
+ * host's onboarding. Finishing the onboarding answers it, so the sheet that
+ * follows is not drawn behind the recovery phrase; closing it answers
+ * dismissed.
  */
 function showCreateIdentityStep(prompt) {
   if (!promptIsForActiveTab(prompt)) return;
@@ -656,20 +646,127 @@ function showCreateIdentityStep(prompt) {
   switchToDappsTab();
   openSidebarForConsent();
   refreshSiteState();
-  const onDismissed = () => {
-    document.removeEventListener('onboarding-dismissed', onDismissed);
-    if (currentPrompt === prompt) answer({ outcome: 'dismissed' });
+  const onReady = () => {
+    prompt.cleanup();
+    if (currentPrompt === prompt) answer({ outcome: 'created' });
   };
+  // Closed on the last step, the identity exists all the same.
+  const onDismissed = async () => {
+    prompt.cleanup();
+    const st = await api()
+      .identityState()
+      .catch(() => null);
+    if (currentPrompt === prompt) answer({ outcome: st?.exists ? 'created' : 'dismissed' });
+  };
+  document.addEventListener('identity-ready', onReady);
   document.addEventListener('onboarding-dismissed', onDismissed);
-  prompt.cleanup = () => document.removeEventListener('onboarding-dismissed', onDismissed);
+  prompt.cleanup = () => {
+    document.removeEventListener('identity-ready', onReady);
+    document.removeEventListener('onboarding-dismissed', onDismissed);
+  };
   showOnboarding();
 }
 
+/** An identity that came from elsewhere (an import in another window) answers the step too. */
+async function settleCreateIdentity() {
+  const prompt = currentPrompt;
+  if (prompt?.kind !== 'create-identity') return;
+  if (document.getElementById('onboarding-modal')?.open) return;
+  const st = await api()
+    .identityState()
+    .catch(() => null);
+  if (!st?.exists || currentPrompt !== prompt) return;
+  prompt.cleanup?.();
+  answer({ outcome: 'created' });
+}
+
+const PROVIDER_NAMES = { safe: 'Safe', files: 'Files' };
+const WRITE_VERBS = {
+  set: 'Write to its safe',
+  delete: 'Delete',
+  write: 'Write a file',
+  writeJson: 'Write a file',
+  rename: 'Rename a file',
+  copy: 'Copy a file',
+  setVisibility: 'Change who can read a file',
+  setPublication: 'Record a publication on a file',
+};
+
+/**
+ * SPEC §9.2: a write on a tab Freedom Agent holds. The prompt shows the
+ * write's content; for the Safe the action and the size, never the key.
+ */
+function showCustodyWrite(prompt) {
+  const { model } = prompt;
+  const { write } = model;
+  fillHeader(model, 'Freedom Agent holds this tab');
+  els.intro.textContent = `${model.name} asks to make a change while Freedom Agent is in control of this tab. Allow runs this one.`;
+  els.rows.replaceChildren();
+  const facts = el('dl', 'dapps-summary-grid');
+  facts.dataset.test = 'dapp-custody-write';
+  const fact = (k, v) => {
+    if (v === undefined || v === null || v === '') return;
+    facts.append(el('dt', null, k), el('dd', null, v));
+  };
+  const safe = write.provider === 'safe';
+  fact('Provider', PROVIDER_NAMES[write.provider] || write.provider);
+  fact(
+    'Action',
+    write.action === 'delete'
+      ? safe
+        ? 'Delete from its safe'
+        : 'Delete a file'
+      : WRITE_VERBS[write.action] || write.action
+  );
+  if (!safe) {
+    fact('From', write.source);
+    fact('File', write.target);
+    fact('Type', write.type);
+    fact('Visibility', write.mark);
+    fact('Publication', write.detail);
+  }
+  if (Number.isFinite(write.size)) fact('Size', fmtBytes(write.size));
+  els.rows.appendChild(facts);
+  if (!safe && typeof write.content === 'string') {
+    const pre = el('pre', 'dapps-custody-content', write.content);
+    pre.dataset.test = 'dapp-custody-content';
+    els.rows.appendChild(pre);
+  }
+  els.notes.replaceChildren();
+  fillCustodyVerbs();
+  if (promptIsForActiveTab(prompt)) presentSheet();
+}
+
+/** SPEC §9.2: the first safe read of a document on a tab Freedom Agent holds. */
+function showCustodySafeRead(prompt) {
+  const { model } = prompt;
+  fillHeader(model, 'Safe on an Agent tab');
+  els.intro.textContent = `${model.name} asks to read from its safe. The answer holds for this page until it reloads or Freedom Agent lets go of the tab.`;
+  els.rows.replaceChildren();
+  els.notes.replaceChildren();
+  const warn = el('p', 'dapps-note-warning', SAFE_READ_WARNING);
+  warn.dataset.test = 'dapp-custody-warning';
+  els.notes.appendChild(warn);
+  fillCustodyVerbs();
+  if (promptIsForActiveTab(prompt)) presentSheet();
+}
+
+function fillCustodyVerbs() {
+  els.approve.textContent = 'Allow';
+  els.reject.textContent = "Don't allow";
+  els.approve.onclick = () => answer({ outcome: 'allow' });
+  els.reject.onclick = () => answer({ outcome: 'deny' });
+}
+
 function showPrompt(prompt) {
-  if (prompt.kind === 'storage') showStoragePrompt(prompt);
-  else if (prompt.kind === 'unlock') showUnlockPrompt(prompt);
-  else if (prompt.kind === 'create-identity') showCreateIdentityStep(prompt);
-  else showConsentSheet(prompt);
+  const show = {
+    storage: showStoragePrompt,
+    unlock: showUnlockPrompt,
+    'create-identity': showCreateIdentityStep,
+    'custody-write': showCustodyWrite,
+    'custody-safe-read': showCustodySafeRead,
+  }[prompt.kind];
+  (show || showConsentSheet)(prompt);
 }
 
 /** §6.7: a sheet is bound to its tab; a prompt from another tab waits in the indicator. */
@@ -922,6 +1019,7 @@ export function initDappsUi() {
     refreshSiteState();
     refreshSummary();
     refreshAddedKeys();
+    settleCreateIdentity();
   });
   setDetailsOpener((url) => openInNewTabWithTarget(url, null));
   refreshAddedKeys();
@@ -985,10 +1083,17 @@ export function initDappsUi() {
     refreshSiteState();
     refreshSummary();
   });
-  // providers/files.md §8.8: closing the sidebar answers the storage prompt
-  // with Not now (a consent sheet, by contrast, keeps waiting, §6.7).
+  // providers/files.md §8.8: closing the sidebar while the storage prompt is on
+  // screen answers Not now (any other sheet keeps waiting, §6.7). One raised
+  // from a background tab has not been seen, so it waits.
   document.addEventListener('sidebar-closed', () => {
-    if (currentPrompt && currentPrompt.token && currentPrompt.kind === 'storage')
+    if (
+      currentPrompt?.token &&
+      currentPrompt.kind === 'storage' &&
+      sheetVisible() &&
+      !localNotice &&
+      promptIsForActiveTab(currentPrompt)
+    )
       answer({ outcome: 'decline' });
   });
   window.addEventListener('settings:updated', (e) => {

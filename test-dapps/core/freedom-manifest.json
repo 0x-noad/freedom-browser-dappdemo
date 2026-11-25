@@ -6,7 +6,7 @@
   "version": "1.0.0",
   "capabilities": {
     "files": {
-      "private": { "why": "Writes one file to check the grant and the event path." }
+      "own": { "why": "Writes one file to check the grant and the event path." }
     },
     "radicle": {
       "node": { "why": "Declared only; never requested unless you press the button." }

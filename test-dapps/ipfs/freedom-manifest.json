@@ -6,7 +6,7 @@
   "version": "1.0.0",
   "capabilities": {
     "files": {
-      "private": { "why": "Writes one file to check the grant and the event path on a content-addressed origin." }
+      "own": { "why": "Writes one file to check the grant and the event path on a content-addressed origin." }
     }
   },
   "homepage": "https://example.invalid/ipfs-check",

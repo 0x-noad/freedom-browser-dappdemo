@@ -1,10 +1,8 @@
 // The Files fixture's slow checks (test-dapps/files, "Run slow checks") under
 // the harness: a 48 MiB write and byte-for-byte read-back that runs on the
-// worker thread, the 65 MB file_too_large refusal, and 1 001 files hitting
-// too_many_files. The per-key budgets (SPEC.md §7.12) are emptied from the
-// main process throughout, so the run takes seconds instead of pacing itself
-// against the minute, and the main process's responsiveness is sampled while
-// the 48 MiB file is sealed and opened.
+// worker thread, the 513 MB file_too_large refusal, and the call budget. The
+// main process's responsiveness is sampled while the 48 MiB file is sealed
+// and opened.
 
 const { test, expect } = require('./fixtures');
 const { start } = require('../test-dapps/serve');
@@ -21,29 +19,27 @@ test.afterAll(async () => {
   await new Promise((r) => server.close(r));
 });
 
-test('slow checks: 48 MiB round-trip off the main thread, file_too_large, too_many_files', async ({
+test('slow checks: 48 MiB round-trip off the main thread, file_too_large, the rate limit', async ({
   electronApp,
   window,
 }, testInfo) => {
   test.setTimeout(240_000);
   await allowRealHttp(electronApp);
   const url = `http://files.localhost:${port}/`;
-  await addDapp(electronApp, window, url, [{ id: 'files:private' }]);
+  await addDapp(electronApp, window, url, [{ id: 'files:own' }]);
 
   await resetBudgets(electronApp);
   await evalInGuest(window, url, 'document.querySelector("#slow").click(); "clicked"');
 
-  // While the checks run: keep the budgets empty and sample how long the main
-  // process takes to answer a trivial call (the 48 MiB seal and open must not
+  // While the checks run: sample how long the main process takes to answer a trivial call (the 48 MiB seal and open must not
   // hold it).
   const latencies = [];
   let rows = [];
-  const done = () => rows.some((r) => r.name.startsWith('1 001 private files'));
+  const done = () => rows.some((r) => r.name.startsWith('rate limit'));
   while (!done()) {
     const t0 = Date.now();
     await electronApp.evaluate(() => 1);
     latencies.push(Date.now() - t0);
-    await resetBudgets(electronApp);
     rows = (await evalInGuest(window, url, READ_ROWS)) || [];
     await window.waitForTimeout(250);
   }
@@ -53,10 +49,9 @@ test('slow checks: 48 MiB round-trip off the main thread, file_too_large, too_ma
     console.log(`[dapps-files-slow] ${r.result.padEnd(4)} ${r.name} — ${r.detail}`);
 
   expect(rows.map((r) => [r.name.split(' ').slice(0, 3).join(' '), r.result])).toEqual([
-    ['the call budget', 'pass'],
     ['a 48 MiB', 'pass'],
-    ['a 65 MB', 'pass'],
-    ['1 001 private', 'pass'],
+    ['a 513 MB', 'pass'],
+    ['rate limit: 700', 'pass'],
   ]);
   // Timings of the 48 MiB write and read, from the fixture's detail text.
   const big = rows.find((r) => r.name.startsWith('a 48 MiB'));

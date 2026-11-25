@@ -41,7 +41,8 @@ function providerMethods(providerId) {
   for (const c of registry.capabilities) {
     if (c.provider === providerId) for (const m of c.methods) out.add(m);
   }
-  if (providerId === 'files') out.add('files_getQuota');
+  // Public-tier methods no capability lists (SPEC.md §12.6).
+  for (const m of providers[providerId]?.publicMethods || []) out.add(m);
   return [...out];
 }
 

@@ -4,12 +4,6 @@ const os = require('os');
 
 jest.mock('electron', () => ({
   app: { getPath: jest.fn(), isPackaged: false },
-  safeStorage: {
-    isEncryptionAvailable: () => true,
-    getSelectedStorageBackend: () => 'keychain',
-    encryptString: (s) => Buffer.from(`wrapped:${s}`),
-    decryptString: (b) => b.toString().replace(/^wrapped:/, ''),
-  },
 }));
 
 const { app } = require('electron');
@@ -33,9 +27,8 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
 const ALL = {
-  'files:private': { scope: null },
-  'files:read-shared': { scope: null },
-  'files:write-shared': { scope: null },
+  'files:own': {},
+  'files:read': {},
 };
 function ctxFor(key) {
   return {
@@ -56,13 +49,11 @@ test('every tool refuses while its switch is off', async () => {
 test('list names types (§4), read takes any shared file; reads are logged and raise no change', async () => {
   const ctx = ctxFor('name.eth');
   await filesService.write(ctx, {
-    root: 'shared',
     name: 'notes.txt',
     data: Buffer.from('hello'),
     type: 'text/plain',
   });
   await filesService.write(ctx, {
-    root: 'shared',
     name: 'pic.png',
     data: Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'),
     type: 'image/png',
@@ -99,10 +90,50 @@ test('list names types (§4), read takes any shared file; reads are logged and r
   });
 });
 
+test("a private file does not exist for the Agent (§9.1): not listed, not_found, the same as no file", async () => {
+  const ctx = ctxFor('name.eth');
+  const write = (name, visibility) =>
+    filesService.write(ctx, { name, data: Buffer.from('x'), type: 'text/plain', visibility });
+  await write('mine.txt', 'private');
+  await write('open.txt', 'shared');
+  grants.setAgentAccess({ read: { enabled: true } });
+  expect(agentFiles.list({ types: ['text/*'] }).items.map((e) => e.name)).toEqual(['open.txt']);
+  const failure = (name) =>
+    agentFiles.read({ author: 'name.eth', name }).catch((e) => [e.code, e.data, e.message]);
+  expect(await failure('mine.txt')).toEqual(await failure('never.txt'));
+  expect((await failure('mine.txt'))[1]).toEqual({ reason: 'not_found' });
+  // Re-marked, it is gone from the next call.
+  filesService.setVisibility(ctx, { name: 'open.txt', visibility: 'private' });
+  expect(agentFiles.list({ types: ['text/*'] }).items).toEqual([]);
+});
+
+test("an Agent add takes no one else's name", async () => {
+  const ctx = ctxFor('name.eth');
+  await filesService.write(ctx, { name: 'a.txt', data: Buffer.from('mine'), type: 'text/plain' });
+  grants.setAgentAccess({ add: { enabled: true } });
+  await agentFiles.add({ name: 'a.txt', type: 'text/plain', data: Buffer.from('agent') });
+  expect((await filesService.read(ctx, { name: 'a.txt' })).bytes.toString()).toBe('mine');
+});
+
+test('sealed, every tool is locked; a lock after that changes nothing (§6.11)', async () => {
+  const ctx = ctxFor('name.eth');
+  await filesService.write(ctx, { name: 'a.txt', data: Buffer.from('x'), type: 'text/plain' });
+  grants.setAgentAccess({ read: { enabled: true }, add: { enabled: true } });
+  identityKeys._setForTests({ exists: true, sealed: false, locked: true });
+  expect(agentFiles.list({ types: ['text/*'] }).items).toHaveLength(1);
+  identityKeys._setForTests({ exists: true, sealed: true, locked: true });
+  const locked = expect.objectContaining({ code: 4100, data: { reason: 'locked' } });
+  expect(() => agentFiles.list({ types: ['text/*'] })).toThrow(locked);
+  await expect(agentFiles.read({ author: 'name.eth', name: 'a.txt' })).rejects.toEqual(locked);
+  await expect(
+    agentFiles.add({ name: 'b.txt', type: 'text/plain', data: Buffer.from('x') })
+  ).rejects.toEqual(locked);
+});
+
 test('binary files come back as bytes without text', async () => {
   const ctx = ctxFor('name.eth');
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
-  await filesService.write(ctx, { root: 'shared', name: 'pic.png', data: png, type: 'image/png' });
+  await filesService.write(ctx, { name: 'pic.png', data: png, type: 'image/png' });
   grants.setAgentAccess({ read: { enabled: true } });
   const read = await agentFiles.read({ author: 'name.eth', name: 'pic.png' });
   expect(read.text).toBeNull();
@@ -127,7 +158,6 @@ test('add writes as author agent, create-only unless the Agent wrote it, visible
   expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'modified' }));
   // A dapp with shared read sees it under author `agent`.
   const listed = filesService.list(ctxFor('name.eth'), {
-    root: 'shared',
     types: ['text/plain'],
     author: 'agent',
   });
@@ -147,10 +177,9 @@ test('add writes as author agent, create-only unless the Agent wrote it, visible
 test('a shared file larger than an attachment may hold is refused before it is read', async () => {
   grants.setAgentAccess({ read: { enabled: true } });
   const ctx = ctxFor('name.eth');
-  await filesService.write(ctx, { root: 'shared', name: 'small.bin', data: Buffer.alloc(8), type: 'application/octet-stream' });
-  const files = filesService.sharedAuthor('web', 'name.eth', false);
+  await filesService.write(ctx, { name: 'small.bin', data: Buffer.alloc(8), type: 'application/octet-stream' });
   // Pretend the index says the file is huge: the size check runs on the index, not the blob.
-  files['small.bin'].size = 21 * 1024 * 1024;
+  filesService.entryOf('web', 'name.eth', 'small.bin').size = 21 * 1024 * 1024;
   await expect(agentFiles.read({ author: 'name.eth', name: 'small.bin' })).rejects.toThrow(
     expect.objectContaining({ code: 4300, data: expect.objectContaining({ reason: 'file_too_large' }) })
   );

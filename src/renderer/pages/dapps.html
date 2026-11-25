@@ -68,7 +68,7 @@
         <p>No such dapp</p>
       </div>
       <div id="d-body">
-        <!-- SPEC.md §10.4: a title bar, then exactly two headers, Info and Settings. -->
+        <!-- SPEC.md §10.4: a title bar, then sections: Dapp, one per provider, Wallet, Remove dapp. -->
         <header class="details-header" data-test="dapp-title-bar">
           <span class="big-icon" id="d-icon"></span>
           <div class="details-head-text">
@@ -84,38 +84,33 @@
         </header>
         <div id="d-pending" class="notice hidden"></div>
 
-        <h2 class="section-title" data-test="dapp-section">Info</h2>
-        <dl class="facts" id="d-facts"></dl>
-        <dl class="facts" id="d-data"></dl>
-        <div id="d-store-warning" class="notice warn hidden" data-test="dapp-store-warning"></div>
-        <div id="d-swarm" class="subblock"></div>
-        <h3 class="sub">
-          Activity <button type="button" class="btn small" id="d-clear-activity">Clear</button>
-        </h3>
-        <table class="activity" id="d-activity">
-          <tbody></tbody>
-        </table>
-
-        <h2 class="section-title" data-test="dapp-section">Settings</h2>
-        <div class="rows">
-          <div class="row" data-test="dapp-enabled-row">
-            <div class="row-main">
-              <div class="row-title">Enabled</div>
-              <div class="row-help">Off pauses the whole dapp: its calls reject until it is on again; nothing is deleted.</div>
-            </div>
-            <div class="row-controls">
-              <label><input type="checkbox" id="d-enabled" data-test="dapp-enabled" /> enabled</label>
+        <section id="d-dapp" data-test="dapp-section-dapp">
+          <h2 class="section-title">Dapp</h2>
+          <dl class="facts" id="d-facts"></dl>
+          <div class="rows">
+            <div class="row" data-test="dapp-enabled-row">
+              <div class="row-main">
+                <div class="row-title">Enabled</div>
+                <div class="row-help">Off pauses the whole dapp: its calls reject until it is on again; nothing is deleted.</div>
+              </div>
+              <div class="row-controls">
+                <label><input type="checkbox" id="d-enabled" data-test="dapp-enabled" /> enabled</label>
+              </div>
             </div>
           </div>
-        </div>
-        <h3 class="sub">Capabilities</h3>
-        <div class="rows" id="d-caps"></div>
-        <h3 class="sub">Storage</h3>
-        <div class="rows" id="d-storage"></div>
-        <div id="d-radicle" class="subblock"></div>
-        <div id="d-wallet" class="subblock"></div>
+          <h3 class="sub">
+            Activity <button type="button" class="btn small" id="d-clear-activity">Clear</button>
+          </h3>
+          <table class="activity" id="d-activity">
+            <tbody></tbody>
+          </table>
+        </section>
 
-        <footer class="details-footer">
+        <div id="d-providers"></div>
+
+        <section id="d-wallet" class="hidden" data-test="dapp-section-wallet"></section>
+
+        <footer class="details-footer" data-test="dapp-section-remove">
           <button type="button" class="btn danger" id="d-remove">Remove dapp</button>
         </footer>
       </div>
@@ -134,7 +129,7 @@
           <span id="rc-unseed-label">Also stop seeding its repositories</span></label
         >
         <div class="modal-actions">
-          <button type="button" class="btn" id="rc-export">Export private data first…</button>
+          <button type="button" class="btn" id="rc-export">Export its data first…</button>
           <button type="button" class="btn" id="rc-cancel">Cancel</button>
           <button type="button" class="btn danger" id="rc-ok">Remove</button>
         </div>

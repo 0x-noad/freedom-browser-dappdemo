@@ -1422,19 +1422,32 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   dappsRadicleUnseed: guardDappsPage('dappsRadicleUnseed', (key, rid) =>
     ipcRenderer.invoke('dapps:radicle-unseed', { key, rid })
   ),
-  dappsExportPrivate: guardDappsPage('dappsExportPrivate', (key) =>
-    ipcRenderer.invoke('dapps:export-private', key)
+  dappsExport: guardDappsPage('dappsExport', (key) => ipcRenderer.invoke('dapps:export', key)),
+  // providers/safe.md §9.2: the Safe section of the details page.
+  safeExport: guardDappsPage('safeExport', (key, heldId) =>
+    ipcRenderer.invoke('dapps:safe-export', { key, heldId })
   ),
-  // SPEC §6.11, §10.5: the vault's state, the unlock prompt for a page's own
-  // controls, and deleting a root left by a previous identity.
+  safeDelete: guardDappsPage('safeDelete', (key, name) =>
+    ipcRenderer.invoke('dapps:safe-delete', { key, name })
+  ),
+  safeDeleteAll: guardDappsPage('safeDeleteAll', (key) =>
+    ipcRenderer.invoke('dapps:safe-delete-all', { key })
+  ),
+  safeDeleteHeld: guardDappsPage('safeDeleteHeld', (key, id) =>
+    ipcRenderer.invoke('dapps:safe-delete-held', { key, id })
+  ),
+  safePurgePrevious: guardDappsPage('safePurgePrevious', (key) =>
+    ipcRenderer.invoke('dapps:safe-purge-previous', { key })
+  ),
+  // SPEC §6.11: the vault's state, and the unlock prompt for a page's own controls.
   dappsIdentityState: guardDappsPage('dappsIdentityState', () =>
     ipcRenderer.invoke('dapps:identity-state')
   ),
   dappsRequestUnlock: guardDappsPage('dappsRequestUnlock', (label) =>
     ipcRenderer.invoke('dapps:request-unlock', label)
   ),
-  filesPurgePrevious: guardDappsPage('filesPurgePrevious', (root) =>
-    ipcRenderer.invoke('dapps:files-purge-previous', root)
+  filesPurgePrevious: guardDappsPage('filesPurgePrevious', () =>
+    ipcRenderer.invoke('dapps:files-purge-previous')
   ),
   dappsActivity: guardDappsPage('dappsActivity', (key) => ipcRenderer.invoke('dapps:activity', key)),
   dappsAgentActivity: guardDappsPage('dappsAgentActivity', () =>
@@ -1453,16 +1466,12 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   dappsCanonicalUrl: guardDappsPage('dappsCanonicalUrl', (key) =>
     ipcRenderer.invoke('dapps:canonical-url', key)
   ),
-  filesShared: guardDappsPage('filesShared', (realm) => ipcRenderer.invoke('dapps:files-shared', realm)),
-  filesPrivate: guardDappsPage('filesPrivate', () => ipcRenderer.invoke('dapps:files-private')),
-  filesPrivateList: guardDappsPage('filesPrivateList', (key) =>
-    ipcRenderer.invoke('dapps:files-private-list', key)
-  ),
+  filesList: guardDappsPage('filesList', () => ipcRenderer.invoke('dapps:files-list')),
   filesDelete: guardDappsPage('filesDelete', (target) => ipcRenderer.invoke('dapps:files-delete', target)),
-  filesDeletePrivateFolder: guardDappsPage('filesDeletePrivateFolder', (key) =>
-    ipcRenderer.invoke('dapps:files-delete-private-folder', key)
+  filesSetVisibility: guardDappsPage('filesSetVisibility', (target) =>
+    ipcRenderer.invoke('dapps:files-set-visibility', target)
   ),
-  filesAdd: guardDappsPage('filesAdd', (realm) => ipcRenderer.invoke('dapps:files-add', realm)),
+  filesAdd: guardDappsPage('filesAdd', () => ipcRenderer.invoke('dapps:files-add')),
   filesExport: guardDappsPage('filesExport', (target) => ipcRenderer.invoke('dapps:files-export', target)),
   filesSetPoolCap: guardDappsPage('filesSetPoolCap', (bytes) =>
     ipcRenderer.invoke('dapps:files-set-pool-cap', bytes)
@@ -2214,7 +2223,9 @@ const DAPP_INJECT_SOURCE = `
     const pending = new Map();
     let nextId = 0;
     const listeners = new Map();
-    const LONG = new Set(['dapp_requestCapabilities', 'files_write', 'files_copy', 'dapp_fetch']);
+    // The main process keeps every timeout (§7.11): a call that waits on a
+    // prompt may take several 300 s waits in turn, so this is only a backstop.
+    const BACKSTOP_MS = 1200000;
     const isWeb3 = __WEB3__;
 
     function emit(event, data) {
@@ -2223,16 +2234,41 @@ const DAPP_INJECT_SOURCE = `
       for (const h of list.slice()) { try { h(data); } catch (e) {} }
     }
 
-    function request(args) {
+    function refusal(code, reason, message) {
+      return Object.assign(new Error(message), { code, data: { reason } });
+    }
+
+    // A safe value is bytes, or exactly what JSON.stringify makes of it here
+    // (providers/safe.md §4): the text crosses to the host, never the object.
+    async function safeSetParams(p) {
+      const { value, ...rest } = p || {};
+      if (value instanceof Uint8Array) return { ...rest, bytes: value };
+      if (value instanceof ArrayBuffer) return { ...rest, bytes: new Uint8Array(value) };
+      if (value instanceof Blob) return { ...rest, bytes: new Uint8Array(await value.arrayBuffer()) };
+      let json;
+      try { json = JSON.stringify(value); } catch (e) { json = undefined; }
+      if (typeof json !== 'string') throw refusal(-32602, 'invalid_value', 'The value is neither JSON nor bytes');
+      return { ...rest, json };
+    }
+
+    function safeGetResult(r) {
+      if (!r.item) return null;
+      return { ...r.item, value: r.item.kind === 'json' ? JSON.parse(r.json) : r.bytes };
+    }
+
+    async function request(args) {
       const method = args && args.method;
-      if (typeof method !== 'string' || !method) {
-        return Promise.reject(Object.assign(new Error('method is required'), { code: -32602, data: { reason: 'invalid_params' } }));
-      }
+      if (typeof method !== 'string' || !method) throw refusal(-32602, 'invalid_params', 'method is required');
+      const params = method === 'safe_set' ? await safeSetParams(args.params) : args.params;
+      const result = await send(method, params);
+      return method === 'safe_get' ? safeGetResult(result) : result;
+    }
+
+    function send(method, params) {
       const id = ++nextId;
       return new Promise((resolve, reject) => {
         pending.set(id, { resolve, reject });
-        window.postMessage({ type: 'FREEDOM_DAPP_REQUEST', id, method, params: args.params === undefined ? null : args.params }, '*');
-        const timeout = LONG.has(method) ? 300000 : 60000;
+        window.postMessage({ type: 'FREEDOM_DAPP_REQUEST', id, method, params: params === undefined ? null : params }, '*');
         setTimeout(() => {
           if (pending.has(id)) {
             pending.delete(id);
@@ -2241,7 +2277,7 @@ const DAPP_INJECT_SOURCE = `
             err.data = { reason: 'timeout' };
             reject(err);
           }
-        }, timeout);
+        }, BACKSTOP_MS);
       });
     }
 
@@ -2262,10 +2298,20 @@ const DAPP_INJECT_SOURCE = `
       delete: (p) => request({ method: 'files_delete', params: p }),
       rename: (p) => request({ method: 'files_rename', params: p }),
       copy: (p) => request({ method: 'files_copy', params: p }),
+      setVisibility: (p) => request({ method: 'files_setVisibility', params: p }),
       setPublication: (p) => request({ method: 'files_setPublication', params: p }),
       subscribe: (p) => request({ method: 'files_subscribe', params: p }),
       unsubscribe: (p) => request({ method: 'files_unsubscribe', params: p }),
-      getQuota: (p) => request({ method: 'files_getQuota', params: p }),
+      getQuota: () => request({ method: 'files_getQuota' }),
+    };
+    const safe = {
+      get: (p) => request({ method: 'safe_get', params: p }),
+      set: (p) => request({ method: 'safe_set', params: p }),
+      delete: (p) => request({ method: 'safe_delete', params: p }),
+      keys: (p) => request({ method: 'safe_keys', params: p }),
+      subscribe: (p) => request({ method: 'safe_subscribe', params: p }),
+      unsubscribe: (p) => request({ method: 'safe_unsubscribe', params: p }),
+      getQuota: () => request({ method: 'safe_getQuota' }),
     };
 
     const dapp = {
@@ -2279,6 +2325,7 @@ const DAPP_INJECT_SOURCE = `
       getManifest: () => request({ method: 'dapp_getManifest' }),
       getIdentityState: () => request({ method: 'dapp_getIdentityState' }),
       cancelJob: (p) => request({ method: 'dapp_cancelJob', params: p }),
+      safe,
       files,
       on(event, handler) {
         if (typeof handler !== 'function') return this;
@@ -2354,25 +2401,29 @@ if (DAPP_INJECT_INFO && DAPP_INJECT_INFO.inject === true) {
   // Nothing larger than the largest per-file cap (512 MiB, providers/files.md
   // §8.1) crosses to the main process: refused here, before any copy.
   const MAX_PAYLOAD_BYTES = 512 * 1024 * 1024;
+  const MAX_SAFE_BYTES = 8 * 1024 * 1024;
   const payloadBytes = (d) => {
-    if (typeof d === 'string') return d.length * 3;
+    // A string is at least a byte per character; only one that is certainly
+    // over the cap is measured here, the rest by the main process.
+    if (typeof d === 'string') return d.length > MAX_PAYLOAD_BYTES ? new Blob([d]).size : 0;
     if (d instanceof Blob) return d.size;
     if (d instanceof ArrayBuffer || ArrayBuffer.isView(d)) return d.byteLength;
     return 0;
   };
-  const normaliseBinary = async (params) => {
+  const overCap = (reason, limit, actual) =>
+    Object.assign(new Error(`Quota exceeded: ${reason}`), {
+      wire: { code: 4300, message: `Quota exceeded: ${reason}`, data: { reason, limit, actual } },
+    });
+  const normaliseBinary = async (method, params) => {
     if (!params || typeof params !== 'object') return params;
+    if (method === 'safe_set') {
+      const size = params.bytes ? payloadBytes(params.bytes) : params.json?.length || 0;
+      if (size > MAX_PAYLOAD_BYTES) throw overCap('value_too_large', MAX_SAFE_BYTES, size);
+      return params;
+    }
     const out = { ...params };
     const size = payloadBytes(out.data);
-    if (size > MAX_PAYLOAD_BYTES) {
-      const err = new Error('Quota exceeded: file_too_large');
-      err.wire = {
-        code: 4300,
-        message: err.message,
-        data: { reason: 'file_too_large', limit: MAX_PAYLOAD_BYTES, actual: size },
-      };
-      throw err;
-    }
+    if (size > MAX_PAYLOAD_BYTES) throw overCap('file_too_large', MAX_PAYLOAD_BYTES, size);
     if (out.data instanceof Blob) out.data = new Uint8Array(await out.data.arrayBuffer());
     else if (out.data instanceof ArrayBuffer) out.data = new Uint8Array(out.data);
     return out;
@@ -2383,7 +2434,7 @@ if (DAPP_INJECT_INFO && DAPP_INJECT_INFO.inject === true) {
     if (event.data.type !== 'FREEDOM_DAPP_REQUEST') return;
     const { id, method } = event.data;
     (async () => {
-      const params = await normaliseBinary(event.data.params);
+      const params = await normaliseBinary(method, event.data.params);
       return ipcRenderer.invoke('dapp:request', { method, params });
     })()
       .then((reply) => {

@@ -1,5 +1,5 @@
 // The storage prompt (providers/files.md §8.8, P58) under the harness: a
-// shared write over the dapp's allowance asks the user for a figure in the
+// write over the dapp's allowance asks the user for a figure in the
 // Dapps pane while the call waits; one tap on a preset sets the allowance and
 // the write proceeds; Not now fails it `4300 dapp_quota` and the decline is
 // remembered for the document. The allowance is lowered from the main
@@ -23,12 +23,12 @@ test.afterAll(async () => {
 
 const GiB = 1024 * 1024 * 1024;
 
-/** The dapp's shared allowance in the main process's grants store (bytes). */
+/** The dapp's allowance in the main process's grants store (bytes). */
 function getAllowance(electronApp, key) {
   return electronApp.evaluate((_electron, k) => {
     const req = process.mainModule.require;
     const grants = req(req('path').join(process.cwd(), 'src/main/dapps/grants-store.js'));
-    return grants.getSharedAllowance(k);
+    return grants.getAllowance(k);
   }, key);
 }
 
@@ -37,7 +37,7 @@ function setAllowance(electronApp, key, bytes) {
     (_electron, { k, b }) => {
       const req = process.mainModule.require;
       const grants = req(req('path').join(process.cwd(), 'src/main/dapps/grants-store.js'));
-      grants.setSharedAllowance(k, b);
+      grants.setAllowance(k, b);
     },
     { k: key, b: bytes }
   );
@@ -58,9 +58,9 @@ async function clickGuest(electronApp, url) {
 }
 
 const WRITE = (name) =>
-  `window.__w = window.dapp.files.write({ root: "shared", name: ${JSON.stringify(name)}, data: new Uint8Array(2048), type: "application/octet-stream" }).then((r) => ({ ok: r.size }), (e) => ({ err: e.code + " " + e.data.reason })); "sent"`;
+  `window.__w = window.dapp.files.write({ name: ${JSON.stringify(name)}, data: new Uint8Array(2048), type: "application/octet-stream" }).then((r) => ({ ok: r.size }), (e) => ({ err: e.code + " " + e.data.reason })); "sent"`;
 
-test('a shared write over the allowance prompts; a preset lets it through; Not now is 4300 and cached', async ({
+test('a write over the allowance prompts; a preset lets it through; Not now is 4300 and cached', async ({
   electronApp,
   window,
 }) => {
@@ -68,7 +68,7 @@ test('a shared write over the allowance prompts; a preset lets it through; Not n
   await allowRealHttp(electronApp);
   const url = `http://files.localhost:${port}/`;
   const key = `dev:files:${port}`;
-  await addDapp(electronApp, window, url, [{ id: 'files:write-shared' }]);
+  await addDapp(electronApp, window, url, [{ id: 'files:own' }]);
   await setAllowance(electronApp, key, 1024);
   // The prompt: the dapp's name, the write, the figures, the presets.
   await clickGuest(electronApp, url);
@@ -112,6 +112,24 @@ test('a shared write over the allowance prompts; a preset lets it through; Not n
     })
     .toBe('object');
   await evalInGuest(window, url, WRITE('fourth.bin'));
+  await expect
+    .poll(() => evalInGuest(window, url, 'window.__w'))
+    .toEqual({ err: '4300 dapp_quota' });
+  await expect(sheet).toBeHidden();
+
+  // Closing the sidebar while the prompt is on screen is Not now; one raised
+  // while the sidebar is closed waits and is recalled from the indicator.
+  await clickGuest(electronApp, url);
+  await evalInGuest(window, url, 'location.reload(); "reloading"');
+  await expect
+    .poll(() => evalInGuest(window, url, 'typeof window.dapp').catch(() => 'gone'), {
+      timeout: 15000,
+    })
+    .toBe('object');
+  await clickGuest(electronApp, url);
+  await evalInGuest(window, url, WRITE('fifth.bin'));
+  await expect(sheet).toBeVisible({ timeout: 10000 });
+  await window.evaluate(() => document.dispatchEvent(new CustomEvent('sidebar-closed')));
   await expect
     .poll(() => evalInGuest(window, url, 'window.__w'))
     .toEqual({ err: '4300 dapp_quota' });

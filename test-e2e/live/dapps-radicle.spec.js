@@ -284,7 +284,7 @@ test.describe('live window.dapp with the Radicle provider', () => {
       hasText: 'rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5',
     });
     await expect(sourceLink).toHaveCount(1);
-    await expect(details.locator('#d-radicle')).not.toContainText(rid);
+    await expect(details.locator('[data-test="dapp-section-radicle"]')).not.toContainText(rid);
 
     // Seeding it again from the dapp, now that nobody seeds it, records it for
     // the dapp: listed with Unseed. The per-repo prompt is approved as it comes.
@@ -311,20 +311,20 @@ test.describe('live window.dapp with the Radicle provider', () => {
     expect((await seedPrompts).some((p) => /seed/i.test(p))).toBe(true);
     await go(`freedom://dapps/${encodeURIComponent(key)}`);
     const details2 = await pageFor('/pages/dapps.html');
-    await expect(details2.locator('#d-radicle')).toContainText(rid);
-    await expect(details2.locator('#d-radicle button', { hasText: 'Unseed' })).toHaveCount(1);
+    await expect(details2.locator('[data-test="dapp-section-radicle"]')).toContainText(rid);
+    await expect(details2.locator('[data-test="dapp-section-radicle"] button', { hasText: 'Unseed' })).toHaveCount(1);
 
     // Revoking radicle:node leaves the repository seeded; removing the dapp
     // offers to unseed it with keep selected (§8.4).
     await details2
       .locator('[data-test="cap-row-radicle:node"] button', { hasText: 'Revoke' })
       .click();
-    await expect(details2.locator('[data-test="cap-row-radicle:node"]')).toHaveCount(0);
+    await expect(details2.locator('[data-test="cap-row-radicle:node"]')).toContainText('Not granted');
     await details2.locator('#d-remove').click();
     await expect(details2.locator('#rc-unseed-row')).toBeVisible();
     await expect(details2.locator('#rc-unseed')).not.toBeChecked();
     await expect(details2.locator('#rc-unseed-label')).toContainText(
-      'Also stop seeding the 1 Radicle repositories it asked for (kept by default)'
+      'Also stop seeding the 1 Radicle repository it asked for (kept by default)'
     );
     await details2.locator('#rc-cancel').click();
     await go(url);
@@ -350,7 +350,7 @@ test.describe('live window.dapp with the Radicle provider', () => {
     await details3
       .locator('[data-test="cap-row-radicle:signing"] button', { hasText: 'Revoke' })
       .click();
-    await expect(details3.locator('[data-test="cap-row-radicle:signing"]')).toHaveCount(0);
+    await expect(details3.locator('[data-test="cap-row-radicle:signing"]')).toContainText('Not granted');
     await go(url);
     await expect
       .poll(

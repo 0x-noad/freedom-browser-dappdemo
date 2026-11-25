@@ -1,10 +1,10 @@
 // The fixture pages' "manual checks" that the harness can make for the core
 // and Files fixtures (test-dapps/core, test-dapps/files): the indicator's
 // states, the shipped Swarm connect prompt before and after Add, the
-// developer setting going off, the sheet's header and scope line, the
-// launcher tile, the details page's usage and capability rows, the shared
-// file's author in freedom://files with the sort control, and the remove
-// confirm's bytes, export and shared-files question.
+// developer setting going off, the sheet's header, the launcher tile, the
+// details page's sections, usage and capability rows, freedom://files (marks,
+// filters, sort, the mark change), and the remove confirm's bytes, export and
+// shared-files question.
 
 const fs = require('fs');
 const path = require('path');
@@ -57,7 +57,7 @@ test('core: indicator states, shipped connect prompt before Add and 4100 after, 
   await evalInGuest(
     window,
     url,
-    'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "ok", (e) => e.code); "sent"'
+    'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code); "sent"'
   );
   await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
   await expect(indicator).toHaveAttribute('data-waiting', 'true');
@@ -91,7 +91,7 @@ test('core: indicator states, shipped connect prompt before Add and 4100 after, 
   await expect(indicator).toBeHidden();
 });
 
-test('files: sheet header and scope line, launcher tile, details usage and rows, explorer author and sort, remove confirm', async ({
+test('files: sheet header, launcher tile, details sections, explorer marks and filters, remove confirm', async ({
   electronApp,
   window,
 }) => {
@@ -115,18 +115,13 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
           n.style.backgroundImage.length > 0
       )
   ).toBe(true);
-  // Three Files rows, the read-shared disclosure verbatim, no scope line, no always-allow.
-  const rows = window.locator('#dapp-sheet-rows .dapps-sheet-row');
-  await expect(rows).toHaveCount(3);
-  await expect(
-    window.locator('.dapps-sheet-row[data-id="files:read-shared"] .dapps-sheet-row-disclosure')
-  ).toHaveText(cap('files:read-shared').mandatoryDisclosure);
-  await expect(
-    window.locator('.dapps-sheet-row[data-id="files:read-shared"] .dapps-sheet-row-scope')
-  ).toHaveCount(0);
-  for (const id of ['files:private', 'files:read-shared', 'files:write-shared']) {
-    await expect(window.locator(`.dapps-sheet-row[data-id="${id}"]`)).toContainText(
-      cap(id).consentString
+  // Two Files rows with their strings and disclosures verbatim, no always-allow.
+  await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(2);
+  for (const id of ['files:own', 'files:read']) {
+    const row = window.locator(`.dapps-sheet-row[data-id="${id}"]`);
+    await expect(row).toContainText(cap(id).consentString);
+    await expect(row.locator('.dapps-sheet-row-disclosure')).toHaveText(
+      cap(id).mandatoryDisclosure
     );
   }
   expect(await window.locator('#dapp-sheet-rows input[data-role="always-allow"]').count()).toBe(0);
@@ -137,7 +132,7 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
   await evalInGuest(
     window,
     url,
-    'window.__w = Promise.all([window.dapp.files.write({ root: "private", name: "p.txt", data: "x".repeat(3000), type: "text/plain" }), window.dapp.files.write({ root: "shared", name: "shared-check.json", data: "{\\"a\\":1}", type: "application/json" })]).then(() => "ok", (e) => e.code); "sent"'
+    'window.__w = Promise.all([window.dapp.files.write({ name: "p.txt", data: "x".repeat(3000), type: "text/plain", visibility: "private" }), window.dapp.files.write({ name: "shared-check.json", data: "{\\"a\\":1}", type: "application/json" })]).then(() => "ok", (e) => e.code); "sent"'
   );
   await expect.poll(() => evalInGuest(window, url, 'window.__w')).toBe('ok');
 
@@ -149,27 +144,30 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
   await expect(dappsPage.locator('#d-key')).toHaveText(key);
   await expect(dappsPage.locator('#d-name')).toHaveText('Files check');
   // SPEC §10.4: a title bar with the description as author text (N12), then
-  // exactly two headers, Info and Settings.
+  // the sections: Dapp, one per provider; no wallet connection, no Wallet.
   await expect(dappsPage.locator('#d-description')).toHaveText(
     'Conformance fixture for the Files provider: exercises every files_* method.'
   );
   await expect(dappsPage.locator('#d-description')).toHaveClass(/author-text/);
   await expect(dappsPage.locator('#d-name')).toHaveClass(/author-text/);
-  await expect(dappsPage.locator('#details h2.section-title')).toHaveText(['Info', 'Settings']);
+  await expect(dappsPage.locator('#details h2.section-title:visible')).toHaveText([
+    'Dapp',
+    'Files',
+  ]);
   await expect(dappsPage.locator('#d-facts')).toContainText('Version1.0.0');
   await expect(dappsPage.locator('[data-test="dapp-enabled"]')).toBeChecked();
-  // Private usage of 512 MB, shared usage of the allowance.
-  await expect(dappsPage.locator('#d-data')).toContainText('2.9 KB of 512 MB · 1 files');
-  await expect(dappsPage.locator('#d-data')).toContainText('7 B of 1.0 GB allowance · 1 files');
-  // Three capability rows, each with its enabled toggle and Revoke.
-  for (const id of ['files:private', 'files:read-shared', 'files:write-shared']) {
-    const row = dappsPage.locator(`[data-test="cap-row-${id}"]`);
-    await expect(row).toBeVisible();
+  // Usage of the allowance, split by mark with counts (providers/files.md §9.2).
+  const section = dappsPage.locator('[data-test="dapp-section-files"]');
+  await expect(section).toContainText('Used2.9 KB of 1.0 GB');
+  await expect(section).toContainText('Shared7 B · 1 file');
+  await expect(section).toContainText('Private2.9 KB · 1 file');
+  // Two capability rows, each with its enabled toggle and Revoke.
+  for (const id of ['files:own', 'files:read']) {
+    const row = section.locator(`[data-test="cap-row-${id}"]`);
     await expect(row.locator('input[type="checkbox"]')).toBeChecked();
     await expect(row.locator('button', { hasText: 'Revoke' })).toBeVisible();
   }
-  // providers/files.md §8.8, §9.2: the allowance as presets under Settings →
-  // Storage, never above the cap; choosing 2 GB shows in the Info figures.
+  // providers/files.md §8.8: the allowance as presets, never above the cap.
   const allowance = dappsPage.locator('#d-allowance');
   await expect(allowance).toBeVisible();
   expect(await allowance.locator('option').evaluateAll((o) => o.map((x) => x.textContent))).toEqual(
@@ -177,7 +175,7 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
   );
   await expect(allowance).toHaveValue(String(1024 ** 3));
   await allowance.selectOption(String(2 * 1024 ** 3));
-  await expect(dappsPage.locator('#d-data')).toContainText('7 B of 2.0 GB allowance · 1 files');
+  await expect(section).toContainText('Used2.9 KB of 2.0 GB');
   // The pool cap is set in the Dapps pane's summary (SPEC §10.2); lowering it
   // to 4 GB hides the 8 GB allowance preset.
   const poolCap = window.locator('[data-test="dapps-pool-cap"]');
@@ -195,38 +193,64 @@ test('files: sheet header and scope line, launcher tile, details usage and rows,
   await dappsPage.locator('#d-remove').click();
   await expect(dappsPage.locator('#rc-title')).toHaveText('Remove Files check?');
   await expect(dappsPage.locator('#rc-body')).toContainText(
-    `${key} holds 2.9 KB in its private folder (1 files) and authored 1 shared files (7 B)`
+    `${key} holds 0 B in its safe (0 keys), 2.9 KB in private files (1), 7 B in shared files (1)`
   );
   await expect(dappsPage.locator('#rc-export')).toBeVisible();
   await expect(dappsPage.locator('#rc-shared')).toBeVisible();
   await expect(dappsPage.locator('#rc-shared')).not.toBeChecked();
   await expect(dappsPage.locator('#rc-shared-label')).toContainText(
-    'Also remove its 1 shared files (7 B)'
+    'Also remove its 1 shared file (7 B)'
   );
   await dappsPage.locator('#rc-cancel').click();
   await expect(dappsPage.locator('#remove-confirm')).toBeHidden();
 
-  // freedom://files: the shared file under this dapp's key, sortable.
-  await navigate(window, 'freedom://files');
+  // The Files section's link opens the explorer filtered to this dapp.
+  await section.locator('a', { hasText: 'Open in freedom://files' }).click();
   const filesPage = await pageFor(electronApp, '/pages/files.html');
-  await filesPage.locator('#realm').selectOption('dev');
-  const sharedRow = filesPage.locator('[data-test="files-shared"] tbody tr', {
-    hasText: 'shared-check.json',
-  });
-  await expect(sharedRow).toHaveCount(1);
+  await expect(filesPage.locator('[data-test="files-author"]')).toHaveValue(key);
+  const rows = filesPage.locator('[data-test="files-dev-list"] tbody tr');
+  const sharedRow = rows.filter({ hasText: 'shared-check.json' });
+  const privateRow = rows.filter({ hasText: 'p.txt' });
+  await expect(rows).toHaveCount(2);
   await expect(sharedRow.locator('td').nth(2)).toHaveText(key);
+  await expect(sharedRow.locator('td').nth(3)).toHaveText('shared');
+  await expect(privateRow.locator('td').nth(3)).toHaveText('private');
   // providers/files.md §9.3: the cap and the allowance are shown here and set elsewhere.
   await expect(filesPage.locator('[data-test="files-pool-cap"]')).toContainText(
-    '4.0 GB cap · 7 B used · set in the Dapps pane'
+    '4.0 GB cap · 0 B used · set in the Dapps pane'
   );
   await expect(filesPage.locator('#allowances')).toContainText('Set on the details page');
   expect(await filesPage.locator('#allowances input').count()).toBe(0);
   const options = await filesPage.locator('#sort option').evaluateAll((o) => o.map((x) => x.value));
-  expect(options).toEqual(expect.arrayContaining(['author', 'date', 'location']));
-  for (const by of ['author', 'date', 'location', 'name']) {
+  expect(options).toEqual(expect.arrayContaining(['author', 'date', 'visibility', 'location']));
+  for (const by of options) {
     await filesPage.locator('#sort').selectOption(by);
-    await expect(sharedRow).toHaveCount(1);
+    await expect(rows).toHaveCount(2);
   }
-  await filesPage.locator('[data-test="files-author"]').selectOption(key);
-  await expect(sharedRow).toHaveCount(1);
+  // The mark filter, and the mark change per file: the dapp sees it happen.
+  await filesPage.locator('[data-test="files-mark"]').selectOption('private');
+  await expect(rows).toHaveCount(1);
+  await filesPage.locator('[data-test="files-mark"]').selectOption('');
+  await evalInGuest(
+    window,
+    url,
+    'window.__ev = undefined; window.dapp.files.subscribe({ author: "self" }).then(() => { window.dapp.on("files:changed", (e) => { window.__ev = e.kind + " " + e.name + " " + e.visibility; }); }); "sent"'
+  );
+  await window.waitForTimeout(300);
+  await sharedRow.locator('[data-test="files-mark-change"]').click();
+  await expect(sharedRow.locator('td').nth(3)).toHaveText('private');
+  await expect
+    .poll(() => evalInGuest(window, url, 'window.__ev'))
+    .toBe('visibility shared-check.json private');
+  await sharedRow.locator('[data-test="files-mark-change"]').click();
+  await expect(sharedRow.locator('td').nth(3)).toHaveText('shared');
+  // The inspector names the mark.
+  await privateRow.locator('button.link-btn').click();
+  await expect(filesPage.locator('[data-test="files-inspector"]')).toContainText('Visibilityprivate');
+  // Delete, per row.
+  await filesPage.evaluate(() => {
+    window.confirm = () => true;
+  });
+  await privateRow.locator('button', { hasText: 'Delete' }).click();
+  await expect(rows).toHaveCount(1);
 });

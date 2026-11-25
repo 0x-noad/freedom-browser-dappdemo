@@ -20,10 +20,10 @@
 
   $('#connect').onclick = async () => {
     clear();
-    await t('dapp_requestCapabilities files:private resolves with the grant', async () => {
-      const g = await dapp.requestCapabilities({ capabilities: [{ id: 'files:private' }] });
+    await t('dapp_requestCapabilities files:own resolves with the grant', async () => {
+      const g = await dapp.requestCapabilities({ capabilities: [{ id: 'files:own' }] });
       assert(g.enabled, 'enabled');
-      eq(g.capabilities.map((c) => c.id).join(','), 'files:private', 'ids');
+      eq(g.capabilities.map((c) => c.id).join(','), 'files:own', 'ids');
       eq(g.capabilities[0].tier, 'consent', 'tier');
       eq(g.capabilities[0].alwaysAllow, false, 'alwaysAllow false for consent tier');
       return JSON.stringify(g);
@@ -31,7 +31,7 @@
   };
   $('#request-radicle').onclick = async () => {
     await t('dapp_requestCapabilities radicle:node (per-call row on the sheet)', async () => {
-      const g = await dapp.requestCapabilities({ capabilities: [{ id: 'files:private' }, { id: 'radicle:node' }] });
+      const g = await dapp.requestCapabilities({ capabilities: [{ id: 'files:own' }, { id: 'radicle:node' }] });
       return `held: ${g.capabilities.map((c) => `${c.id}${c.alwaysAllow ? '(always)' : ''}`).join(', ')}`;
     });
   };
@@ -78,11 +78,11 @@
       assert(window.dapp === before, 'replaced');
       return 'frozen';
     });
-    await t('dapp_getProviders: specVersion, host freedom, three providers with methods', async () => {
+    await t('dapp_getProviders: specVersion, host freedom, four providers with methods', async () => {
       const p = await dapp.getProviders();
       eq(p.specVersion, '1', 'specVersion'); eq(p.host, 'freedom', 'host');
       const ids = p.providers.map((x) => x.id).sort().join(',');
-      eq(ids, 'files,radicle,swarm', 'ids');
+      eq(ids, 'files,radicle,safe,swarm', 'ids');
       for (const pr of p.providers) { assert(['available', 'unavailable'].includes(pr.status), 'status'); assert(Array.isArray(pr.methods), 'methods'); assert(typeof pr.version === 'string', 'version'); }
       return p.providers.map((x) => `${x.id}:${x.status}${x.reason ? '(' + x.reason + ')' : ''}`).join(' ');
     });
@@ -106,43 +106,43 @@
     await t('request without method is -32602', () => expectError(-32602, undefined, () => dapp.request({})));
     await t('dapp_requestCapabilities with non-array is -32602', () => expectError(-32602, undefined, () => dapp.requestCapabilities({ capabilities: 'x' })));
     await t('dapp_cancelJob of an unknown job resolves {}', async () => { const r = await dapp.cancelJob({ jobId: 'none' }); eq(JSON.stringify(r), '{}', 'empty'); return 'ok'; });
-    await t('files_getQuota is public', async () => { const q = await dapp.files.getQuota({ root: 'private' }); eq(q.limit, 536870912, 'limit'); return `used=${q.used}`; });
+    await t('files_getQuota is public', async () => { const q = await dapp.files.getQuota(); eq(q.fileLimit, 536870912, 'fileLimit'); return `used=${q.used}`; });
 
     const held = await dapp.getCapabilities();
-    if (!held.capabilities.some((c) => c.id === 'files:private' && c.enabled)) {
+    if (!held.capabilities.some((c) => c.id === 'files:own' && c.enabled)) {
       await t('without a grant, files_write is 4100 unauthorized (no prompt)', () =>
-        expectError(4100, 'unauthorized', () => dapp.files.write({ root: 'private', name: 'x.txt', data: 'x', type: 'text/plain' })));
+        expectError(4100, 'unauthorized', () => dapp.files.write({ name: 'x.txt', data: 'x', type: 'text/plain' })));
       await t('silent reconnect / events need the grant: press Request first', () => { throw skip('no grant'); });
       return;
     }
     await t('silent reconnect: the same request resolves without a sheet (< 1.5 s)', async () => {
       const t0 = performance.now();
-      const g = await dapp.requestCapabilities({ capabilities: [{ id: 'files:private' }] });
+      const g = await dapp.requestCapabilities({ capabilities: [{ id: 'files:own' }] });
       const ms = performance.now() - t0;
       assert(ms < 1500, `took ${Math.round(ms)} ms`);
       eq(g.capabilities.length, 1, 'held');
       return `${Math.round(ms)} ms`;
     });
-    await t('files:changed event arrives for an own private write after subscribe', async () => {
-      await dapp.files.subscribe({ root: 'private' });
+    await t('files:changed event arrives for an own write after subscribe', async () => {
+      await dapp.files.subscribe({ author: 'self' });
       const ev = once(dapp, 'files:changed', (e) => e.name === 'core-event.txt');
-      await dapp.files.write({ root: 'private', name: 'core-event.txt', data: 'hi', type: 'text/plain' });
+      await dapp.files.write({ name: 'core-event.txt', data: 'hi', type: 'text/plain', visibility: 'private' });
       const e = await ev;
-      eq(e.root, 'private', 'root'); assert(['created', 'modified'].includes(e.kind), 'kind');
-      await dapp.files.delete({ root: 'private', name: 'core-event.txt' });
+      eq(e.visibility, 'private', 'visibility'); assert(['created', 'modified'].includes(e.kind), 'kind');
+      await dapp.files.delete({ name: 'core-event.txt' });
       return `kind=${e.kind} cid=${e.cid.slice(0, 12)}…`;
     });
     await t('files_unsubscribe with a bad id is -32602 invalid_subscription', () =>
       expectError(-32602, 'invalid_subscription', () => dapp.files.unsubscribe({ subscriptionId: 'nope' })));
     await t('Blob and ArrayBuffer are accepted as write data (§7.7)', async () => {
-      const a = await dapp.files.write({ root: 'private', name: 'blob.txt', data: new Blob(['blob!'], { type: 'text/plain' }), type: 'text/plain' });
-      const b = await dapp.files.write({ root: 'private', name: 'ab.txt', data: new TextEncoder().encode('ab!').buffer, type: 'text/plain' });
-      eq(await dapp.files.readText({ root: 'private', name: 'blob.txt' }), 'blob!', 'blob');
-      eq(await dapp.files.readText({ root: 'private', name: 'ab.txt' }), 'ab!', 'arraybuffer');
-      await dapp.files.delete({ root: 'private', name: 'blob.txt' }); await dapp.files.delete({ root: 'private', name: 'ab.txt' });
+      const a = await dapp.files.write({ name: 'blob.txt', data: new Blob(['blob!'], { type: 'text/plain' }), type: 'text/plain' });
+      const b = await dapp.files.write({ name: 'ab.txt', data: new TextEncoder().encode('ab!').buffer, type: 'text/plain' });
+      eq(await dapp.files.readText({ name: 'blob.txt' }), 'blob!', 'blob');
+      eq(await dapp.files.readText({ name: 'ab.txt' }), 'ab!', 'arraybuffer');
+      await dapp.files.delete({ name: 'blob.txt' }); await dapp.files.delete({ name: 'ab.txt' });
       return `${a.size} + ${b.size} bytes`;
     });
-    await t('shared root without read-shared is 4100 unauthorized', () =>
-      expectError(4100, 'unauthorized', () => dapp.files.list({ root: 'shared' })));
+    await t('shared files without files:read are 4100 unauthorized', () =>
+      expectError(4100, 'unauthorized', () => dapp.files.list({ types: ['text/*'] })));
   }
 })();

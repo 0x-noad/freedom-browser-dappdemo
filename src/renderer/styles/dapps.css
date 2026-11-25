@@ -339,7 +339,6 @@
 }
 
 .dapps-sheet-row-why,
-.dapps-sheet-row-scope,
 .dapps-sheet-row-disclosure {
   grid-column: 2;
   font-size: 12px;
@@ -472,7 +471,7 @@
   color: var(--text-secondary, inherit);
 }
 .dapps-tag[data-kind='needs-newer'] {
-  background: rgba(230, 160, 40, 0.18);
+  background: color-mix(in srgb, var(--warning-fg) 18%, transparent);
 }
 .dapps-select {
   font: inherit;
@@ -484,6 +483,18 @@
   margin: 4px 0 0;
   font-size: 12px;
   color: var(--danger);
+}
+/* SPEC §9.2: the content of a write on a tab Freedom Agent holds. */
+.dapps-custody-content {
+  margin: 8px 0;
+  padding: 8px;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 /* providers/files.md §8.8: the storage prompt's presets. */
 .dapps-storage-presets {
@@ -498,7 +509,7 @@
   padding: 6px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: var(--bg-elevated, transparent);
+  background: transparent;
   color: inherit;
   cursor: pointer;
 }

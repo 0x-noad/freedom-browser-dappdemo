@@ -23,27 +23,27 @@ const {
   pageFor,
 } = require('./dapps-helpers');
 
-/** Requests files:private from the page and adds on the sheet. */
+/** Requests files:own from the page and adds on the sheet. */
 async function addDapp(window, url) {
   await evalInGuest(
     window,
     url,
-    'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "ok", (e) => e.code + " " + (e.data && e.data.reason)); "sent"'
+    'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code + " " + (e.data && e.data.reason)); "sent"'
   );
   await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
   await window.locator('#dapp-sheet-approve').click();
   await expect.poll(() => evalInGuest(window, url, 'window.__g'), { timeout: 10000 }).toBe('ok');
 }
 
-const listPrivate = (window, url) =>
+const listOwn = (window, url) =>
   evalInGuest(
     window,
     url,
-    'window.dapp.files.list({ root: "private" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
+    'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
   );
 
 test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
-  test('raw CID: key ipfs://<cid>, reference ipfs:<cid>, private folder keyed by it', async ({
+  test('raw CID: key ipfs://<cid>, reference ipfs:<cid>, files kept under it', async ({
     electronApp,
     window,
     harness,
@@ -92,14 +92,14 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
       reference: `ipfs:${CID_A}`,
       updatePending: false,
     });
-    expect(await listPrivate(window, url)).toBe('resolved');
+    expect(await listOwn(window, url)).toBe('resolved');
 
     // The name now points at a new build with a bumped version.
     await serveFixture(harness, url, { roots: CID_B, version: '1.1.0' });
     await navigate(window, url);
     await waitForGuest(electronApp, url);
     await expect
-      .poll(() => listPrivate(window, url), { timeout: 15000 })
+      .poll(() => listOwn(window, url), { timeout: 15000 })
       .toBe('4100 update_pending');
     expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({
       version: '1.0.0',
@@ -117,7 +117,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
       'This dapp has changed since you added it. This dapp is not signed by its author.'
     );
     await window.locator('#dapp-sheet-approve').click();
-    await expect.poll(() => listPrivate(window, url), { timeout: 15000 }).toBe('resolved');
+    await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('resolved');
     const after = await evalInGuest(window, url, 'window.dapp.getManifest()');
     expect(after).toMatchObject({
       version: '1.1.0',
@@ -155,13 +155,13 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await navigate(window, url);
     await waitForGuest(electronApp, url);
     await expect
-      .poll(() => listPrivate(window, url), { timeout: 15000 })
+      .poll(() => listOwn(window, url), { timeout: 15000 })
       .toBe('4100 update_pending');
     await window.locator('#dapp-indicator').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.0.1');
     await window.locator('#dapp-sheet-approve').click();
-    await expect.poll(() => listPrivate(window, url), { timeout: 15000 }).toBe('resolved');
+    await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('resolved');
   });
 
   test('name host: key is the bare name; the reference comes from the served root', async ({
@@ -207,7 +207,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await evalInGuest(
       window,
       url,
-      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:private" }] }).then(() => "ok", (e) => e.code); "sent"'
+      'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code); "sent"'
     );
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await expect(window.locator('[data-test="dapp-sheet-needs-newer"]')).toHaveText(
@@ -224,7 +224,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     const back = await evalInGuest(
       window,
       url,
-      'window.dapp.files.write({ root: "private", name: "v.txt", data: "runs", type: "text/plain" }).then(() => window.dapp.files.readText({ root: "private", name: "v.txt" }))'
+      'window.dapp.files.write({ name: "v.txt", data: "runs", type: "text/plain" }).then(() => window.dapp.files.readText({ name: "v.txt" }))'
     );
     expect(back).toBe('runs');
     await navigate(window, 'freedom://dapps');
@@ -249,13 +249,13 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await navigate(window, url);
     await waitForGuest(electronApp, url);
     await addDapp(window, url);
-    expect(await listPrivate(window, url)).toBe('resolved');
+    expect(await listOwn(window, url)).toBe('resolved');
 
     // A new root with no manifest at all: `missing`.
     await serveFixture(harness, url, { roots: CID_B, manifest: 'absent' });
     await navigate(window, url);
     await waitForGuest(electronApp, url);
-    await expect.poll(() => listPrivate(window, url), { timeout: 15000 }).toBe('4100 no_manifest');
+    await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('4100 no_manifest');
     await expect(window.locator('#dapps-banner-state')).toHaveText('Manifest missing');
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
@@ -272,7 +272,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Manifest missing');
     await window.locator('#dapp-sheet-approve').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
-    expect(await listPrivate(window, url)).toBe('4100 no_manifest');
+    expect(await listOwn(window, url)).toBe('4100 no_manifest');
     expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({
       version: '1.0.0',
       reference: `ipfs:${CID_A}`,
@@ -282,7 +282,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await serveFixture(harness, url, { roots: CID_B, manifest: 'invalid' });
     await navigate(window, url);
     await waitForGuest(electronApp, url);
-    await expect.poll(() => listPrivate(window, url), { timeout: 15000 }).toBe('4100 no_manifest');
+    await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('4100 no_manifest');
     await expect(window.locator('#dapps-banner-state')).toHaveText('Manifest invalid');
     await navigate(window, 'freedom://dapps');
     const dappsPage2 = await pageFor(electronApp, '/pages/dapps.html');
@@ -294,6 +294,6 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await serveFixture(harness, url, { roots: CID_A });
     await navigate(window, url);
     await waitForGuest(electronApp, url);
-    await expect.poll(() => listPrivate(window, url), { timeout: 15000 }).toBe('resolved');
+    await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('resolved');
   });
 });

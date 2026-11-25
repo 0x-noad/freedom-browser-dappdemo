@@ -313,14 +313,14 @@ test.describe('live window.dapp on bzz://', () => {
     const url = `bzz://${FIXTURE_REF}/`;
     await openDapp(window, url);
 
-    // Request: the unified sheet carries files:private and the four Swarm rows.
+    // Request: the unified sheet carries files:own and the four Swarm rows.
     await evalInActiveWebview(window, 'document.querySelector("#connect").click(); "clicked"');
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 15_000 });
     await expect(
       window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id^="swarm:"]')
     ).toHaveCount(4);
     await expect(
-      window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id="files:private"]')
+      window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id="files:own"]')
     ).toHaveCount(1);
     // Each Swarm row carries an always-allow toggle, off by default; the
     // sheet says publishing spends postage (providers/swarm.md §9.1).
@@ -382,11 +382,12 @@ test.describe('live window.dapp on bzz://', () => {
       // What the details page records after the run (providers/swarm.md §9.2):
       // the app-scoped publisher identity, the feed and the publish history.
       const details = await window.evaluate((k) => window.dapps.get(k), `bzz://${FIXTURE_REF}`);
-      testInfo.annotations.push({ type: 'details', description: JSON.stringify(details?.swarm) });
-      console.log(`[dapps-swarm live] details.swarm: ${JSON.stringify(details?.swarm)}`);
-      expect(details.swarm).toMatchObject({ connected: true });
-      expect(details.swarm.feeds.map((f) => f.name)).toContain('spec-check');
-      expect(details.swarm.publishHistory.length).toBeGreaterThan(0);
+      const { swarm } = details.sections.find((x) => x.id === 'swarm');
+      testInfo.annotations.push({ type: 'details', description: JSON.stringify(swarm) });
+      console.log(`[dapps-swarm live] details.swarm: ${JSON.stringify(swarm)}`);
+      expect(swarm).toMatchObject({ connected: true });
+      expect(swarm.feeds.map((f) => f.name)).toContain('spec-check');
+      expect(swarm.publishHistory.length).toBeGreaterThan(0);
       expect(details.activity.some((e) => e.provider === 'swarm')).toBe(true);
     }
     expect(byName('dapp_getProviders lists swarm')).toMatchObject({ result: 'pass' });
@@ -464,12 +465,12 @@ test.describe('live window.dapp on bzz://', () => {
       );
       const details = await pageFor('/pages/dapps.html');
       await expect(details.locator('#d-key')).toHaveText(`bzz://${FIXTURE_REF}`);
-      await expect(details.locator('#d-swarm')).toContainText('spec-check');
+      await expect(details.locator('[data-test="dapp-section-swarm"]')).toContainText('spec-check');
       await details
         .locator('[data-test="cap-row-swarm:feeds"] button', { hasText: 'Revoke' })
         .click();
-      await expect(details.locator('[data-test="cap-row-swarm:feeds"]')).toHaveCount(0);
-      await expect(details.locator('#d-swarm')).toContainText('spec-check');
+      await expect(details.locator('[data-test="cap-row-swarm:feeds"]')).toContainText('Not granted');
+      await expect(details.locator('[data-test="dapp-section-swarm"]')).toContainText('spec-check');
       await openDapp(window, url);
       const feeds = await evalInActiveWebview(
         window,
