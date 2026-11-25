@@ -21,7 +21,10 @@ const api = () => window.dapps;
 
 let els = {};
 let currentPrompt = null; // { token, kind, tabWebContentsId, model } from main
-let localNotice = false; // an update notice or key-change warning drawn from the record
+// An update notice or key-change warning drawn from the record, bound to the
+// tab it was opened on (§6.7): { key, tabId, shown }. Not shown while another
+// tab is in front; null once answered or closed.
+let notice = null;
 let lastSiteState = null;
 let settingsCache = {};
 
@@ -84,8 +87,9 @@ function dappsPageUrl(key) {
   return `freedom://dapps/${encodeURIComponent(key)}`;
 }
 
+/** Opens one of the two pages at the view asked for, in the tab it already has if any. */
 function openInternal(url) {
-  openInNewTabWithTarget(url, null);
+  openInNewTabWithTarget(url, null, { route: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -128,6 +132,7 @@ async function refreshSiteState() {
     }
   }
   lastSiteState = state;
+  dropStaleNotice(id, state);
   paintIndicator(state);
   renderBanner(state);
 }
@@ -427,7 +432,7 @@ function presentSheet() {
 }
 
 function hideSheet() {
-  localNotice = false;
+  if (notice?.shown) notice = null;
   if (!els.sheet) return;
   els.sheet.classList.add('hidden');
   if (walletState.viewMode === 'identity') walletState.identityView?.classList.remove('hidden');
@@ -804,8 +809,14 @@ function showCurrentSheet() {
 
 /** Update notice or signing-key warning for an added dapp, driven by the record (§5.3, §5.7). */
 async function showPendingNotice(key) {
+  const tabId = activeTabWebContentsId();
   const model = await api().pendingModel(key);
-  if (!model) return;
+  if (!model) {
+    notice = null;
+    return;
+  }
+  // The user may have moved on while the record was read.
+  if (tabId !== activeTabWebContentsId()) return;
   const isKeyChange = model.kind === 'key-change';
   const isMissing = model.kind === 'missing' || model.kind === 'invalid';
   fillHeader(
@@ -832,7 +843,6 @@ async function showPendingNotice(key) {
     els.reject.textContent = 'Remove';
     els.approve.onclick = async () => {
       await api().resolvePending(key, 'readd');
-      localNotice = false;
       hideSheet();
       const id = activeTabWebContentsId();
       if (id !== null)
@@ -845,7 +855,6 @@ async function showPendingNotice(key) {
     // which names the dapp and its bytes, offers an export and asks about
     // its shared files. The page opens with that confirm already up.
     els.reject.onclick = () => {
-      localNotice = false;
       hideSheet();
       openInternal(`${dappsPageUrl(key)}/remove`);
     };
@@ -862,12 +871,10 @@ async function showPendingNotice(key) {
     els.reject.textContent = 'Later';
     els.approve.onclick = async () => {
       await api().resolvePending(key, 'approve');
-      localNotice = false;
       hideSheet();
       refreshSiteState();
     };
     els.reject.onclick = () => {
-      localNotice = false;
       hideSheet();
     };
   } else {
@@ -917,20 +924,37 @@ async function showPendingNotice(key) {
     els.reject.textContent = 'Decline';
     els.approve.onclick = async () => {
       await api().resolvePending(key, 'approve', readRows());
-      localNotice = false;
       hideSheet();
       refreshSiteState();
       refreshSummary();
     };
     els.reject.onclick = async () => {
       await api().resolvePending(key, 'decline');
-      localNotice = false;
       hideSheet();
       refreshSiteState();
     };
   }
-  localNotice = true;
   presentSheet();
+  notice = { key, tabId, shown: true };
+}
+
+/** §6.7: the notice hides with its tab and comes back with it. */
+function followNotice(tabId) {
+  if (!notice) return;
+  if (notice.shown && notice.tabId !== tabId) {
+    notice.shown = false;
+    hideSheet();
+  } else if (!notice.shown && notice.tabId === tabId && !sheetVisible()) {
+    showPendingNotice(notice.key);
+  }
+}
+
+/** Closed when its tab moves to another site, or when the notice was settled elsewhere. */
+function dropStaleNotice(tabId, state) {
+  if (!notice || notice.tabId !== tabId || state.kind === 'loading') return;
+  if (state.key === notice.key && state.pending) return;
+  if (notice.shown) hideSheet();
+  else notice = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -987,7 +1011,7 @@ export function initDappsUi() {
   // siblings, but a pending prompt stays pending and recallable from the
   // indicator (§6.7).
   registerScreenHider(() => {
-    localNotice = false;
+    if (notice?.shown) notice = null;
     els.sheet.classList.add('hidden');
   });
   // Back on the sheet header dismisses the view only; the request waits.
@@ -1011,7 +1035,7 @@ export function initDappsUi() {
       currentPrompt = null;
       if (gone.kind === 'unlock') closeVaultUnlock();
       if (gone.cleanup) gone.cleanup();
-      if (!localNotice) hideSheet();
+      if (!notice?.shown) hideSheet();
       refreshSiteState();
     }
   });
@@ -1021,7 +1045,7 @@ export function initDappsUi() {
     refreshAddedKeys();
     settleCreateIdentity();
   });
-  setDetailsOpener((url) => openInNewTabWithTarget(url, null));
+  setDetailsOpener(openInternal);
   refreshAddedKeys();
 
   els.indicator?.addEventListener('click', () => {
@@ -1072,7 +1096,8 @@ export function initDappsUi() {
   document.addEventListener('active-tab-changed', () => {
     // §6.7: switching tabs hides a sheet bound to another tab (the request
     // keeps waiting) and brings back the one bound to the tab switched to.
-    if (currentPrompt && currentPrompt.token && !localNotice) {
+    followNotice(activeTabWebContentsId());
+    if (currentPrompt && currentPrompt.token && !notice?.shown) {
       const forThisTab = promptIsForActiveTab(currentPrompt);
       if (sheetVisible() && !forThisTab) hideSheet();
       else if (!sheetVisible() && forThisTab) showPrompt(currentPrompt);
@@ -1091,7 +1116,7 @@ export function initDappsUi() {
       currentPrompt?.token &&
       currentPrompt.kind === 'storage' &&
       sheetVisible() &&
-      !localNotice &&
+      !notice?.shown &&
       promptIsForActiveTab(currentPrompt)
     )
       answer({ outcome: 'decline' });

@@ -72,6 +72,7 @@
     'notice.update-rows': 'added and dropped access in the notice',
     'notice.signing': 'the signing line: same key, rotated, unsigned',
     'notice.references': 'the references in the notice',
+    'notice.tab': 'a notice hides with its tab and comes back with it',
     'notice.key-change': 'Signing key changed, Re-add and Remove',
     'notice.missing': 'Manifest missing',
     'notice.invalid': 'Manifest invalid',
@@ -913,6 +914,30 @@
             'The tile says “update pending”; the details page names both versions.',
             'The notice: changed since you added it, the unsigned warning, both versions, both references.',
             'After **OK** the data reads back.',
+          ],
+        },
+        {
+          id: 'update-tab',
+          title: 'A notice and its tab',
+          covers: ['notice.tab'],
+          open: [
+            { label: 'Changing dapp', dapp: 'changing' },
+            { label: 'Another tab', dapp: 'nomanifest' },
+          ],
+          act: [
+            {
+              label: 'Serve version 2.0.0',
+              action: 'variant',
+              args: { label: 'changing', name: 'v2' },
+            },
+          ],
+          do: [
+            'Press the action, reload Changing dapp, **Review**.',
+            'Switch to another tab and back, with the notice open.',
+          ],
+          see: [
+            'The notice hides with its tab and comes back with it.',
+            'Leave it unanswered for the next step.',
           ],
         },
         {

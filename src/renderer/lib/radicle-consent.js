@@ -95,7 +95,7 @@ function prompt({ title, origin, wants, allows, warning, approveLabel, owner }) 
       return;
     }
     if (pending) {
-      reject({ code: 4001, message: 'Another consent prompt is already open' });
+      reject({ code: 4001, message: 'Another consent prompt is already open', busy: true });
       return;
     }
 
@@ -269,16 +269,24 @@ function describeSignedWrite(method, params = {}) {
 }
 
 /**
- * Per-write prompt for a tab in Freedom Agent custody, where the site's
- * standing signing grant does not answer on its own: the user sees and
- * approves the exact content before it is signed.
+ * Per-write prompt, for a tab in Freedom Agent custody, where the site's
+ * standing signing grant does not answer on its own, and for an added dapp,
+ * which holds radicle:signing per call: the user sees and approves the exact
+ * content before it is signed. `agentHeld` says whether the Agent has the tab.
  */
-export function showRadicleSignedWriteApproval(permissionKey, method, params, owner) {
+export function showRadicleSignedWriteApproval(
+  permissionKey,
+  method,
+  params,
+  owner,
+  { agentHeld = true } = {}
+) {
+  const consequence =
+    'Approving signs this with your Radicle key and publishes it to the network, where it cannot be unpublished.';
   return prompt({
     owner,
     origin: permissionKey,
     ...describeSignedWrite(method, params),
-    warning:
-      'Freedom Agent is using this tab. Approving signs this with your Radicle key and publishes it to the network, where it cannot be unpublished.',
+    warning: agentHeld ? `Freedom Agent is using this tab. ${consequence}` : consequence,
   });
 }

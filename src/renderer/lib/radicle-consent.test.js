@@ -126,6 +126,23 @@ describe('radicle-consent owner binding', () => {
     await expect(promptPromise).resolves.toBeUndefined();
   });
 
+  test('the per-write prompt names Freedom Agent only on a tab it holds', async () => {
+    const { mod, elementsById } = await loadConsent();
+    const owner = createElement('webview');
+    const promptPromise = mod.showRadicleSignedWriteApproval(
+      'https://app.example',
+      'radicle_editIssueState',
+      { rid: 'rad:zExample', issueId: 'a1', state: 'closed' },
+      owner,
+      { agentHeld: false }
+    );
+    const warning = elementsById['radicle-consent-warning'].textContent;
+    expect(warning).not.toContain('Freedom Agent');
+    expect(warning).toContain('cannot be unpublished');
+    elementsById['radicle-consent-approve'].dispatch('click');
+    await promptPromise;
+  });
+
   test('the per-write prompt names every parameter main signs with', async () => {
     const { mod, elementsById } = await loadConsent();
     const owner = createElement('webview');

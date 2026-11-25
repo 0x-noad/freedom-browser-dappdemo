@@ -243,5 +243,17 @@ test.describe('with an identity vault', () => {
     );
     await expect(page.locator('[data-test="files-unlock"]')).toBeVisible();
     await expect(page.locator('[data-test="files-dev"]')).toBeHidden();
+    // Usage and Unlock only (§10.7): no list, no controls over it, no Agent switches.
+    for (const id of ['#add-files', '#files-empty', '#sort', '#agent-read'])
+      await expect(page.locator(id)).toBeHidden();
+    await expect(page.locator('[data-test="files-usage"]')).toBeVisible();
+    await expect(page.locator('[data-test="files-agent-log-unlock"]')).toBeVisible();
+    await electronApp.evaluate(() => {
+      const req = process.mainModule.require;
+      const keys = req(req('path').join(process.cwd(), 'src/main/dapps/identity-keys.js'));
+      keys._setForTests(null);
+    });
+    await expect(page.locator('#add-files')).toBeVisible();
+    await expect(page.locator('[data-test="files-dev"]')).toBeVisible();
   });
 });

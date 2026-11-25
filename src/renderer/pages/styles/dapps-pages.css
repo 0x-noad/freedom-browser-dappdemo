@@ -492,3 +492,8 @@ h1.author-text {
 .files td.actions .btn + .btn {
   margin-left: 4px;
 }
+
+/* SPEC §10.7: what freedom://files leaves out while the vault is sealed. */
+.is-sealed .unsealed {
+  display: none;
+}

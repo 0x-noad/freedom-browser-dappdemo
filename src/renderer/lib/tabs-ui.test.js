@@ -1952,6 +1952,27 @@ describe('tabs ui behavior', () => {
     expect(opened.webview.src).toBe(`file:///app/pages/dapps.html#${key}`);
   });
 
+  // `freedom://dapps` is the launcher; its tab may have been left on a dapp's
+  // details page. The pane's link asks for the bare page, so it is routed there.
+  test('a bare internal page is re-navigated only when asked for', async () => {
+    jest.useFakeTimers();
+    const { mod } = await loadTabsModule({
+      internalPages: { dapps: 'file:///app/pages/dapps.html' },
+    });
+    const onLoadTarget = jest.fn();
+    mod.setLoadTargetHandler(onLoadTarget);
+    await mod.initTabs();
+
+    const tab = mod.openInNewTabWithTarget('freedom://dapps/dev%3Afiles%3A8768', null);
+    expect(mod.openInNewTabWithTarget('freedom://dapps', null)).toBe(tab);
+    jest.runOnlyPendingTimers();
+    expect(onLoadTarget).not.toHaveBeenCalledWith('freedom://dapps', null, tab.webview);
+
+    expect(mod.openInNewTabWithTarget('freedom://dapps', null, { route: true })).toBe(tab);
+    jest.runOnlyPendingTimers();
+    expect(onLoadTarget).toHaveBeenCalledWith('freedom://dapps', null, tab.webview);
+  });
+
   // #325: the chrome paths (hamburger menu, address bar, bookmark, same-tab
   // link) reach the internal pages through `loadTarget`, which asks
   // `routeInternalPageNavigation` where the open belongs. Chrome's model:

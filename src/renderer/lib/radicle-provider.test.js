@@ -207,7 +207,8 @@ describe('radicle-provider', () => {
         'https://app.example',
         'radicle_createIssue',
         params,
-        webview
+        webview,
+        { agentHeld: false }
       );
       expect(execute).toHaveBeenCalledWith('radicle_createIssue', params, 'https://app.example', {
         webContentsId: 41,
@@ -274,7 +275,8 @@ describe('radicle-provider', () => {
         'https://app.example',
         method,
         params,
-        webview
+        webview,
+        { agentHeld: true }
       );
       expect(execute).toHaveBeenCalledWith(method, params, 'https://app.example', {
         webContentsId: 41,
@@ -302,6 +304,32 @@ describe('radicle-provider', () => {
         result: null,
         error: { code: 4001, message: 'User rejected the request', data: undefined },
       });
+    });
+
+    test.each([
+      ['radicle_createIssue', 'showRadicleSignedWriteApproval', { title: 'Bug' }],
+      ['radicle_seed', 'showRadicleSeedApproval', { rid: 'rad:zExample' }],
+      ['radicle_unseed', 'showRadicleUnseedApproval', { rid: 'rad:zExample' }],
+    ])('refusing %s of an added dapp on an Agent-held tab is agent_custody', async (method, prompt, params) => {
+      const held = { permission: { origin: 'https://app.example' }, signingGrant: true, addedDapp: true, agentOwnedTabId: 3 };
+      const declined = { code: 4001, message: 'User rejected the request' };
+      const refuse = async (options, err) => {
+        const { webview, sendRequest, consentMocks, execute } = await loadProvider(options);
+        consentMocks[prompt].mockRejectedValue(err);
+        sendRequest({ id: 15, method, params });
+        await flushMicrotasks();
+        expect(execute).not.toHaveBeenCalled();
+        return webview.send.mock.calls.at(-1)[1].error;
+      };
+      expect(await refuse(held, declined)).toEqual({
+        code: 4100,
+        message: 'Declined on a tab Freedom Agent holds',
+        data: { reason: 'agent_custody' },
+      });
+      // Another prompt being up is no answer of the user's, and off the
+      // Agent's tab a refusal is the prompt's own.
+      expect((await refuse(held, { ...declined, busy: true })).code).toBe(4001);
+      expect((await refuse({ ...held, agentOwnedTabId: undefined }, declined)).code).toBe(4001);
     });
 
     test('disclosing the identity on an Agent-held tab stays on the grant', async () => {

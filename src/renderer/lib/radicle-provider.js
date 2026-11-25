@@ -89,6 +89,26 @@ window.radicleProvider?.onEvent?.(({ event, origin, data }) => {
   }
 });
 
+const isAgentHeld = (webview) => isTabAgentOwned?.(Number(webview.dataset?.tabId)) === true;
+
+// SPEC §9.2: on a tab Freedom Agent holds, refusing an added dapp's write is
+// `4100 agent_custody`; anywhere else it is the prompt's own 4001.
+async function approveWrite(webview, permissionKey, show) {
+  const custody = isAgentHeld(webview) && isAddedDapp(permissionKey);
+  try {
+    return await show();
+  } catch (err) {
+    if (custody && err?.code === 4001 && !err.busy) {
+      throw {
+        ...ERRORS.UNAUTHORIZED,
+        message: 'Declined on a tab Freedom Agent holds',
+        data: { reason: 'agent_custody' },
+      };
+    }
+    throw err;
+  }
+}
+
 async function handleRadicleRequest(webview, request) {
   const { id, method, params } = request;
 
@@ -133,11 +153,13 @@ async function handleRadicleRequest(webview, request) {
       const autoApproved =
         Boolean(await window.radiclePermissions.getAutoApprove(permissionKey, 'node')) &&
         !userSeeded &&
-        isTabAgentOwned?.(Number(webview.dataset?.tabId)) !== true;
+        !isAgentHeld(webview);
       if (!autoApproved) {
         const showApproval =
           method === 'radicle_seed' ? showRadicleSeedApproval : showRadicleUnseedApproval;
-        await showApproval(permissionKey, params?.rid ?? '', webview, { userSeeded });
+        await approveWrite(webview, permissionKey, () =>
+          showApproval(permissionKey, params?.rid ?? '', webview, { userSeeded })
+        );
       }
       assertSameDocument();
       result = await forwardToMain(method, params, permissionKey, {
@@ -164,13 +186,15 @@ async function handleRadicleRequest(webview, request) {
         // A dapp added through window.dapp holds radicle:signing per call
         // (providers/radicle.md §3): each write prompts with its content
         // unless the row's always-allow is on.
-        const agentHeld = isTabAgentOwned?.(Number(webview.dataset?.tabId)) === true;
+        const agentHeld = isAgentHeld(webview);
         const prompted =
           agentHeld ||
           (isAddedDapp(permissionKey) &&
             !(await window.radiclePermissions.getAutoApprove(permissionKey, 'signing')));
         if (prompted) {
-          await showRadicleSignedWriteApproval(permissionKey, method, params, webview);
+          await approveWrite(webview, permissionKey, () =>
+            showRadicleSignedWriteApproval(permissionKey, method, params, webview, { agentHeld })
+          );
           assertSameDocument();
         }
         result = await forwardToMain(method, params, permissionKey, {

@@ -43,10 +43,10 @@
 
       <h2 class="section-title">Files</h2>
       <div class="toolbar" id="files-toolbar">
-        <button type="button" class="btn primary" id="add-files">Add files…</button>
-        <button type="button" class="btn" id="export-selected" disabled>Export</button>
-        <button type="button" class="btn danger" id="delete-selected" disabled>Delete</button>
-        <label class="inline"
+        <button type="button" class="unsealed btn primary" id="add-files">Add files…</button>
+        <button type="button" class="unsealed btn" id="export-selected" disabled>Export</button>
+        <button type="button" class="unsealed btn danger" id="delete-selected" disabled>Delete</button>
+        <label class="unsealed inline"
           >Sort
           <select id="sort" data-test="files-sort">
             <option value="author">author</option>
@@ -56,13 +56,13 @@
             <option value="name">name</option>
           </select>
         </label>
-        <label class="inline"
+        <label class="unsealed inline"
           >Author
           <select id="author" data-test="files-author">
             <option value="">all</option>
           </select>
         </label>
-        <label class="inline"
+        <label class="unsealed inline"
           >Visibility
           <select id="mark" data-test="files-mark">
             <option value="">all</option>
@@ -76,14 +76,14 @@
         <thead></thead>
         <tbody></tbody>
       </table>
-      <div id="files-empty" class="empty hidden"><p>No files yet</p></div>
+      <div id="files-empty" class="unsealed empty hidden"><p>No files yet</p></div>
       <!-- providers/files.md §8.11: private files a signing-key change set aside, the user's alone. -->
-      <section id="held-section" class="hidden" data-test="files-held">
+      <section id="held-section" class="unsealed hidden" data-test="files-held">
         <h3 class="sub">Previous build</h3>
         <div id="held-rows" class="rows"></div>
       </section>
       <!-- SPEC §3.6, §10.8: the development pool, under its own heading. -->
-      <section id="dev-section" class="hidden" data-test="files-dev">
+      <section id="dev-section" class="unsealed hidden" data-test="files-dev">
         <h2 class="section-title">Development <span class="tag tag-dev">dev</span></h2>
         <table class="files" id="dev-table" data-test="files-dev-list">
           <thead></thead>
@@ -93,7 +93,7 @@
       </section>
       <!-- SPEC §10.5 slot 2: the inspector, the Files facts and one group per provider
            that holds a publication record on the selected file. -->
-      <section id="inspector" class="hidden" data-test="files-inspector">
+      <section id="inspector" class="unsealed hidden" data-test="files-inspector">
         <h3 class="sub" id="inspector-title"></h3>
         <dl class="facts" id="inspector-facts"></dl>
         <div id="inspector-providers"></div>
@@ -109,7 +109,7 @@
       <div id="allowances" class="rows"></div>
 
       <h2 class="section-title">Freedom Agent</h2>
-      <div class="rows">
+      <div class="unsealed rows">
         <!-- providers/files.md §9.4: a plain switch; the Agent lists by type like a dapp. -->
         <label class="row"
           ><span>Agent may read the shared folder (listed by file type, like a dapp)</span

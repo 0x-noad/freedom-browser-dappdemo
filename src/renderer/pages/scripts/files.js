@@ -115,6 +115,8 @@
     const notice = $('identity-notice');
     notice.replaceChildren();
     const sealed = r.state === 'sealed';
+    // SPEC §10.7: sealed, usage and Unlock only.
+    document.querySelector('main').classList.toggle('is-sealed', sealed);
     const text = {
       'no-identity':
         'No identity yet: dapp files are kept under your identity, and nothing can be added until one exists.',
@@ -170,6 +172,7 @@
   // pane's Files button) opens the explorer filtered to that author.
   function readHashFilter() {
     const [kind, encoded] = location.hash.replace(/^#/, '').split('/');
+    authorFilter = '';
     if (kind !== 'author' || !encoded) return;
     try {
       authorFilter = decodeURIComponent(encoded);
@@ -471,6 +474,11 @@
       saveAgentAccess({ add: { enabled: $('agent-add').checked } })
     );
     if (api().onDappsChanged) api().onDappsChanged(() => refresh());
+    // The page's tab is reused for another dapp's link: a new fragment, no load.
+    window.addEventListener('hashchange', () => {
+      readHashFilter();
+      refresh();
+    });
   }
 
   if (!api()) {

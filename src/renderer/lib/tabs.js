@@ -2386,7 +2386,10 @@ export const openInNewTabWithTarget = (url, targetName, options = {}) => {
     // switched to (or foreground-created) the internal page's tab regardless
     // of the disposition Chromium had already derived.
     if (internal)
-      return openOrFocusInternalPage(internal.pageName, internal.subPath, { background });
+      return openOrFocusInternalPage(internal.pageName, internal.subPath, {
+        background,
+        route: options.route,
+      });
   }
 
   // A named target is only *reused* for an unmodified activation. Chrome
@@ -2557,9 +2560,13 @@ export const routeInternalPageNavigation = (pageName, subPath = null, currentWeb
  * still routed to the requested section, and a new one is created hidden — in
  * neither case is it switched to.
  *
+ * `options.route` routes a reused tab even for a bare page: `freedom://dapps`
+ * and `freedom://files` are views of their own, not whatever section their
+ * tab was left on.
+ *
  * @param {string} pageName - internal page name, e.g. 'profiles'
  * @param {string|null} [subPath] - optional section within the page
- * @param {{ background?: boolean }} [options] - opening disposition
+ * @param {{ background?: boolean, route?: boolean }} [options] - opening disposition
  * @returns {object|null} the focused or newly created tab, or null on noop
  */
 export const openOrFocusInternalPage = (pageName, subPath = null, options = {}) => {
@@ -2576,8 +2583,8 @@ export const openOrFocusInternalPage = (pageName, subPath = null, options = {}) 
     // Route the reused tab to the requested section. The webview is named
     // explicitly — as the named-target reuse path above does — so a background
     // re-navigation lands in that tab rather than in whichever one the user is
-    // still looking at. Bare pages need no re-navigation.
-    if (subPath && onLoadTarget) {
+    // still looking at. Bare pages need no re-navigation, unless asked for.
+    if ((subPath || options.route) && onLoadTarget) {
       setTimeout(() => onLoadTarget(fullUrl, null, existingTab.webview), 50);
     }
     return existingTab;
