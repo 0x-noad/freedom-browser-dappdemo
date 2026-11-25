@@ -47,9 +47,12 @@ function ipfs(env, args, opts = {}) {
   return (out ?? '').toString().trim();
 }
 
-async function startKubo(root) {
+async function startKubo(root, { output = 'inherit' } = {}) {
   const env = { ...process.env, IPFS_PATH: path.join(root, 'kubo') };
-  ipfs(env, ['init', '--profile=test'], { stdio: ['ignore', 'ignore', 'ignore'] });
+  // A root that already holds a repo (the manual guide keeps one, so its IPNS
+  // name stays the same from run to run) is used as it is.
+  if (!fs.existsSync(path.join(env.IPFS_PATH, 'config')))
+    ipfs(env, ['init', '--profile=test'], { stdio: ['ignore', 'ignore', 'ignore'] });
   ipfs(env, ['config', 'Addresses.API', `/ip4/127.0.0.1/tcp/${PORTS.api}`]);
   ipfs(env, ['config', 'Addresses.Gateway', `/ip4/127.0.0.1/tcp/${PORTS.gateway}`]);
   ipfs(env, [
@@ -60,7 +63,7 @@ async function startKubo(root) {
   ]);
   ipfs(env, ['config', '--json', 'Gateway.ExposeRoutingAPI', 'true']);
   ipfs(env, ['config', '--json', 'Discovery.MDNS.Enabled', 'false']);
-  const daemon = spawn('ipfs', ['daemon'], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+  const daemon = spawn('ipfs', ['daemon'], { env, stdio: ['ignore', 'ignore', output] });
   const t0 = Date.now();
   for (;;) {
     if (daemon.exitCode !== null) throw new Error('ipfs daemon exited while starting');
@@ -213,7 +216,7 @@ async function main() {
   }
 }
 
-module.exports = { startIndex, PORTS };
+module.exports = { startIndex, startKubo, bumpedCopy, ipfs, KEY_NAME, PORTS };
 
 if (require.main === module) {
   main().catch((err) => {

@@ -63,6 +63,50 @@ why, and writes `test-results/dapps-suite.md`. `--only`, `--skip` and
 Freedom Agent's prompts on a tab it holds, and GSOC delivery on the real
 network (deterministic on the dev node, observed in two funded runs of six).
 
+## Testing by hand: the guide
+
+```bash
+npm run guide:dapps
+```
+
+serves the test dapps, starts local Swarm, IPFS and Radicle networks, opens
+Freedom on a profile of its own and lands on the **Test guide** dapp
+(`guide/`): the steps, in order, that reach every screen, prompt and flow of
+the specification, each with links that open in a new tab, what to do, what
+to see, a mark and a note. Progress is kept, so the same command goes on where
+you stopped; `npm run guide:dapps -- --fresh` starts over with an empty
+profile and keeps the old notes beside the new ones. Quit Freedom or press
+Ctrl-C to end. A first Swarm run downloads Bee (`_tools/fetch-bee.js`).
+
+- The notes are written to `test-dapps/_live/guide/report.md`, problems first
+  (gitignored, like the profile and the logs beside it).
+- Nothing reaches a public network: Swarm is `bee dev` behind the shim with
+  free postage, IPFS a Kubo without peers, Radicle an isolated home. A network
+  whose ports are taken or whose tool is missing is left out, and its steps
+  say why; `--no-swarm`, `--no-ipfs` and `--no-radicle` leave one out on
+  purpose. Your own profiles are never opened.
+- Dashed buttons are the launcher's: lock the identity, restart Freedom
+  (sealed), set a small allowance, serve another manifest (`_tools/guide/variants.js`),
+  republish the IPNS name, connect the scripted Agent (`_tools/guide/model.js`:
+  a local model server that answers "hold prompts", "list files", "read a
+  file", "add a file" with the tool call each names), set the identity aside.
+  They reach the app through Node's inspector on a local port; the app carries
+  nothing for them.
+- `guide/steps.js` is the test as data. `UI_INVENTORY` in it lists every screen
+  and state; `_tools/guide/guide.test.js` fails when one has no step, when a
+  fixture is linked from none, or when the chrome gains a prompt kind.
+
+Fixtures that exist for the guide: `prompts/` (one button per prompt, delayed
+ones for background tabs, no icon, the longest texts, a provider Freedom
+lacks; also published to the local Swarm), `reader/` (a second dapp holding
+`files:read`), `changing/` and `signed/` (manifests the guide switches),
+`wallet/` (the wallet beside the specification). `_common/lab.js` is the
+button harness they share.
+
+Not reachable by hand in this revision: the wider-scope row (no capability
+carries a scope), the "experimental" tag (no provider is), a damaged store,
+an Ethereum name as a key (needs a real name; the harness covers it).
+
 ## Live run on IPFS, fully local
 
 ```bash

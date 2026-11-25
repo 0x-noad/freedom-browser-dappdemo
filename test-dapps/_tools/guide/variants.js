@@ -1,0 +1,108 @@
+// The manifests the manual guide serves in place of a fixture's own, so every
+// notice of SPEC.md §5 can be raised without editing a file: `changing` takes
+// ordinary updates, a missing and an invalid manifest, a newer host; `signed`
+// takes the same key, a rotated key, another key and no key at all.
+
+'use strict';
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { signManifest } = require('../../../src/main/dapps/manifest-signature');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const read = (label) =>
+  JSON.parse(fs.readFileSync(path.join(ROOT, label, 'freedom-manifest.json'), 'utf8'));
+const seed = (text) => crypto.createHash('sha256').update(text).digest();
+
+/** The seed `sign-manifest.js -` derives, which signed the fixture as checked in. */
+const FIRST_KEY = seed('freedom-dapp-fixture:Signed check');
+const SECOND_KEY = seed('freedom-dapp-guide:second key');
+const THIRD_KEY = seed('freedom-dapp-guide:third key');
+
+function changing(base) {
+  const { swarm: _dropped, ...kept } = base.capabilities;
+  const manifests = {
+    'v1.1': { ...base, version: '1.1.0', description: 'Its manifest changed: an ordinary update.' },
+    v2: {
+      ...base,
+      version: '2.0.0',
+      capabilities: {
+        ...kept,
+        files: { ...kept.files, read: { why: 'New in version 2.' } },
+        radicle: { node: { why: 'New in version 2.' } },
+      },
+    },
+    'needs-newer': { ...base, version: '3.0.0', minSpecVersion: '9' },
+    'unknown-provider': {
+      ...base,
+      version: '4.0.0',
+      capabilities: { ...base.capabilities, camera: { capture: { why: 'Not in this browser.' } } },
+    },
+  };
+  return {
+    ...Object.fromEntries(
+      Object.entries(manifests).map(([k, m]) => [k, { status: 200, body: JSON.stringify(m) }])
+    ),
+    missing: { status: 404, body: 'not found' },
+    invalid: {
+      status: 200,
+      body: JSON.stringify({
+        ...base,
+        version: '',
+        name: 'A name far longer than a manifest may carry',
+      }),
+    },
+  };
+}
+
+function signed(base) {
+  const bare = { ...base };
+  delete bare.publicKey;
+  delete bare.signature;
+  const as = (version, key, from) => ({
+    status: 200,
+    body: JSON.stringify(signManifest({ ...bare, version }, key, from)),
+  });
+  return {
+    update: as('1.1.0', FIRST_KEY),
+    rotated: as('1.2.0', SECOND_KEY, FIRST_KEY),
+    'new-key': as('1.3.0', THIRD_KEY),
+    unsigned: { status: 200, body: JSON.stringify({ ...bare, version: '1.4.0' }) },
+  };
+}
+
+/** label -> { variant -> { status, body } }; `base` is the fixture's own file. */
+function buildVariants() {
+  return { changing: changing(read('changing')), signed: signed(read('signed')) };
+}
+
+class Variants {
+  constructor() {
+    this.all = buildVariants();
+    this.current = {};
+  }
+
+  list() {
+    return Object.fromEntries(
+      Object.entries(this.all).map(([label, v]) => [
+        label,
+        { current: this.current[label] || 'base', names: ['base', ...Object.keys(v)] },
+      ])
+    );
+  }
+
+  set(label, name) {
+    if (!this.all[label]) throw new Error(`no variants for "${label}"`);
+    if (name !== 'base' && !this.all[label][name]) throw new Error(`no variant "${name}"`);
+    this.current[label] = name;
+  }
+
+  /** The serve.js hook. */
+  manifestFor(label) {
+    const name = this.current[label];
+    return (name && name !== 'base' && this.all[label]?.[name]) || null;
+  }
+}
+
+module.exports = { Variants, buildVariants };

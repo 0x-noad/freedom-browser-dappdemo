@@ -1,0 +1,253 @@
+:root {
+  color-scheme: light dark;
+  --line: color-mix(in srgb, currentColor 16%, transparent);
+  --soft: color-mix(in srgb, currentColor 6%, transparent);
+  --ok: #2e8b57;
+  --problem: #c0392b;
+  --skip: #8a7a3a;
+  --link: #2f6fd0;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ok: #6cc08f;
+    --problem: #ef7f72;
+    --skip: #cdb75f;
+    --link: #86b4ff;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  min-height: 100vh;
+}
+aside {
+  padding: 1rem;
+  border-right: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: auto;
+}
+aside header {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+h1 {
+  font-size: 1.15rem;
+  margin: 0;
+}
+h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.35rem;
+}
+main {
+  padding: 1.5rem clamp(1rem, 4vw, 3rem) 5rem;
+  max-width: 56rem;
+}
+.muted {
+  opacity: 0.72;
+}
+.notice {
+  border: 1px solid var(--skip);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.8rem;
+}
+.meter {
+  height: 4px;
+  background: var(--soft);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.meter span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ok);
+}
+nav {
+  margin: 0.8rem 0;
+  display: grid;
+  gap: 1px;
+}
+nav button {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 0.4rem;
+  padding: 0.35rem 0.5rem;
+  background: none;
+}
+nav button[aria-current='true'] {
+  background: var(--soft);
+  font-weight: 600;
+}
+nav .count {
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+nav .count.bad {
+  color: var(--problem);
+  opacity: 1;
+}
+.side {
+  margin-top: 0.8rem;
+  display: grid;
+  gap: 0.4rem;
+}
+.side ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1rem;
+  font-size: 0.88rem;
+  word-break: break-word;
+}
+button {
+  font: inherit;
+  color: inherit;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: transparent;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--soft);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button:focus-visible,
+a:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+.step {
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 1rem;
+  margin-top: 1rem;
+}
+.step[data-mark='ok'] {
+  border-left: 4px solid var(--ok);
+}
+.step[data-mark='problem'] {
+  border-left: 4px solid var(--problem);
+}
+.step[data-mark='skip'] {
+  border-left: 4px solid var(--skip);
+}
+.step h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.step h4 {
+  margin: 0.8rem 0 0.2rem;
+  font-size: 0.85rem;
+  opacity: 0.72;
+}
+.step ul,
+.step ol {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+.step li {
+  margin: 0.15rem 0;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  align-items: center;
+}
+a.open,
+button.open {
+  color: var(--link);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  padding: 0.3rem 0.65rem;
+  text-decoration: none;
+}
+a.open:hover,
+button.open:hover {
+  background: var(--soft);
+}
+a.open::after,
+button.open::after {
+  content: ' ↗';
+}
+button.act {
+  border-style: dashed;
+}
+.marks button[aria-pressed='true'] {
+  color: #fff;
+  border-color: transparent;
+}
+.marks button[data-mark='ok'][aria-pressed='true'] {
+  background: #2e8b57;
+}
+.marks button[data-mark='problem'][aria-pressed='true'] {
+  background: #c0392b;
+}
+.marks button[data-mark='skip'][aria-pressed='true'] {
+  background: #7d6f35;
+}
+textarea {
+  width: 100%;
+  min-height: 2.4rem;
+  margin-top: 0.6rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  padding: 0.4rem 0.6rem;
+  resize: vertical;
+}
+.unavailable {
+  color: var(--skip);
+  margin: 0.5rem 0 0;
+}
+.pager {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1.5rem;
+}
+#toast {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  max-width: 26rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.5rem;
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+}
+#toast.bad {
+  border-color: var(--problem);
+}
+@media (max-width: 46rem) {
+  body {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    position: static;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}

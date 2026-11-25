@@ -4,4 +4,13 @@
   const d = window.dapp;
   document.getElementById('detect').textContent = d ? `window.dapp present; public tier only` : 'window.dapp absent';
   if (d) d.getManifest().then((m) => { document.body.insertAdjacentHTML('beforeend', `<pre id="manifest">${JSON.stringify(m)}</pre>`); }, (e) => { document.body.insertAdjacentHTML('beforeend', `<pre id="manifest">${e.code} ${e.data && e.data.reason}</pre>`); });
+</script>
+<p>Not a dapp, so the shipped prompts apply here unchanged:</p>
+<p><button id="swarm-access">window.swarm.requestAccess</button> <button id="swarm-publish">Publish</button> <button id="radicle-access">window.radicle.requestAccess</button></p>
+<pre id="shipped"></pre>
+<script>
+  const say = (p) => p.then((v) => JSON.stringify(v), (e) => `${e.code} ${e.message}`).then((t) => { document.getElementById('shipped').textContent = t; });
+  document.getElementById('swarm-access').onclick = () => say(window.swarm.requestAccess());
+  document.getElementById('swarm-publish').onclick = () => say(window.swarm.publishData({ data: 'legacy', contentType: 'text/plain' }));
+  document.getElementById('radicle-access').onclick = () => say(window.radicle.requestAccess());
 </script></body></html>

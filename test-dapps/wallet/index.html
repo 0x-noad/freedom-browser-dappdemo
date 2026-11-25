@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wallet dapp</title>
+  <link rel="icon" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <img src="./icon.png" alt="" width="32" height="32">
+    <div><h1>Wallet dapp</h1><p>Connects a wallet through the normal wallet prompts, so the details page has a Wallet section.</p></div>
+  </header>
+  <section class="card"><p id="detect">Checking for <code>window.dapp</code>…</p></section>
+  <div id="groups"></div>
+  <section class="card"><h2>What the dapp was told</h2><div id="log"></div></section>
+  <script src="/_common/seed.js"></script>
+  <script src="/_common/lab.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

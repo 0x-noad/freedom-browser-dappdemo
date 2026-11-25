@@ -59,12 +59,12 @@ async function health(base = API) {
   }
 }
 
-async function startDevNode() {
+async function startDevNode({ output = 'inherit' } = {}) {
   const bee = await fetchBee();
   const child = spawn(
     bee,
     ['dev', '--api-addr', '127.0.0.1:1643', '--cors-allowed-origins', '*', '--verbosity', '2'],
-    { stdio: ['ignore', 'inherit', 'inherit'] }
+    { stdio: ['ignore', output, output] }
   );
   child.on('exit', (code, signal) => {
     if (!child.stopping) console.error(`[live-swarm] bee dev exited (${signal || code})`);
@@ -244,7 +244,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(`[live-swarm] ${err.message}`);
-  process.exit(1);
-});
+module.exports = { API, DEV_API, health, startDevNode, usableBatch };
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(`[live-swarm] ${err.message}`);
+    process.exit(1);
+  });
+}

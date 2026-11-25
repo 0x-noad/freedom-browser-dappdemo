@@ -1,0 +1,12 @@
+{
+  "schema": "freedom-manifest/2",
+  "name": "Test guide",
+  "description": "Walks through every screen and flow of dapps in Freedom, and keeps your notes.",
+  "icon": "./icon.png",
+  "version": "1.0.0",
+  "capabilities": {
+    "files": {
+      "own": { "why": "Saves your report as a file, so you can find and export it." }
+    }
+  }
+}

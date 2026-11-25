@@ -12,6 +12,11 @@
 // hosts entry is needed. Bare http://localhost:<port>/ lists the fixtures,
 // each link opening in a new tab. Files under test-dapps/_common/ are served
 // to every fixture origin as /_common/<file> (the sample-file seeder).
+//
+// The manual guide (_tools/guide.js) passes two hooks: `manifestFor(label)`
+// answers a fixture's /freedom-manifest.json in place of the file
+// ({ status, body }, or null for the file), and `control(req, res, pathname)`
+// answers /_ctl/ requests on the guide's own origin.
 
 'use strict';
 
@@ -50,9 +55,9 @@ function send(res, status, body, type) {
   res.end(body);
 }
 
-function createServer(port) {
-  const PORT = port;
+function createServer(port, { manifestFor = null, control = null } = {}) {
   return http.createServer((req, res) => {
+    const PORT = req.socket.localPort || port;
     const host = String(req.headers.host || '')
       .split(':')[0]
       .toLowerCase();
@@ -78,13 +83,25 @@ function createServer(port) {
       return;
     }
     let pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (control && label === 'guide' && pathname.startsWith('/_ctl/')) {
+      control(req, res, pathname.slice('/_ctl/'.length));
+      return;
+    }
+    const override =
+      manifestFor && pathname === '/freedom-manifest.json' ? manifestFor(label) : null;
+    if (override) {
+      send(res, override.status, override.body, TYPES['.json']);
+      return;
+    }
     if (pathname.endsWith('/')) pathname += 'index.html';
+    // The baked Radicle repository's RID, for every fixture that names it.
+    const ridFile = pathname === '/_common/fixture-rid.json';
     const common = pathname.startsWith('/_common/');
     const base = common ? path.join(ROOT, '_common') : dir;
-    const file = path.normalize(
-      path.join(base, common ? pathname.slice('/_common'.length) : pathname)
-    );
-    if (!file.startsWith(base + path.sep) && file !== base) {
+    const file = ridFile
+      ? path.join(base, '..', 'radicle', 'fixture-rid.json')
+      : path.normalize(path.join(base, common ? pathname.slice('/_common'.length) : pathname));
+    if (!ridFile && !file.startsWith(base + path.sep) && file !== base) {
       send(res, 403, 'forbidden');
       return;
     }
@@ -99,9 +116,9 @@ function createServer(port) {
 }
 
 /** Starts the server; resolves with `{ server, port }`. Port 0 picks a free one. */
-function start(port = 8768) {
+function start(port = 8768, hooks = {}) {
   return new Promise((resolve, reject) => {
-    const server = createServer(port);
+    const server = createServer(port, hooks);
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => resolve({ server, port: server.address().port }));
   });

@@ -1,0 +1,55 @@
+{
+  "schema": "freedom-manifest/2",
+  "name": "Prompt lab with the longest name",
+  "icon": "./no-such-icon.png",
+  "description": "Raises every prompt of the browser on demand. This description is as long as a manifest allows, to see how the sheet and the details page hold a long text here.",
+  "version": "1.0.0",
+  "capabilities": {
+    "safe": {
+      "store": {
+        "why": "This reason is as long as a manifest allows, so that the row shows how the sheet wraps a long text from the author under its own label here."
+      }
+    },
+    "files": {
+      "own": {
+        "why": "Writes files so their prompts can be shown."
+      },
+      "read": {
+        "why": "Reads what other test dapps shared."
+      }
+    },
+    "swarm": {
+      "publish": {
+        "why": "Publishes a few bytes."
+      },
+      "feeds": {
+        "why": "Creates a test feed."
+      },
+      "signing": {
+        "why": "Signs a chunk."
+      },
+      "messaging": {
+        "why": "Sends one message."
+      }
+    },
+    "radicle": {
+      "node": {
+        "why": "Seeds the test repository."
+      },
+      "signing": {
+        "why": "Opens an issue in the test repository."
+      }
+    },
+    "camera": {
+      "capture": {
+        "why": "A provider Freedom does not have."
+      }
+    }
+  },
+  "homepage": "https://example.invalid/prompt-lab",
+  "source": "https://example.invalid/prompt-lab/source",
+  "author": {
+    "name": "FreedomBrowserDappSpec",
+    "url": "https://example.invalid/author"
+  }
+}

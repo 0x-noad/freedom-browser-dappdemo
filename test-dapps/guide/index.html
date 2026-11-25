@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Test guide</title>
+  <link rel="icon" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <aside>
+    <header><img src="./icon.png" alt="" width="28" height="28"><h1>Test guide</h1></header>
+    <p id="totals" class="muted"></p>
+    <div class="meter" aria-hidden="true"><span id="meter"></span></div>
+    <nav id="sections"></nav>
+    <div class="side">
+      <button id="copy-report">Copy report</button>
+      <button id="save-report" hidden>Save report as a file</button>
+      <button id="next">Next open step</button>
+      <p id="report-line" class="muted"></p>
+    </div>
+    <details class="side"><summary>All test dapps</summary><ul id="dapps"></ul></details>
+    <details class="side"><summary>Local networks</summary><ul id="stacks"></ul></details>
+  </aside>
+  <main>
+    <p id="alone" class="notice" hidden>Started without <code>npm run guide:dapps</code>: the links work, but the buttons that lock, restart or change a manifest do not, and your answers stay in this browser.</p>
+    <h2 id="section-title"></h2>
+    <p id="section-intro" class="muted"></p>
+    <div id="steps"></div>
+    <p class="pager"><button id="prev-section">Back</button> <button id="next-section">Next section</button></p>
+  </main>
+  <div id="toast" role="status" hidden></div>
+  <script src="./steps.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

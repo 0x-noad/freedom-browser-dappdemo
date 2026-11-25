@@ -1,0 +1,30 @@
+{
+  "schema": "freedom-manifest/2",
+  "name": "Changing dapp",
+  "description": "Its manifest changes while you test.",
+  "icon": "./icon.png",
+  "version": "1.0.0",
+  "capabilities": {
+    "safe": {
+      "store": {
+        "why": "Keeps one value across updates."
+      }
+    },
+    "files": {
+      "own": {
+        "why": "Keeps one file across updates."
+      }
+    },
+    "swarm": {
+      "publish": {
+        "why": "Dropped by a later version."
+      }
+    }
+  },
+  "homepage": "https://example.invalid/changing",
+  "source": "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5",
+  "author": {
+    "name": "FreedomBrowserDappSpec",
+    "url": "https://example.invalid/author"
+  }
+}

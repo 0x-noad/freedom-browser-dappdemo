@@ -1,0 +1,14 @@
+{
+  "schema": "freedom-manifest/2",
+  "name": "Wallet dapp",
+  "description": "Connects a wallet and asks for a signature.",
+  "icon": "./icon.png",
+  "version": "1.0.0",
+  "capabilities": {
+    "files": {
+      "own": {
+        "why": "Makes this a dapp with a details page."
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema": "freedom-manifest/2",
+  "name": "Shared reader",
+  "description": "Reads files other dapps shared.",
+  "icon": "./icon.png",
+  "version": "1.0.0",
+  "capabilities": {
+    "files": {
+      "own": {
+        "why": "Keeps copies of shared files you pick."
+      },
+      "read": {
+        "why": "Lists the files other dapps shared."
+      }
+    }
+  }
+}

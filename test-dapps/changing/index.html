@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Changing dapp</title>
+  <link rel="icon" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <img src="./icon.png" alt="" width="32" height="32">
+    <div><h1>Changing dapp</h1><p>Its manifest is switched from the guide: a new version, more access, a missing or invalid manifest, a newer host.</p></div>
+  </header>
+  <section class="card"><p id="detect">Checking for <code>window.dapp</code>…</p>
+    <p>Manifest now: <code id="manifest">…</code></p></section>
+  <div id="groups"></div>
+  <section class="card"><h2>What the dapp was told</h2><div id="log"></div></section>
+  <script src="/_common/seed.js"></script>
+  <script src="/_common/lab.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
