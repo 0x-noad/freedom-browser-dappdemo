@@ -105,12 +105,13 @@ test('an added dapp connects a wallet through the shipped prompt; the details pa
   const details = electronApp.windows().find((w) => w.url().includes('/pages/dapps.html'));
   await details.waitForLoadState('domcontentloaded');
   await expect(details.locator('#d-key')).toHaveText(key);
-  await expect(details.locator('#d-wallet')).toContainText(/Wallet #\d+\s*connected on chain \d+/);
-  await expect(details.locator('#d-wallet button', { hasText: 'Disconnect' })).toHaveCount(1);
-  await details.locator('#d-wallet button', { hasText: 'Disconnect' }).click();
-  // No connection, no section (SPEC §10.4).
-  await expect(details.locator('#d-wallet')).toBeHidden();
-  await expect(details.locator('#d-wallet button', { hasText: 'Disconnect' })).toHaveCount(0);
+  // The Wallet tile: the account as a pill, and Disconnect.
+  const walletTile = details.locator('[data-test="dapp-section-wallet"]');
+  await expect(walletTile.locator('[data-test="wallet-account"]')).toContainText(/0x[0-9a-fA-F]{4}/);
+  await expect(walletTile.locator('[data-test="wallet-disconnect"]')).toHaveCount(1);
+  await walletTile.locator('[data-test="wallet-disconnect"]').click();
+  // No connection, no tile (SPEC §10.4).
+  await expect(details.locator('[data-test="dapp-section-wallet"]')).toHaveCount(0);
 
   // Back on the page, the connection is gone.
   await openFixture(window, url);

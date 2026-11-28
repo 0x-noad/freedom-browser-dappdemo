@@ -449,10 +449,10 @@ test.describe('live window.dapp on bzz://', () => {
       const details = await pageFor('/pages/dapps.html');
       await expect(details.locator('#d-key')).toHaveText(`bzz://${FIXTURE_REF}`);
       await expect(details.locator('[data-test="dapp-section-swarm"]')).toContainText('spec-check');
-      await details
-        .locator('[data-test="cap-row-swarm:feeds"] button', { hasText: 'Revoke' })
-        .click();
-      await expect(details.locator('[data-test="cap-row-swarm:feeds"]')).toContainText('Not granted');
+      // The row's switch, off, is the revoke; the row stays listed.
+      const feedsRow = details.locator('[data-test="cap-row-swarm:feeds"]');
+      await feedsRow.locator('[data-test="cap-switch"]').uncheck({ force: true });
+      await expect(feedsRow).toHaveAttribute('data-on', 'false');
       await expect(details.locator('[data-test="dapp-section-swarm"]')).toContainText('spec-check');
       await openDapp(window, url);
       const feeds = await evalInActiveWebview(
