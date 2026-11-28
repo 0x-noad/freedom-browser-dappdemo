@@ -353,12 +353,13 @@ function renderList(dapps) {
       wrap.appendChild(dot);
     }
     const name = el('span', 'dapps-list-name', d.name);
+    b.append(wrap, name);
+    // The tag keeps its place at the row's right edge; a long name gives way to it.
     if (d.realm === 'dev') {
       const tag = el('span', 'dapps-dev-tag', 'DEV');
       tag.dataset.test = 'dapps-list-dev';
-      name.appendChild(tag);
+      b.appendChild(tag);
     }
-    b.append(wrap, name);
     b.title = d.state ? `${d.key}: ${d.state.label}` : d.key;
     b.setAttribute('aria-label', d.state ? `${d.name}, ${d.state.label}` : d.name);
     b.onclick = () => openInternal(dappsPageUrl(d.key));
@@ -1563,6 +1564,10 @@ export function initDappsUi() {
   // §10.2: the Summary's first figure opens the launcher, its third the explorer.
   els.openLauncher.addEventListener('click', () => openInternal('freedom://dapps'));
   els.openFiles.addEventListener('click', () => openInternal('freedom://files'));
+  document.getElementById('dapps-note-files-link')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    openInternal('freedom://files');
+  });
   els.logEarlier?.addEventListener('click', () => openInternal('freedom://dapps/log'));
   els.unlockScreenBtn?.addEventListener('click', () => raiseUnlock());
   // §10.7: the host's identity onboarding, with importing a recovery phrase.

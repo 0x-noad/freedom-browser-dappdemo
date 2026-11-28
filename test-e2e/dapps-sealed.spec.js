@@ -319,7 +319,7 @@ test('the pane: five collapsible sections, kept across reloads; the DEV tag on i
   await expect(window.locator('[data-test="dapps-pool-cap"]')).toBeVisible();
   await expect(window.locator('#dapps-section-settings .dapps-row-label')).toHaveText([
     /^Agent can read shared files/,
-    'Agent can add shared files',
+    /^Agent can add shared files/,
     'Total dApp storage',
     'Dismissed messages',
   ]);
@@ -328,9 +328,24 @@ test('the pane: five collapsible sections, kept across reloads; the DEV tag on i
   await expect(agentNote).toBeHidden();
   await window.locator('[data-test="dapps-info-agent"]').click();
   await expect(agentNote).toBeVisible();
-  await expect(agentNote).toContainText('It never sees a private file or a safe.');
+  await expect(agentNote).toHaveText(
+    'If allowed, Freedom Agent can list and read all dApp files marked shared. It can never directly access a dApp’s private files or Safe. Whatever actions it performs are recorded in the session log.'
+  );
   await window.locator('[data-test="dapps-info-agent"]').click();
   await expect(agentNote).toBeHidden();
+  const addNote = window.locator('[data-test="dapps-note-agent-add"]');
+  await window.locator('[data-test="dapps-info-agent-add"]').click();
+  await expect(addNote).toHaveText(
+    'Files added by the agent are given the agent author tag, and can be managed on the freedom://files page.'
+  );
+  await expect(addNote.locator('[data-test="dapps-note-files-link"]')).toHaveText('freedom://files');
+  await window.locator('[data-test="dapps-info-agent-add"]').click();
+  await expect(addNote).toBeHidden();
+  // Every Settings row is as tall as a toggle row.
+  const rowHeights = await window
+    .locator('#dapps-section-settings .dapps-row')
+    .evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)));
+  expect(new Set(rowHeights).size).toBe(1);
   // Dismissed messages: a dismissed standing note is remembered for the
   // profile and comes back with Restore.
   expect(await window.evaluate(() => window.dapps.dismissNote('harness-note'))).toEqual(['harness-note']);

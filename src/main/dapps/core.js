@@ -839,7 +839,7 @@ function consentRowFor(id, manifestRow, scope, held) {
     tier: cap?.tier || null,
     scope: scope || null,
     disclosure: other
-      ? `The installed version of Freedom does not support the “${provider || id}” provider. As a result, this dApp may not work as intended.`
+      ? `The installed version of Freedom does not support the \`${provider || id}\` provider. As a result, this dApp may not work as intended.`
       : cap.mandatoryDisclosure || null,
     alwaysAllowEligible: registry.alwaysAllowEligible(id),
     held: Boolean(held),

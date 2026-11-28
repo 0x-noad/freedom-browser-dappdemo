@@ -109,6 +109,13 @@ export function providerTag(provider, name) {
   return tag;
 }
 
+/** Text for a note: a `backticked` run becomes code, the rest stays text. */
+export function richText(text) {
+  return String(text)
+    .split('`')
+    .map((part, i) => (i % 2 ? el('code', null, part) : document.createTextNode(part)));
+}
+
 let noteSeq = 0;
 
 /**
@@ -117,7 +124,7 @@ let noteSeq = 0;
  */
 export function infoPair(text, label) {
   const note = el('p', 'dapps-note dapps-note-inline');
-  if (typeof text === 'string') note.textContent = text;
+  if (typeof text === 'string') note.append(...richText(text));
   else note.append(...[].concat(text));
   note.id = `dapps-sheet-note-${++noteSeq}`;
   note.hidden = true;

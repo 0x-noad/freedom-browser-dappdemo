@@ -396,7 +396,7 @@
           ],
           see: [
             'The last row is tagged **OTHER** in grey, under a warning sign, and reads `camera:capture`. Only its toggle is greyed, off and locked; the rows above it are as ever.',
-            'Its (i): “The installed version of Freedom does not support the “camera” provider. As a result, this dApp may not work as intended.”',
+            'Its (i): “The installed version of Freedom does not support the camera provider. As a result, this dApp may not work as intended.”',
           ],
         },
         {

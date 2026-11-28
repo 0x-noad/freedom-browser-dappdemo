@@ -2804,7 +2804,7 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
       on: false,
       locked: true,
       disclosure:
-        'The installed version of Freedom does not support the “nostr” provider. As a result, this dApp may not work as intended.',
+        'The installed version of Freedom does not support the `nostr` provider. As a result, this dApp may not work as intended.',
     });
     // Only its toggle is locked: the known row beside it is a row like any other.
     expect(prompt.model.rows[0]).toMatchObject({ other: false, on: true, locked: false });

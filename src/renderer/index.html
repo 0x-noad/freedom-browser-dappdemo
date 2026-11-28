@@ -2448,11 +2448,12 @@
                       <span class="dapps-row-label">Agent can read shared files <button type="button" class="dapps-info" aria-expanded="false" aria-controls="dapps-note-agent" aria-label="About Freedom Agent and shared files" data-test="dapps-info-agent">i</button></span>
                       <label class="toggle-switch"><input type="checkbox" id="dapps-toggle-agent-read" data-test="dapps-toggle-agent-read" aria-label="Agent can read shared files" /><span class="toggle-slider"></span></label>
                     </div>
-                    <p class="dapps-note" id="dapps-note-agent" data-test="dapps-note-agent" hidden>Freedom Agent lists shared files by type and reads the ones it names. It never sees a private file or a safe. What it reads is in the session log.</p>
+                    <p class="dapps-note" id="dapps-note-agent" data-test="dapps-note-agent" hidden>If allowed, Freedom Agent can list and read all dApp files marked <code>shared</code>. It can never directly access a dApp’s private files or Safe. Whatever actions it performs are recorded in the session log.</p>
                     <div class="dapps-row">
-                      <span class="dapps-row-label">Agent can add shared files</span>
+                      <span class="dapps-row-label">Agent can add shared files <button type="button" class="dapps-info" aria-expanded="false" aria-controls="dapps-note-agent-add" aria-label="About files Freedom Agent adds" data-test="dapps-info-agent-add">i</button></span>
                       <label class="toggle-switch"><input type="checkbox" id="dapps-toggle-agent-add" data-test="dapps-toggle-agent-add" aria-label="Agent can add shared files" /><span class="toggle-slider"></span></label>
                     </div>
+                    <p class="dapps-note" id="dapps-note-agent-add" data-test="dapps-note-agent-add" hidden>Files added by the agent are given the <code>agent</code> author tag, and can be managed on the <a href="#" class="dapps-note-link" id="dapps-note-files-link" data-test="dapps-note-files-link">freedom://files</a> page.</p>
                     <!-- providers/files.md §8.1: the pool cap. -->
                     <div class="dapps-row">
                       <span class="dapps-row-label">Total dApp storage</span>
@@ -2477,7 +2478,7 @@
                       <span class="dapps-row-label">Development realm <button type="button" class="dapps-info" aria-expanded="false" aria-controls="dapps-note-dev" aria-label="About the development realm" data-test="dapps-info-dev">i</button></span>
                       <label class="toggle-switch"><input type="checkbox" id="dapps-toggle-dev" data-test="dapps-toggle-dev" aria-label="Development realm" /><span class="toggle-slider"></span></label>
                     </div>
-                    <p class="dapps-note" id="dapps-note-dev" data-test="dapps-note-dev" hidden>Admits http://&lt;label&gt;.localhost:&lt;port&gt; pages as dApps, keyed <code>dev:&lt;label&gt;:&lt;port&gt;</code>, with their own data.</p>
+                    <p class="dapps-note" id="dapps-note-dev" data-test="dapps-note-dev" hidden>Admits <code>http://&lt;label&gt;.localhost:&lt;port&gt;</code> pages as dApps, keyed <code>dev:&lt;label&gt;:&lt;port&gt;</code>, with their own data.</p>
                     <div class="dapps-row" id="dapps-dev-row" data-test="dapps-dev-row" hidden>
                       <span class="dapps-row-label" id="dapps-dev-figures" data-test="dapps-dev-figures"></span>
                       <button type="button" class="dapps-btn danger" id="dapps-wipe-dev" data-test="dapps-wipe-dev">Wipe dev data</button>
