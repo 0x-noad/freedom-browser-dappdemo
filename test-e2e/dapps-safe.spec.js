@@ -125,7 +125,7 @@ test('the details page: keys without values, Delete, Export, Delete all, the log
   await expect(rows.nth(1)).toContainText('bytes');
   await expect(page.locator('body')).not.toContainText('hunter2');
   await expect(section.locator('[data-test="cap-row-safe:store"] button')).toHaveText(['Revoke']);
-  await expect(page.locator('#d-activity')).toContainText('safe set');
+  await expect(page.locator('#d-activity')).toContainText('safe_set');
   await expect(page.locator('#d-activity')).not.toContainText('a/token');
 
   // Export: one file per key and an index.json, in a folder of its own.

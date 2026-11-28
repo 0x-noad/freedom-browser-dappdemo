@@ -4,9 +4,13 @@
 /* ---- address-bar indicator (§10.1) ---- */
 .dapp-indicator {
   right: 60px;
+  width: auto;
+  min-width: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
 }
 
@@ -14,8 +18,22 @@
   display: inline-block;
 }
 
-.dapp-indicator[data-state='blue'] {
-  color: var(--accent);
+/* Too narrow a bar for the label: the letter d alone (§10.1). */
+@media (max-width: 720px) {
+  .dapp-indicator {
+    padding: 0;
+  }
+  .dapp-indicator .dapp-indicator-rest {
+    display: none;
+  }
+}
+
+.address-wrapper:has(.dapp-indicator:not(.hidden)) .address-input {
+  padding-right: 112px;
+}
+
+.dapp-indicator[data-state='connected'] {
+  color: var(--dapp-connected);
 }
 
 .dapp-indicator[data-state='grey'] {
@@ -25,8 +43,8 @@
 .dapp-indicator .dapp-indicator-waiting {
   display: none;
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 2px;
+  right: 1px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -77,8 +95,8 @@
   flex: none;
 }
 
-.dapps-dot[data-state='blue'] {
-  background: var(--accent);
+.dapps-dot[data-state='connected'] {
+  background: var(--dapp-connected);
 }
 
 .dapps-dot[data-state='waiting'] {
@@ -232,37 +250,113 @@
   border-bottom: 1px solid var(--border);
 }
 
-.dapps-dev-tag-row {
-  padding: 10px 0 0;
-}
-
-.dapps-dev-group {
-  margin-top: 12px;
+/* §10.2: the four sections under collapsible headers. */
+.dapps-section {
   border-top: 1px solid var(--border);
-  padding-top: 8px;
+  padding-top: 4px;
 }
 
-.dapps-dev-group > summary {
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.dapps-section-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
   color: var(--muted);
-  padding: 4px 0;
-  list-style: none;
+  cursor: pointer;
+  text-align: left;
 }
 
-.dapps-dev-group > summary::-webkit-details-marker {
-  display: none;
+.dapps-section-header .dapps-section-title {
+  margin: 0;
 }
 
-.dapps-dev-group > summary::before {
-  content: '▸ ';
+.dapps-section-header::before {
+  content: '▸';
+  font-size: 10px;
+  width: 10px;
 }
 
-.dapps-dev-group[open] > summary::before {
-  content: '▾ ';
+.dapps-section-header[aria-expanded='true']::before {
+  content: '▾';
+}
+
+.dapps-section-header:hover .dapps-section-title {
+  color: var(--text);
+}
+
+.dapps-section-header .dapps-tag {
+  margin-left: auto;
+}
+
+.dapps-section-body {
+  padding: 4px 0 8px;
+}
+
+/* The list scrolls within its own height, so the headers beneath stay in reach. */
+.dapps-list {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dapps-list-heading {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 8px 6px 2px;
+}
+
+.dapps-list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dapps-list-row:hover {
+  background: var(--hover);
+}
+
+.dapps-list-row .dapps-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.dapps-list-row .dapps-list-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dapps-list-row[data-connected='true'] {
+  border-color: var(--dapp-connected);
+}
+
+.dapps-list-row[data-connected='true'] .dapps-list-name {
+  color: var(--dapp-connected);
+}
+
+.dapps-list-empty {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0;
 }
 
 .dapps-help {
@@ -515,4 +609,266 @@
 }
 .dapps-storage-preset:hover {
   border-color: var(--accent, currentColor);
+}
+
+/* ---- the unlock screen (SPEC §6.11, §10.7): all the pane shows before the first unlock ---- */
+.dapps-unlock-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 24px 4px;
+}
+
+.dapps-unlock-screen[hidden] {
+  display: none;
+}
+
+.dapps-unlock-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dapps-unlock-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* The log scrolls within its own height, so the headers beneath stay in reach. */
+.dapps-log {
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+
+/* ---- the session log and a dapp's activity log (SPEC §6.12, §10.2, §10.4, §10.9);
+        drawn by pages/scripts/dapp-log-view.js ---- */
+.dlog-new {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.dlog-new-word {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text);
+}
+
+.dlog-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dlog-row {
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Each type has its colour; the row also names it with a word (.dlog-type). */
+.dlog-row[data-type='visit'] {
+  border-left-color: var(--dapp-connected);
+}
+
+.dlog-row[data-type='change'] {
+  border-left-color: var(--dapp-log-change);
+}
+
+.dlog-row[data-type='agent'] {
+  border-left-color: var(--dapp-log-agent);
+}
+
+.dlog-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+button.dlog-row-head {
+  cursor: pointer;
+}
+
+button.dlog-row-head:hover {
+  background: var(--agent-hover-05);
+}
+
+button.dlog-row-head::after {
+  content: '▸';
+  margin-left: auto;
+  color: var(--muted);
+}
+
+button.dlog-row-head[aria-expanded='true']::after {
+  content: '▾';
+}
+
+.dlog-time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dlog-type {
+  flex: none;
+  min-width: 52px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--muted);
+}
+
+.dlog-row[data-type='visit'] .dlog-type {
+  color: var(--dapp-connected);
+}
+
+.dlog-row[data-type='change'] .dlog-type {
+  color: var(--dapp-log-change);
+}
+
+.dlog-row[data-type='agent'] .dlog-type {
+  color: var(--dapp-log-agent);
+}
+
+.dlog-what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dlog-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  font-size: 9px;
+  vertical-align: text-bottom;
+  overflow: hidden;
+}
+
+.dlog-icon img {
+  width: 100%;
+  height: 100%;
+}
+
+.dlog-dapp {
+  font-weight: 600;
+  margin-right: 6px;
+  color: var(--text);
+}
+
+.dlog-tag {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 0 5px;
+  margin-right: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.dlog-detail {
+  padding: 0 8px 8px 8px;
+  overflow-x: auto;
+}
+
+.dlog-entries {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.dlog-entries td {
+  padding: 3px 8px 3px 0;
+  vertical-align: top;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+}
+
+.dlog-entries code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.dlog-entry-time,
+.dlog-entry-size,
+.dlog-entry-how,
+.dlog-entry-detail,
+.dlog-count {
+  color: var(--muted);
+}
+
+.dlog-entry-time {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+.dlog-entry[data-outcome='refused'] .dlog-entry-how,
+.dlog-entry[data-outcome='failed'] .dlog-entry-how,
+.dlog-entry[data-outcome='limited'] .dlog-entry-how {
+  color: var(--dapp-log-change);
+}
+
+.dlog-none {
+  margin: 0;
+  padding: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  list-style: none;
+}
+
+/* The pane is narrow: a visit's entries stack, one block per call, with the
+   target on a line of its own. */
+.dapps-log .dlog-entries,
+.dapps-log .dlog-entries tbody {
+  display: block;
+}
+
+.dapps-log .dlog-entries tr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+}
+
+.dapps-log .dlog-entries td {
+  padding: 0;
+  border-top: 0;
+}
+
+.dapps-log .dlog-entries td:empty {
+  display: none;
+}
+
+.dapps-log .dlog-entry-target {
+  flex-basis: 100%;
 }

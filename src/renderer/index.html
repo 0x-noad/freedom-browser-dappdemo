@@ -617,13 +617,13 @@
               id="dapp-indicator"
               class="icon-btn input-action-btn dapp-indicator hidden"
               type="button"
-              aria-label="Dapp"
-              title="Dapp"
+              aria-label="dApp"
+              title="dApp"
               data-state="grey"
               data-test="dapp-indicator"
             >
-              <!-- The letter d: this site is a dapp (SPEC.md §10.1) -->
-              <span class="dapp-indicator-letter" aria-hidden="true">d</span>
+              <!-- The label dApp, d alone on a narrow bar: this site is a dapp (SPEC.md §10.1) -->
+              <span class="dapp-indicator-letter" aria-hidden="true"><span class="dapp-indicator-d">d</span><span class="dapp-indicator-rest">App</span></span>
               <span class="dapp-indicator-waiting" aria-hidden="true"></span>
             </button>
             <button
@@ -2285,7 +2285,7 @@
             <div class="sidebar-tabs">
               <button type="button" class="sidebar-tab active" data-tab="wallet">Wallet</button>
               <button type="button" class="sidebar-tab" data-tab="nodes">Nodes</button>
-              <button type="button" class="sidebar-tab" data-tab="dapps" data-test="sidebar-tab-dapps">Dapps</button>
+              <button type="button" class="sidebar-tab" data-tab="dapps" data-test="sidebar-tab-dapps">dApps</button>
               <button type="button" class="sidebar-tab" data-tab="settings">Settings</button>
             </div>
             <button
@@ -2352,6 +2352,14 @@
                  in the setup view too. -->
             <!-- Dapps Tab Panel (SPEC.md §10.2; lib/dapps-ui.js) -->
               <div id="tab-dapps" class="tab-panel hidden" data-test="tab-dapps">
+                <!-- SPEC §6.11, §10.7: before the first unlock of a session the pane
+                     shows this screen and nothing else; prompts are drawn over it. -->
+                <section class="dapps-unlock-screen" id="dapps-unlock-screen" data-test="dapps-unlock-screen" hidden>
+                  <h2 class="dapps-unlock-title">Unlock to use dapps</h2>
+                  <p class="dapps-unlock-text">Dapps wait for your identity to be unlocked. Until then no dapp is connected and nothing here opens.</p>
+                  <button type="button" class="dapps-btn primary" id="dapps-unlock-screen-btn" data-test="dapps-unlock-screen-btn">Unlock</button>
+                </section>
+                <div id="dapps-open" class="dapps-open">
                 <section class="dapps-banner" id="dapps-banner" data-test="dapps-banner">
                   <div class="dapps-banner-head">
                     <span class="dapps-dot" id="dapps-banner-dot"></span>
@@ -2369,44 +2377,79 @@
                     <div class="dapps-banner-actions" id="dapps-banner-actions"></div>
                   </div>
                 </section>
-                <section class="dapps-summary" id="dapps-summary">
-                  <div class="dapps-section-title">Summary</div>
-                  <dl class="dapps-summary-grid" id="dapps-summary-grid"></dl>
-                  <!-- SPEC §10.2: whether the identity vault is sealed or locked, with Unlock; Create identity before one exists. -->
-                  <p class="dapps-warning" id="dapps-identity-line" data-test="dapps-identity" hidden></p>
-                  <div class="dapps-links">
-                    <button type="button" class="dapps-link-btn" id="dapps-open-launcher">Open freedom://dapps</button>
-                    <button type="button" class="dapps-link-btn" id="dapps-open-files">Open freedom://files</button>
+                <!-- SPEC §10.2: five sections under collapsible headers; each one's
+                     state is kept per profile (dapps-ui.js). Prompts sit in none. -->
+                <section class="dapps-section" data-section="summary" id="dapps-summary">
+                  <button type="button" class="dapps-section-header" aria-expanded="true" aria-controls="dapps-section-summary" data-test="dapps-header-summary">
+                    <span class="dapps-section-title">Summary</span>
+                  </button>
+                  <div class="dapps-section-body" id="dapps-section-summary">
+                    <dl class="dapps-summary-grid" id="dapps-summary-grid"></dl>
+                    <!-- SPEC §10.2: whether the identity vault is locked, with Unlock; Create identity before one exists. -->
+                    <p class="dapps-warning" id="dapps-identity-line" data-test="dapps-identity" hidden></p>
+                    <div class="dapps-links">
+                      <button type="button" class="dapps-link-btn" id="dapps-open-launcher">Open freedom://dapps</button>
+                      <button type="button" class="dapps-link-btn" id="dapps-open-files">Open freedom://files</button>
+                      <button type="button" class="dapps-link-btn" id="dapps-open-log" data-test="dapps-open-log">Open freedom://dapps/log</button>
+                    </div>
                   </div>
                 </section>
-                <section class="dapps-toggles" id="dapps-toggles">
-                  <div class="dapps-section-title">Toggles</div>
-                  <label class="dapps-toggle-row">
-                    <span>Freedom Agent can read the shared folder</span>
-                    <input type="checkbox" id="dapps-toggle-agent-read" />
-                  </label>
-                  <label class="dapps-toggle-row">
-                    <span>Freedom Agent can add to the shared folder</span>
-                    <input type="checkbox" id="dapps-toggle-agent-add" />
-                  </label>
-                  <label class="dapps-toggle-row">
-                    <span>Show the d indicator</span>
-                    <input type="checkbox" id="dapps-toggle-indicator" />
-                  </label>
-                  <!-- SPEC §3.6, §10.2: the developer setting's only home, collapsed; its tag shows outside the group while on. -->
-                  <div class="dapps-dev-tag-row" id="dapps-dev-on-tag" data-test="dapps-dev-on-tag" hidden>
-                    <span class="dapps-tag" data-kind="dev">Development realm on</span>
+                <section class="dapps-section" data-section="dapps" id="dapps-list-section">
+                  <button type="button" class="dapps-section-header" aria-expanded="true" aria-controls="dapps-section-dapps" data-test="dapps-header-dapps">
+                    <span class="dapps-section-title">Dapps</span>
+                  </button>
+                  <div class="dapps-section-body" id="dapps-section-dapps">
+                    <!-- SPEC §10.2: every added dapp by name, scrolling within its own height. -->
+                    <div class="dapps-list" id="dapps-list" data-test="dapps-list"></div>
                   </div>
-                  <details class="dapps-dev-group" id="dapps-dev-group" data-test="dapps-dev-group">
-                    <summary>Developer settings</summary>
+                </section>
+                <section class="dapps-section" data-section="log" id="dapps-log-section">
+                  <button type="button" class="dapps-section-header" aria-expanded="true" aria-controls="dapps-section-log" data-test="dapps-header-log">
+                    <span class="dapps-section-title">Session log</span>
+                  </button>
+                  <div class="dapps-section-body" id="dapps-section-log">
+                    <!-- SPEC §10.2, §6.12: everything that has happened this session, oldest
+                         first with the newest in view, scrolling within its own height. -->
+                    <button type="button" class="dapps-link-btn" id="dapps-log-earlier" data-test="dapps-log-earlier" hidden>View previous session logs</button>
+                    <div class="dapps-log dlog" id="dapps-log" data-test="dapps-log"></div>
+                  </div>
+                </section>
+                <section class="dapps-section" data-section="settings" id="dapps-settings">
+                  <button type="button" class="dapps-section-header" aria-expanded="false" aria-controls="dapps-section-settings" data-test="dapps-header-settings">
+                    <span class="dapps-section-title">Settings</span>
+                  </button>
+                  <div class="dapps-section-body" id="dapps-section-settings" hidden>
+                    <label class="dapps-toggle-row">
+                      <span>Freedom Agent can read the shared folder</span>
+                      <input type="checkbox" id="dapps-toggle-agent-read" />
+                    </label>
+                    <label class="dapps-toggle-row">
+                      <span>Freedom Agent can add to the shared folder</span>
+                      <input type="checkbox" id="dapps-toggle-agent-add" />
+                    </label>
+                    <!-- providers/files.md §8.1: the pool cap. -->
+                    <label class="dapps-toggle-row">
+                      <span>Total dapp storage</span>
+                      <span id="dapps-pool-cap-slot"></span>
+                    </label>
+                  </div>
+                </section>
+                <section class="dapps-section" data-section="developer" id="dapps-developer">
+                  <!-- SPEC §3.6, §10.2: the developer setting's only home; its tag shows on the header, collapsed or not. -->
+                  <button type="button" class="dapps-section-header" aria-expanded="false" aria-controls="dapps-section-developer" data-test="dapps-dev-group">
+                    <span class="dapps-section-title">Developer settings</span>
+                    <span class="dapps-tag" data-kind="dev" id="dapps-dev-on-tag" data-test="dapps-dev-on-tag" hidden>Development realm on</span>
+                  </button>
+                  <div class="dapps-section-body" id="dapps-section-developer" hidden>
                     <label class="dapps-toggle-row">
                       <span>Development realm</span>
                       <input type="checkbox" id="dapps-toggle-dev" data-test="dapps-toggle-dev" />
                     </label>
                     <p class="dapps-help">Admits http://&lt;label&gt;.localhost:&lt;port&gt; pages as dapps, keyed <code>dev:&lt;label&gt;:&lt;port&gt;</code>, with their own data.</p>
                     <button type="button" class="dapps-link-btn hidden" id="dapps-wipe-dev">Wipe dev data</button>
-                  </details>
+                  </div>
                 </section>
+                </div>
               </div>
 
             <!-- Tab panels (shown if vault exists with addresses) -->
@@ -5945,6 +5988,8 @@
     <div id="download-shelf" class="download-shelf" data-test="download-shelf"></div>
     <script src="./vendor/marked.min.js"></script>
     <script src="./vendor/purify.min.js"></script>
+    <!-- The session log's drawing, shared with freedom://dapps (SPEC §10.2, §10.9). -->
+    <script src="./pages/scripts/dapp-log-view.js"></script>
     <script type="module" src="./index.js"></script>
     <section id="agent-session-privacy-panel" class="agent-privacy-panel chrome-popover" popover="manual" role="region" aria-label="Conversation privacy details" tabindex="-1" hidden></section>
     <div id="agent-dictation-menu" class="agent-attachment-menu agent-dictation-menu chrome-popover" role="menu" aria-label="Dictation service" tabindex="-1" hidden></div>

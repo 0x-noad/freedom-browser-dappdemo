@@ -82,12 +82,24 @@ test('list names types (§4), read takes any shared file; reads are logged and r
     expect.objectContaining({ data: { reason: 'not_found' } })
   );
   expect(changed).not.toHaveBeenCalled();
-  const log = activity.get('agent');
-  expect(log.map((e) => e.action)).toEqual(expect.arrayContaining(['agent_list', 'agent_read']));
-  expect(log.find((e) => e.target === 'name.eth/notes.txt')).toMatchObject({
-    action: 'agent_read',
-    conversation: 'conv_1',
-  });
+  // SPEC §6.12: each file it listed or read is in the session log, grouped by
+  // the conversation it served, with the file's author, name, type and size.
+  const groups = activity.currentSession().rows.filter((r) => r.kind === 'agent-conversation');
+  const conv = groups.find((g) => g.conversation === 'conv_1');
+  // A listing is one entry with the patterns asked for and the number of files returned.
+  expect(conv.entries).toMatchObject([
+    { event: 'listed', detail: { patterns: ['text/*'], files: 1 } },
+    { event: 'read', author: 'name.eth', name: 'notes.txt', fileType: 'text/plain', size: 5 },
+  ]);
+  expect(conv.entries[0]).not.toHaveProperty('name');
+  // Calls outside any conversation are a group of their own.
+  const none = groups.find((g) => g.conversation === null);
+  expect(none.entries.map((e) => [e.event, e.name, e.detail?.patterns])).toEqual([
+    ['listed', undefined, ['image/png']],
+    ['read', 'pic.png', undefined],
+  ]);
+  // No dapp's activity log carries an Agent entry.
+  expect(activity.dappActivity('name.eth')).toEqual([]);
 });
 
 test("a private file does not exist for the Agent (§9.1): not listed, not_found, the same as no file", async () => {
@@ -168,10 +180,11 @@ test('add writes as author agent, create-only unless the Agent wrote it, visible
       type: 'text/plain',
       data: Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'),
     })).rejects.toThrow(expect.objectContaining({ data: { reason: 'type_mismatch' } }));
-  const adds = activity.get('agent').filter((e) => e.action === 'agent_add');
+  const groups = activity.currentSession().rows.filter((r) => r.kind === 'agent-conversation');
+  const adds = groups.flatMap((g) => g.entries.filter((e) => e.event === 'added'));
   expect(adds).toHaveLength(2);
-  expect(adds.map((e) => e.conversation)).toEqual(expect.arrayContaining(['conv_2', null]));
-  expect(adds.every((e) => e.target === 'agent/memo.txt')).toBe(true);
+  expect(groups.map((g) => g.conversation)).toEqual(expect.arrayContaining(['conv_2', null]));
+  expect(adds.every((e) => e.author === 'agent' && e.name === 'memo.txt')).toBe(true);
 });
 
 test('a shared file larger than an attachment may hold is refused before it is read', async () => {

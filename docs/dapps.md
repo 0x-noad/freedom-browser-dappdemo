@@ -10,7 +10,7 @@ granted access on one consent sheet in the Dapps sidebar pane.
 | Part                                                                                       | Files                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Dapp key, manifest fetch and validation, root reference, update notices, consent, dispatch | `src/main/dapps/core.js`, `dapp-key.js`, `manifest-fetcher.js`, `manifest-validator.js`, `manifest-signature.js`, `icon.js`                                                  |
-| Stores (`dapps.json`, `dapp-grants.json`, `dapp-activity/`)                                  | `src/main/dapps/dapps-store.js`, `grants-store.js`, `activity-log.js`, `json-store.js`                                                                                       |
+| Stores (`dapps.json`, `dapp-grants.json`, `dapp-log/`: the log store, one encrypted file per session) | `src/main/dapps/dapps-store.js`, `grants-store.js`, `activity-log.js`, `json-store.js`                                                                             |
 | Identity-keyed stores and their keys                                                       | `src/main/dapps/identity-keys.js`, `identity-store.js`                                                                                                                       |
 | Safe provider (`dapp-safe/`: one encrypted key-value store per dapp)                        | `src/main/dapps/safe-service.js`                                                                                                                                             |
 | Files provider (`dapp-files/`: one encrypted pool, files marked shared or private)          | `src/main/dapps/files-service.js`, `files-worker.js`, `cid.js`, `mime-sniff.js`, `file-names.js`                                                                             |
@@ -268,6 +268,144 @@ Storage and gating as revised by the 2026-11-25 section below.
   in every tab; an unlock that settles a prompt from elsewhere tells the
   chrome to close it; Clear on one log while sealed no longer takes the
   others; the page shim waits as long as a prompt does.
+
+## After the spec's evening commits of 2026-11-25 (cfa0a9f, c5051f6)
+
+- **Sealed: nothing connects** (§6.11). Until the first unlock of a session an
+  added dapp's every call beyond the public tier waits on the unlock prompt
+  first (`requireSessionUnlock` in core.js): `dapp_requestCapabilities`, a
+  silent reconnect included, after any unanswered notice; `dapp_relinquish`
+  and `dapp_cancelJob`; Safe and Files as before. The Swarm and Radicle
+  chrome paths ask `dapps:await-unseal` (preload `dapps.awaitUnseal`) before
+  an added dapp's call that needs the connection, so the prompt goes through
+  the same broker, bound to its tab and drawn over the dApps pane; main
+  refuses such a call `4100 locked` if it still arrives sealed
+  (`shippedCallRefusal` with `needsConnection`, false only for
+  `swarm_unsubscribe`; only `radicle_getCapabilities` is tier-free).
+- **The indicator** reads **dApp** (**d** below 720 px), purple
+  `--dapp-connected` (`#8b5cf6`, variables.css) when connected and grey
+  otherwise, with the dot for a waiting request, update or first unlock; its
+  accessible name says the state. The show-indicator setting is gone.
+- **The pane** is titled dApps: the banner (a **Locked** state with
+  **Unlock** for an added dapp while sealed), then Summary, Dapps, Settings
+  and Developer settings under headers that fold, kept per profile in the
+  chrome's localStorage (`freedom.dappsPane.sections`). The Dapps list comes
+  from `summary().dapps`, marked `connected` while the dapp is connected in
+  an open tab. Total dapp storage moved to Settings.
+- **The activity log** holds a dapp's calls only: the user's Add, ticks,
+  pause, resume, revoke and update approval make no entry (§6.12).
+- **Custody prompts** carry `cut: true` when the text preview stops at 2 000
+  characters; other bytes show their type and size only.
+- **A refused re-add** after a key change keeps the warning and says why;
+  the removal confirm names a previous identity's safe with its size and
+  says it cannot be exported.
+
+## After the spec's commit of 2026-11-26 (9bd4382)
+
+Earlier sections describe the activity log, the Agent log, the **Locked**
+banner and the sealed explorer as they were; this section replaces them.
+
+- **Sealed: unlock first** (§6.11, §10.7). Before the first unlock of a
+  session the pane, `freedom://dapps`, the details pages, `freedom://files`
+  and `freedom://dapps/log` show the unlock screen and nothing else. The pane
+  draws it from `summary()`, which answers `{ sealed, identity }` alone; the
+  pages ask `dapps:identity-state` before anything else. Main refuses every
+  surface channel while sealed (`surface()` in core.js: `{ refused: 'locked',
+  sealed: true }`, lists empty), the narrowing ones included; `dapps:list`
+  still answers the chrome, which needs the added keys for the shipped prompt
+  screens. A site without a record still gets its consent sheet, drawn over
+  the screen. The banner's **Locked** state is gone. The files part of a
+  removal is deferred only for a damaged index now, since nothing can be
+  removed while sealed.
+- **A build check before the first unlock is held** (§5.2). `checkSite`
+  keeps the result in `heldChecks` instead of reconciling; `applyHeldChecks`
+  raises the notice, withdraws what it withdraws and logs it at the unlock,
+  before the prompts waiting on it are settled. A call that waited checks its
+  other `4100` conditions again (`requireUnlock` resolves true when it
+  waited), so it is refused `update_pending` rather than answered.
+- **The log store** (§6.12, `activity-log.js`). One store under
+  `dapp-log/<store id>/`, one file per session, encrypted under the files key;
+  the per-dapp ring buffers in `dapp-activity/` are dropped at the first
+  unlock. A session opens at the first unlock (`sync`) and ends at exit
+  (`endSession` on `before-quit`); writes are batched for 150 ms. Entries are
+  `dapp`, `change`, `agent` or `session`. Sessions untouched for 90 days are
+  pruned when the next one opens.
+  - **Visits.** `syncVisits` (core.js) runs on every `broadcastChanged` and
+    document load: a connected document of an added dapp has an open visit;
+    it ends on navigation, pause, removal, a pending notice or exit. A visit
+    with no entry is still recorded. A call with no open visit (a wallet
+    transaction from a dapp never connected) opens one of its own.
+  - **Dapp entries** carry `dapp` (key, name, version at that time), `visit`,
+    `provider`, `action` (the method name), `target`, `size`, `via`,
+    `outcome`, `detail`, and `count` / `until` when folded. Files and Safe are
+    recorded in `handleFiles` / `handleSafe` (`filesLogShape`, `logFailure`);
+    Swarm and Radicle in their execute handlers through `activityShape` and
+    `recordShippedActivity`; a wallet transaction in `tx-recorder.js`.
+    Refused per-call prompts of Swarm and Radicle are drawn by the chrome, so
+    it reports them (`dapps:shipped-refused`, chrome-only) and main names the
+    dapp from the tab and the target from the provider's own table.
+  - **What makes an entry.** `ok`; `refused` (a custody decline, a refused
+    per-call prompt); `failed` (`4900`, `-32603` after the call was
+    authorised); `limited` (`4300`, `-32005`, no `via`). A call rejected for
+    its parameters, a grant, a pause, a notice or the lock makes none.
+  - **Shared-folder reads** (`files_read`, `files_readJson`, `files_stat` of
+    another author's file; `files_list` and `files_subscribe` not on
+    `author: "self"`) fold per visit, action and file type with counts of
+    files and authors and no file name; listings keep the first 20 patterns.
+  - **Folding** is in `recordCall`: the same action, target, `via` and
+    outcome fold with a count and the summed size; failed and limited calls
+    fold without a target; past 200 targeted entries per provider in a visit,
+    or 2 000 in a day, further calls fold by action and `via`; past 100
+    visits of a dapp in a day the further ones are one folded row.
+  - **Change entries** are written by `logChange` wherever the user or the
+    host acts: add, remove, grant, revoke, relinquish (`by: dapp`),
+    always-allow, a declined sheet (added dapps only), pause and resume,
+    notices raised, approved, declined and acknowledged, a rotation, a
+    re-add, allowance and pool cap, safe deletions (never a key), exports,
+    the explorer's file actions (folded), Radicle unseed, wallet disconnect,
+    the developer setting, dev wipe, and both clears.
+  - **Agent entries**: a switch change; each shared file listed, read or
+    added, in a group per conversation (`agent-files.js`); each prompt
+    answered on a tab the Agent held, in a group per stretch
+    (`custodyGroup`). A custody write is one dapp entry with
+    `via: "custody"` that also carries the group.
+  - **Clears.** Clear on a details page stores `logClearedAt` in the dapp's
+    record and breaks the open folds; the page lists entries since the later
+    of that and `addedAt`. Clear on the log page deletes the store and opens
+    a new one with a "log cleared" entry under the session's start. Wipe dev
+    data strips `dev:` entries from every session. Removing a dapp leaves its
+    entries.
+- **Three views of the store.** `dapps:get` carries the dapp's visits
+  (`dappActivity`); `dapps:log-session` the current session for the pane's
+  **Session log** section (fifth header, open at first use);
+  `dapps:log-sessions` every session for `freedom://dapps/log`
+  (`dapps.html#log`), with filters by dapp, type and provider and **Clear**.
+  All three are drawn by `src/renderer/pages/scripts/dapp-log-view.js`, a
+  classic script the chrome and the pages both load. Row colours are tokens:
+  `--dapp-connected`, `--dapp-log-change`, `--dapp-log-agent`, in
+  `variables.css` and `pages/styles/theme.css`.
+- **The Agent log is gone** from `freedom://files`; the page links to the
+  session log.
+
+## After the spec's feedback round 11 (5d64e75)
+
+- **Outcomes by code** (§6.12): `refused` is a `4001` on the call's own
+  prompt and `4100 agent_custody`; `failed` is `4900` and `-32603`, plus any
+  reason a provider's table names (`shippedFailure(error, ['announce_failed'])`
+  for Radicle's COB writes); `limited` is `4300` and `-32005`, with no `via`.
+  A declined storage prompt is `limited` with `dapp_quota`.
+- **Files calls fold only while the resulting mark is the same**
+  (`recordCall`'s `mark`): a write, copy or `setVisibility` that leaves another
+  mark starts a new entry. Other details are the last call's.
+- **An Agent listing is one entry** with its patterns and the number of files
+  returned (`recordAgent({ listing })`); reads and adds stay one per file.
+- A wallet entry is made when the transaction is sent; a visit's entries are
+  oldest first in the session log; an unanswered notice waits for the unlock.
+
+Not yet followed: the spec's commit 1570405 (six state colours, the state
+table with exact banner labels, launcher badges by state, "dApp" in every
+string shown to the user). It is all surface work and lands with the agreed
+mocks.
 
 ## Running the suite
 

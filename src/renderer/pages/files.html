@@ -16,7 +16,13 @@
     <link rel="stylesheet" href="styles/dapps-pages.css" />
   </head>
   <body>
-    <main class="view">
+    <!-- SPEC §6.11, §10.7: before the first unlock of a session the page shows this and nothing else. -->
+    <main id="unlock" class="view unlock-screen hidden" data-test="files-page-unlock">
+      <h1>Unlock to see your files</h1>
+      <p>Dapps and their files wait for your identity to be unlocked. Until then nothing here opens.</p>
+      <button type="button" class="btn primary" id="unlock-btn" data-test="files-unlock">Unlock</button>
+    </main>
+    <main id="explorer" class="view hidden">
       <h1>
         <svg
           viewBox="0 0 24 24"
@@ -36,17 +42,17 @@
         any dapp you allow; a private one only by the dapp that made it. Data on disk is encrypted;
         this page is the way in and out.
       </p>
-      <!-- SPEC §10.7: sealed, the page shows usage and Unlock only. -->
+      <!-- No identity yet, or a damaged store. -->
       <div id="identity-notice" class="notice hidden" data-test="files-identity-notice"></div>
       <!-- SPEC §6.11: what another recovery phrase encrypted, one entry. -->
       <div id="previous-identity" class="notice warn hidden" data-test="files-previous-identity"></div>
 
       <h2 class="section-title">Files</h2>
       <div class="toolbar" id="files-toolbar">
-        <button type="button" class="unsealed btn primary" id="add-files">Add files…</button>
-        <button type="button" class="unsealed btn" id="export-selected" disabled>Export</button>
-        <button type="button" class="unsealed btn danger" id="delete-selected" disabled>Delete</button>
-        <label class="unsealed inline"
+        <button type="button" class="btn primary" id="add-files">Add files…</button>
+        <button type="button" class="btn" id="export-selected" disabled>Export</button>
+        <button type="button" class="btn danger" id="delete-selected" disabled>Delete</button>
+        <label class="inline"
           >Sort
           <select id="sort" data-test="files-sort">
             <option value="author">author</option>
@@ -56,13 +62,13 @@
             <option value="name">name</option>
           </select>
         </label>
-        <label class="unsealed inline"
+        <label class="inline"
           >Author
           <select id="author" data-test="files-author">
             <option value="">all</option>
           </select>
         </label>
-        <label class="unsealed inline"
+        <label class="inline"
           >Visibility
           <select id="mark" data-test="files-mark">
             <option value="">all</option>
@@ -76,14 +82,14 @@
         <thead></thead>
         <tbody></tbody>
       </table>
-      <div id="files-empty" class="unsealed empty hidden"><p>No files yet</p></div>
+      <div id="files-empty" class="empty hidden"><p>No files yet</p></div>
       <!-- providers/files.md §8.11: private files a signing-key change set aside, the user's alone. -->
-      <section id="held-section" class="unsealed hidden" data-test="files-held">
+      <section id="held-section" class="hidden" data-test="files-held">
         <h3 class="sub">Previous build</h3>
         <div id="held-rows" class="rows"></div>
       </section>
       <!-- SPEC §3.6, §10.8: the development pool, under its own heading. -->
-      <section id="dev-section" class="unsealed hidden" data-test="files-dev">
+      <section id="dev-section" class="hidden" data-test="files-dev">
         <h2 class="section-title">Development <span class="tag tag-dev">dev</span></h2>
         <table class="files" id="dev-table" data-test="files-dev-list">
           <thead></thead>
@@ -93,7 +99,7 @@
       </section>
       <!-- SPEC §10.5 slot 2: the inspector, the Files facts and one group per provider
            that holds a publication record on the selected file. -->
-      <section id="inspector" class="unsealed hidden" data-test="files-inspector">
+      <section id="inspector" class="hidden" data-test="files-inspector">
         <h3 class="sub" id="inspector-title"></h3>
         <dl class="facts" id="inspector-facts"></dl>
         <div id="inspector-providers"></div>
@@ -109,7 +115,7 @@
       <div id="allowances" class="rows"></div>
 
       <h2 class="section-title">Freedom Agent</h2>
-      <div class="unsealed rows">
+      <div class="rows">
         <!-- providers/files.md §9.4: a plain switch; the Agent lists by type like a dapp. -->
         <label class="row"
           ><span>Agent may read the shared folder (listed by file type, like a dapp)</span
@@ -121,14 +127,11 @@
         /></label>
       </div>
 
-      <!-- providers/files.md §9.3, SPEC §6.12: the Agent's own log, apart from any dapp's. -->
-      <h3 class="sub">
-        Agent log <button type="button" class="btn small" id="agent-log-clear">Clear</button>
-      </h3>
-      <table class="activity" id="agent-activity" data-test="files-agent-activity">
-        <tbody></tbody>
-      </table>
-      <div id="agent-activity-empty" class="empty hidden"><p>No Agent activity yet</p></div>
+      <!-- SPEC §6.12: what the Agent listed, read and added is in the session log. -->
+      <p class="muted">
+        What Freedom Agent listed, read and added is in the
+        <a href="#" class="back-link" id="open-log" data-test="files-open-log">session log</a>.
+      </p>
     </main>
     <script src="scripts/files.js"></script>
   </body>

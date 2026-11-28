@@ -24,11 +24,11 @@
    * "experimental" tag (no provider is), and the "damaged" lines of a store.
    */
   const UI_INVENTORY = {
-    'indicator.hidden': 'no letter on a site that is not a dapp',
+    'indicator.hidden': 'no label on a site that is not a dapp',
     'indicator.grey': 'grey: not added, or paused',
-    'indicator.blue': 'blue: connected',
-    'indicator.dot': 'dot: a request or an update waits',
-    'indicator.toggle': 'the letter can be hidden',
+    'indicator.connected': 'purple: connected',
+    'indicator.dot': 'dot: a request, an update or the first unlock waits',
+    'indicator.narrow': 'just d on a narrow window',
     'indicator.click': 'clicking it opens the pane and recalls a request',
     'banner.not-dapp': 'This site is not a dapp',
     'banner.not-added': 'Dapp, not added, with Add',
@@ -43,10 +43,15 @@
     'banner.needs-newer': 'Needs Freedom spec n or newer',
     'pane.setup': 'the pane before an identity exists',
     'pane.summary': 'the summary figures',
+    'pane.sections': 'five collapsible headers, kept per profile',
+    'pane.sealed': 'the unlock screen alone, until the first unlock',
+    'pane.log': 'the Session log section',
+    'log.page': 'freedom://dapps/log',
+    'pane.list': 'the Dapps list, purple while connected in a tab',
     'pane.cap': 'Total dapp storage',
-    'pane.identity': 'sealed or locked, with Unlock',
+    'pane.identity': 'locked, with Unlock',
     'pane.previous-identity': 'the previous identity line',
-    'pane.links': 'the two page links',
+    'pane.links': 'the three page links',
     'pane.agent-switches': 'the Freedom Agent switches',
     'pane.developer': 'Developer settings, the tag and Wipe dev data',
     'prompt.consent': 'the sheet, first time',
@@ -84,7 +89,7 @@
     'details.links': 'homepage, source and author links',
     'details.rows': 'capability rows: enabled, always allow, Revoke',
     'details.pause': 'Enabled, for the whole dapp',
-    'details.activity': 'Activity and Clear',
+    'details.activity': 'the activity log by visit, its filter and Clear',
     'details.pending': 'the pending line',
     'details.safe': 'the Safe section',
     'details.safe-locked': 'the Safe section while locked',
@@ -107,14 +112,14 @@
     'explorer.location': 'local, Swarm, dapp-reported',
     'explorer.dev': 'the Development heading',
     'explorer.storage': 'the cap and the allowances',
-    'explorer.agent': 'the Agent switches and log',
-    'explorer.sealed': 'the page while sealed',
+    'explorer.agent': 'the Agent switches',
+    'explorer.sealed': 'the unlock screen alone while sealed',
     'explorer.previous-build': 'Previous build rows',
     'explorer.previous-identity': 'the previous identity entry',
-    'shipped.swarm-prompts': 'publish, feed, signing and message prompts over the Dapps tab',
+    'shipped.swarm-prompts': 'publish, feed, signing and message prompts over the dApps tab',
     'shipped.swarm-manage': 'Managed in Dapps',
     'shipped.swarm-site': 'the shipped Swarm prompt on a site that is not a dapp',
-    'shipped.radicle-prompts': 'seed, unseed and write prompts over the Dapps tab',
+    'shipped.radicle-prompts': 'seed, unseed and write prompts over the dApps tab',
     'shipped.wallet': 'wallet prompts',
     'agent.add-approval': 'the Agent’s add approval',
     'agent.tools': 'the Agent lists and reads shared files',
@@ -166,7 +171,7 @@
           covers: ['indicator.grey', 'banner.create-identity'],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
           see: [
-            'A grey **d** in the address bar.',
+            'A grey **dApp** label in the address bar.',
             'The banner says “Dapps keep their data under your identity.” with **Create identity** in place of **Add**.',
             'The dapp’s icon is a letter: its icon does not exist.',
           ],
@@ -226,7 +231,7 @@
             'Swarm and Radicle rows have “Always allow”, unticked.',
             '“Publishing spends your Swarm postage.” below the rows.',
             'The longest name, reason and description wrap without breaking the sheet.',
-            'The **d** is grey with a dot.',
+            'The **dApp** label is grey with a dot.',
           ],
         },
         {
@@ -244,7 +249,7 @@
         {
           id: 'sheet-add',
           title: 'Add, with some rows refused',
-          covers: ['prompt.consent', 'prompt.consent-always', 'indicator.blue', 'banner.connected'],
+          covers: ['prompt.consent', 'prompt.consent-always', 'indicator.connected', 'banner.connected'],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
           do: [
             'Reload, press **Request everything**.',
@@ -253,7 +258,7 @@
           ],
           see: [
             'The log lists what you left ticked.',
-            'The **d** is blue.',
+            'The **dApp** label is purple.',
             'The banner says “Connected” with one line per provider; the always-allowed row says so.',
           ],
         },
@@ -280,7 +285,7 @@
           do: [
             'Press **Request everything**, then the arrow at the top of the sheet.',
             'Press **Show request** in the banner.',
-            'Close the sidebar, then click the **d**.',
+            'Close the sidebar, then click the **dApp** label.',
             'Reload the page while the sheet is open.',
           ],
           see: [
@@ -418,7 +423,7 @@
         {
           id: 'pane-connected',
           title: 'A connected dapp',
-          covers: ['banner.connected', 'indicator.blue'],
+          covers: ['banner.connected', 'indicator.connected'],
           open: [{ label: 'Files check', dapp: 'files' }],
           do: ['Press **Details**, then come back and press **Files**.'],
           see: [
@@ -436,7 +441,7 @@
             'Press **Resume** and write again.',
           ],
           see: [
-            'Paused: the **d** is grey, the banner says “Paused”, the write fails with `4100 disabled`.',
+            'Paused: the **dApp** label is grey, the banner says “Paused”, the write fails with `4100 disabled`.',
             'Resumed: it works with no sheet.',
           ],
         },
@@ -455,16 +460,74 @@
           id: 'pane-cap',
           title: 'Total dapp storage',
           covers: ['pane.cap'],
-          do: ['Change **Total dapp storage** to 16 GB, then back to 8 GB.'],
+          do: ['Open **Settings** in the pane and change **Total dapp storage** to 16 GB, then back to 8 GB.'],
           see: ['The choices are 4, 8, 16 and 32 GB.', 'The Files line follows.'],
         },
         {
-          id: 'pane-indicator-toggle',
-          title: 'Hide the letter',
-          covers: ['indicator.toggle'],
+          id: 'pane-sections',
+          title: 'The five sections',
+          covers: ['pane.sections'],
+          do: [
+            'Collapse **Summary**, open **Settings**, then reload the window (View menu, Reload) and open the pane again.',
+          ],
+          see: [
+            'Summary, Dapps, Session log, Settings and Developer settings, each with a header that folds it.',
+            'At first Summary, Dapps and Session log are open and the other two closed; after the reload they stay as you left them.',
+            'The **Development realm on** tag shows on the Developer settings header, folded or not.',
+          ],
+        },
+        {
+          id: 'pane-log',
+          title: 'The session log',
+          covers: ['pane.log'],
+          open: [{ label: 'Prompt lab', dapp: 'prompts' }],
+          do: [
+            'On Prompt lab, press **Write a shared text** twice and **Set a safe value** once.',
+            'In the pane, pause the dapp from the banner and resume it, then turn the Agent’s read switch on and off in **Settings**.',
+            'Click the purple row in **Session log**.',
+          ],
+          see: [
+            'The section starts with **New session** and the time of your first unlock, then one row per thing that happened, oldest first with the newest in view.',
+            'Each row names its type in a word and a colour: **Dapp** purple, **Change** beige, **Agent** blue, **Session** uncoloured.',
+            'Each visit of a dapp is one row with its start, its end and its number of actions; it opens to the calls it made. The two writes of the same file are one line with ×2; the safe line names no key.',
+            'Pausing ends the visit and resuming starts another. Each pause, resume and switch is a row.',
+            '**View previous session logs** shows above it once an earlier session exists (after a restart).',
+          ],
+        },
+        {
+          id: 'log-page',
+          title: 'The log page',
+          covers: ['log.page', 'pane.links'],
+          open: [{ label: 'freedom://dapps/log', url: 'freedom://dapps/log' }],
+          do: [
+            'Filter by a dapp, by type and by provider, then set the filters back to All.',
+            'Press **Clear** and confirm.',
+          ],
+          see: [
+            'Every session, newest first, each under its **New session** line and drawn as in the pane.',
+            'The filters narrow the rows; a removed dapp’s rows stay, tagged “removed”.',
+            'Clear asks first, then leaves one “Log cleared” row under the current session. It never asks for an unlock.',
+          ],
+        },
+        {
+          id: 'pane-list',
+          title: 'The Dapps list',
+          covers: ['pane.list'],
           open: [{ label: 'Files check', dapp: 'files' }],
-          do: ['Turn **Show the d indicator** off, then on.'],
-          see: ['The **d** goes and comes back at once.'],
+          do: ['Click a row in the **Dapps** section.'],
+          see: [
+            'Every added dapp by name, with its icon; test dapps under **Development**.',
+            'Files check, open in a tab, is outlined and named in purple; the others are not.',
+            'The row opens that dapp’s details page in a new tab.',
+          ],
+        },
+        {
+          id: 'indicator-narrow',
+          title: 'A narrow window',
+          covers: ['indicator.narrow'],
+          open: [{ label: 'Files check', dapp: 'files' }],
+          do: ['Make the window narrower than about 720 pixels, then wide again.'],
+          see: ['The label shrinks to **d**, same colour, and comes back as **dApp**.'],
         },
         {
           id: 'pane-not-dapps',
@@ -475,7 +538,7 @@
             { label: 'Old manifest', dapp: 'legacy' },
             { label: 'freedom://settings', url: 'freedom://settings' },
           ],
-          see: ['No **d** on any of them. The banner says “This site is not a dapp”.'],
+          see: ['No **dApp** label on any of them. The banner says “This site is not a dapp”.'],
         },
       ],
     },
@@ -548,7 +611,7 @@
           ],
           do: ['Untick **enabled** in the Dapp section, look at the launcher, tick it again.'],
           see: [
-            'A **paused** tag on the page, a “paused” badge on the tile, a grey **d** on the dapp’s tab.',
+            'A **paused** tag on the page, a “paused” badge on the tile, a grey **dApp** label on the dapp’s tab.',
           ],
         },
         {
@@ -557,11 +620,12 @@
           covers: ['details.activity'],
           open: [{ label: 'Details of Prompt lab', details: 'prompts' }],
           do: [
-            'Write a file and set a safe value from the Prompt lab, look, then press **Clear**.',
+            'Write a file and set a safe value from the Prompt lab, look, choose a provider in the filter, then press **Clear**.',
           ],
           see: [
-            'File writes name the file, its mark and size. Safe writes never name a key.',
-            'Clear empties the log and changes nothing else.',
+            'The entries are grouped by visit, newest first. File writes name the file, its mark and size. Safe writes never name a key.',
+            'Each line says how it was answered: by its grant, always allow, you approved, you refused.',
+            'Clear empties this list and nothing else: the same entries are still in the session log.',
           ],
         },
         {
@@ -858,7 +922,7 @@
         {
           id: 'sealed',
           title: 'Sealed, after a restart',
-          covers: ['pane.identity', 'explorer.sealed', 'details.activity', 'prompt.unlock'],
+          covers: ['pane.sealed', 'explorer.sealed', 'prompt.unlock'],
           open: [
             { label: 'freedom://files', url: 'freedom://files' },
             { label: 'Details of Prompt lab', details: 'prompts' },
@@ -867,12 +931,13 @@
           act: [{ label: 'Restart Freedom', action: 'restart' }],
           do: [
             'Press the action; Freedom closes and opens on this guide.',
-            'Open the three pages. Then press **Write a shared text** and unlock.',
+            'Open the three pages. On Prompt lab, press **Write a shared text**, dismiss the unlock once, then press it again and unlock.',
           ],
           see: [
-            'The pane says “Identity sealed”.',
-            'Files: figures and **Unlock** only. Details: **Unlock** in place of the activity.',
-            'The write waits for the unlock and completes after it.',
+            'Before the unlock: the **dApp** label is grey with a dot, and the pane shows the unlock screen and nothing else: no banner, no list, no settings.',
+            'Files and the details page show the same unlock screen and nothing else: no figures.',
+            'The unlock prompt shows over the pane’s unlock screen; dismissed, the write fails with `4100 locked` and the unlock screen is still there.',
+            'Unlocked, the write completes, the label turns purple, every surface opens, and the session log starts with **New session**.',
           ],
         },
       ],
@@ -910,7 +975,7 @@
             'Look at the tile and the details page, then **Review** in the banner, then **OK**.',
           ],
           see: [
-            'Grey **d** with a dot, “Update pending”, calls fail with `4100 update_pending`.',
+            'Grey **dApp** label with a dot, “Update pending”, calls fail with `4100 update_pending`.',
             'The tile says “update pending”; the details page names both versions.',
             'The notice: changed since you added it, the unsigned warning, both versions, both references.',
             'After **OK** the data reads back.',
@@ -1184,7 +1249,7 @@
             'Lock and write to the feed.',
           ],
           see: [
-            'No prompt, and the activity says “(always-allow)”.',
+            'No prompt, and the activity log says “always allow”.',
             'Locked: the unlock prompt only.',
           ],
         },
@@ -1378,7 +1443,7 @@
           ],
           see: [
             'Shared files only, none from Development.',
-            'The Agent log in the explorer names each list and read, with the file, time and conversation. **Clear** empties it.',
+            'The session log in the pane has a blue **Agent** row for the conversation; it opens to each file listed and read, with its author, name, type and size.',
           ],
         },
         {
@@ -1480,7 +1545,7 @@
           title: 'A private window',
           covers: ['look.private'],
           do: ['Open a private window and go to Prompt lab’s address.'],
-          see: ['No **d**, no Dapps pane, and the page says `window.dapp` is absent.'],
+          see: ['No **dApp** label, no dApps pane, and the page says `window.dapp` is absent.'],
         },
         {
           id: 'developer-off',

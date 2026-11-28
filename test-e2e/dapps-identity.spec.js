@@ -104,9 +104,12 @@ test.describe('with an identity vault', () => {
     const key = `dev:safe:${port}`;
     await navigate(window, url);
     await waitForGuest(electronApp, url);
-    await expect(window.locator('[data-test="dapps-identity"]')).toContainText('Identity sealed');
+    // §10.7: before the first unlock the pane is its unlock screen and nothing else.
+    await expect(window.locator('[data-test="dapps-unlock-screen"]')).toHaveJSProperty('hidden', false);
+    await expect(window.locator('#dapps-open')).toHaveJSProperty('hidden', true);
 
-    // The sheet, then the unlock prompt as part of its Add (§6.11): the grant follows the unlock.
+    // A site without a record still gets the sheet, drawn over that screen;
+    // the unlock prompt is part of its Add (§6.4, §6.11): the grant follows the unlock.
     await evalInGuest(window, url, REQUEST(['safe:store']));
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-approve').click();
@@ -129,6 +132,8 @@ test.describe('with an identity vault', () => {
     };
     await (await run('a')).toEqual({ ok: 'a' });
     await expect(window.locator('[data-test="dapps-identity"]')).toBeHidden();
+    await expect(window.locator('[data-test="dapps-unlock-screen"]')).toHaveJSProperty('hidden', true);
+    await expect(window.locator('#dapps-open')).toHaveJSProperty('hidden', false);
 
     // The idle lock: identityChanged reaches the page; the quota answers without a prompt.
     await evalInGuest(
@@ -195,7 +200,7 @@ test.describe('with an identity vault', () => {
     await expect(section).toContainText('0 B of 64 MB · 0 keys');
   });
 
-  test('Files: the lock gates nothing; sealed, the call waits for the unlock and the explorer shows usage only', async ({
+  test('Files: the lock gates nothing; sealed, the call waits for the unlock and the explorer shows the unlock screen alone', async ({
     electronApp,
     window,
   }) => {
@@ -238,16 +243,11 @@ test.describe('with an identity vault', () => {
       const keys = req(req('path').join(process.cwd(), 'src/main/dapps/identity-keys.js'));
       keys._setForTests({ exists: true, sealed: true, locked: true });
     });
-    await expect(page.locator('[data-test="files-identity-notice"]')).toContainText(
-      'sealed until your first unlock'
-    );
+    // §10.7: the unlock screen and nothing else: no list, no figure, no control.
+    await expect(page.locator('[data-test="files-page-unlock"]')).toBeVisible();
     await expect(page.locator('[data-test="files-unlock"]')).toBeVisible();
-    await expect(page.locator('[data-test="files-dev"]')).toBeHidden();
-    // Usage and Unlock only (§10.7): no list, no controls over it, no Agent switches.
-    for (const id of ['#add-files', '#files-empty', '#sort', '#agent-read'])
+    for (const id of ['[data-test="files-dev"]', '#add-files', '#sort', '#agent-read', '[data-test="files-usage"]'])
       await expect(page.locator(id)).toBeHidden();
-    await expect(page.locator('[data-test="files-usage"]')).toBeVisible();
-    await expect(page.locator('[data-test="files-agent-log-unlock"]')).toBeVisible();
     await electronApp.evaluate(() => {
       const req = process.mainModule.require;
       const keys = req(req('path').join(process.cwd(), 'src/main/dapps/identity-keys.js'));
@@ -255,5 +255,6 @@ test.describe('with an identity vault', () => {
     });
     await expect(page.locator('#add-files')).toBeVisible();
     await expect(page.locator('[data-test="files-dev"]')).toBeVisible();
+    await expect(page.locator('[data-test="files-page-unlock"]')).toBeHidden();
   });
 });

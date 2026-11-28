@@ -93,11 +93,21 @@ const isAgentHeld = (webview) => isTabAgentOwned?.(Number(webview.dataset?.tabId
 
 // SPEC §9.2: on a tab Freedom Agent holds, refusing an added dapp's write is
 // `4100 agent_custody`; anywhere else it is the prompt's own 4001.
-async function approveWrite(webview, permissionKey, show) {
+async function approveWrite(webview, permissionKey, method, params, show) {
   const custody = isAgentHeld(webview) && isAddedDapp(permissionKey);
   try {
     return await show();
   } catch (err) {
+    // SPEC §6.12: a call the user refused on its prompt is an entry in the
+    // dapp activity log; main names the dapp and the target (never a body).
+    if (err?.code === 4001 && !err.busy && isAddedDapp(permissionKey) && window.dapps?.noteRefused) {
+      const names = {};
+      for (const k of ['rid', 'issueId', 'patchId'])
+        if (typeof params?.[k] === 'string') names[k] = params[k];
+      Promise.resolve(window.dapps.noteRefused(guestIdOf(webview), 'radicle', method, names)).catch(
+    () => {}
+  );
+    }
     if (custody && err?.code === 4001 && !err.busy) {
       throw {
         ...ERRORS.UNAUTHORIZED,
@@ -107,6 +117,16 @@ async function approveWrite(webview, permissionKey, show) {
     }
     throw err;
   }
+}
+
+// SPEC §6.11: until the first unlock of a session an added dapp is not
+// connected. Its call that needs the connection shows the unlock prompt first
+// (main's broker, drawn over the dApps pane and bound to the tab); a dismissal
+// is `4100 locked`. Main refuses the call itself if it still arrives sealed.
+async function awaitSessionUnlock(webview, permissionKey) {
+  if (!isAddedDapp(permissionKey) || !window.dapps?.awaitUnseal) return;
+  const answer = await window.dapps.awaitUnseal(guestIdOf(webview));
+  if (answer?.error) throw answer.error;
 }
 
 async function handleRadicleRequest(webview, request) {
@@ -126,6 +146,11 @@ async function handleRadicleRequest(webview, request) {
 
   try {
     let result;
+
+    if (method !== 'radicle_getCapabilities') {
+      await awaitSessionUnlock(webview, permissionKey);
+      assertSameDocument();
+    }
 
     if (method === 'radicle_requestAccess') {
       result = await handleRequestAccess(webview, permissionKey, assertSameDocument);
@@ -157,7 +182,7 @@ async function handleRadicleRequest(webview, request) {
       if (!autoApproved) {
         const showApproval =
           method === 'radicle_seed' ? showRadicleSeedApproval : showRadicleUnseedApproval;
-        await approveWrite(webview, permissionKey, () =>
+        await approveWrite(webview, permissionKey, method, params, () =>
           showApproval(permissionKey, params?.rid ?? '', webview, { userSeeded })
         );
       }
@@ -192,7 +217,7 @@ async function handleRadicleRequest(webview, request) {
           (isAddedDapp(permissionKey) &&
             !(await window.radiclePermissions.getAutoApprove(permissionKey, 'signing')));
         if (prompted) {
-          await approveWrite(webview, permissionKey, () =>
+          await approveWrite(webview, permissionKey, method, params, () =>
             showRadicleSignedWriteApproval(permissionKey, method, params, webview, { agentHeld })
           );
           assertSameDocument();

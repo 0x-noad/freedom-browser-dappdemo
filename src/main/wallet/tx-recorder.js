@@ -78,8 +78,14 @@ async function signAndRecord(params, signer, context) {
   // §6.14); the core ignores origins that are not added dapps.
   if (context.origin) {
     try {
-      require('../dapps/core').recordShippedActivity(context.origin, 'wallet', 'wallet_sendTransaction', {
-        target: `${params.chainId ?? ''}:${context.toAddress ?? params.to ?? ''} ${response.hash}`,
+      // `target` is the chain and the recipient, `detail` the value and the hash.
+      require('../dapps/core').recordShippedActivity(context.origin, 'wallet', 'transaction', {
+        target: `chain ${params.chainId ?? '?'} · ${context.toAddress ?? params.to ?? 'contract creation'}`,
+        via: 'wallet',
+        detail: {
+          value: toAtomicDecimal(context.amount ?? params.value) || '0',
+          hash: response.hash,
+        },
       });
     } catch (err) {
       log.warn(`[TxRecorder] dapp activity log skipped: ${err.message}`);

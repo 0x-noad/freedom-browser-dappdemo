@@ -160,6 +160,11 @@ async function addCore(guest, capabilities) {
 
 const request = (guest, method, params) =>
   handlers['dapp:request'](eventFor(guest), { method, params });
+/** A dapp's activity log (§10.4) as one list, newest first. */
+const logOf = (key) => activity.dappActivity(key).flatMap((v) => v.entries);
+/** The current session's rows of one kind (§10.2), oldest first. */
+const rowsOf = (kind) => (activity.currentSession()?.rows || []).filter((r) => r.kind === kind);
+const changeEvents = () => rowsOf('change').map((r) => r.event);
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dapp-core-'));
@@ -173,6 +178,7 @@ beforeEach(() => {
   safeService._reset();
   agentHolds = false;
   core._internals.resetBudgets();
+  core._internals.resetLog();
   core._internals.siteCache.clear();
   for (const token of [...core._internals.broker.pending.keys()]) {
     core._internals.broker.settle(token, null, new Error('test teardown'));
@@ -351,7 +357,24 @@ describe('window.dapp core', () => {
       })
     ).result;
     expect(w.cid.startsWith('bafkrei')).toBe(true);
-    expect(activity.get('dev:core:8080').map((e) => e.action)).toEqual(['write', 'added']);
+    // §6.12: the dapp's write is in its activity log; the Add is a change in the session log.
+    expect(logOf('dev:core:8080')).toEqual([
+      expect.objectContaining({
+        provider: 'files',
+        action: 'files_write',
+        target: 'a.txt',
+        size: 2,
+        via: 'grant',
+        outcome: 'ok',
+        detail: { mark: 'shared', overwritten: false },
+        dapp: { key: 'dev:core:8080', name: 'Fixture', version: '1.0.0' },
+      }),
+    ]);
+    expect(rowsOf('change')[0]).toMatchObject({
+      event: 'dapp-added',
+      by: 'user',
+      detail: { capabilities: ['files:own', 'swarm:publish'] },
+    });
   });
 
   test('shipped requestAccess for an added dapp: the unified sheet with that provider\'s rows (providers/swarm.md §4)', async () => {
@@ -603,15 +626,40 @@ describe('window.dapp core', () => {
       data: { reason: 'disabled' },
     });
     expect(shipped.disconnectWallet).toHaveBeenCalledWith('dev:core:8080');
+    expect(changeEvents()).toEqual(['dapp-added', 'dapp-paused']);
     core.recordShippedActivity('dev:core:8080', 'swarm', 'swarm_publishData', {
       target: 'x',
-      auto: true,
+      size: 3,
+      via: 'always-allow',
     });
-    expect(activity.get('dev:core:8080')[0]).toMatchObject({
-      provider: 'swarm',
-      action: 'publishData',
-      auto: true,
+    core.recordShippedActivity('dev:core:8080', 'swarm', 'swarm_publishData', {
+      ...core.shippedFailure({ code: 4900, data: { reason: 'node-stopped' } }),
+      via: 'prompt',
     });
+    expect(core.shippedFailure({ code: 4100, data: { reason: 'not_connected' } })).toBeNull();
+    expect(core.shippedFailure({ code: -32602 })).toBeNull();
+    // providers/radicle.md §9.4: the one reason a table names as failed despite its code.
+    const announce = { code: -32602, data: { reason: 'announce_failed' } };
+    expect(core.shippedFailure(announce)).toBeNull();
+    expect(core.shippedFailure(announce, ['announce_failed'])).toEqual({
+      outcome: 'failed',
+      code: -32602,
+      reason: 'announce_failed',
+    });
+    expect(logOf('dev:core:8080').reverse()).toEqual([
+      expect.objectContaining({
+        provider: 'swarm',
+        action: 'swarm_publishData',
+        target: 'x',
+        size: 3,
+        via: 'always-allow',
+        outcome: 'ok',
+      }),
+      expect.objectContaining({ outcome: 'failed', code: 4900, reason: 'node-stopped' }),
+    ]);
+    // A site without a record leaves no entry anywhere.
+    core.recordShippedActivity('https://example.com', 'swarm', 'swarm_publishData', { target: 'y' });
+    expect(JSON.stringify(activity.currentSession())).not.toContain('example.com');
   });
 
   test('main refuses a shipped tier the added dapp does not hold, and knows which writes must prompt', async () => {
@@ -654,7 +702,7 @@ describe('window.dapp core', () => {
     expect(core.shippedPromptRequired('bzz://other', 'radicle', 'signing')).toBe(false);
   });
 
-  test('removal unlinks data, grants, record and activity', async () => {
+  test('removal unlinks data, grants and record; the entries stay in the session log (§8.4)', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     await request(guest, 'dapp_getManifest');
     const pending = request(guest, 'dapp_requestCapabilities', {
@@ -679,8 +727,18 @@ describe('window.dapp core', () => {
     expect(r.files).toEqual({ private: 1, shared: 0, held: 0 });
     expect(dappsStore.get('dev:core:8080')).toBeNull();
     expect(grants.getGrant('dev:core:8080').capabilities).toEqual([]);
-    expect(activity.get('dev:core:8080')).toEqual([]);
     expect(filesService.userList('dev')).toEqual([]);
+    // Under the name and key recorded at the time.
+    expect(rowsOf('visit')[0]).toMatchObject({
+      dapp: { key: 'dev:core:8080', name: 'Fixture' },
+      entries: [expect.objectContaining({ action: 'files_write', target: 'a.txt' })],
+    });
+    expect(rowsOf('visit')[0].end).toEqual(expect.any(Number));
+    expect(rowsOf('change').at(-1)).toMatchObject({
+      event: 'dapp-removed',
+      dapp: { key: 'dev:core:8080', name: 'Fixture', version: '1.0.0' },
+      detail: { shared: 'kept' },
+    });
   });
 
   async function addWithRows(guest, rows) {
@@ -1074,6 +1132,114 @@ describe('window.dapp core', () => {
     expect((await p2).refused).toBe('locked');
   });
 
+  test('sealed: nothing connects; every gated call of an added dapp waits on the unlock first (§6.11)', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
+    // §10.2: the pane's list marks a dapp connected in an open tab.
+    const electron = require('electron');
+    expect((await handlers['dapps:summary']({})).dapps).toEqual([
+      expect.objectContaining({ key: 'dev:core:8080', connected: false }),
+    ]);
+    electron.webContents.getAllWebContents = () => [guest];
+    expect((await handlers['dapps:summary']({})).dapps[0].connected).toBe(true);
+    // §6.12: a connected document is a visit from its load, entries or none;
+    // it ends when the dapp stops being connected.
+    handlers['dapp:inject-info'](eventFor(guest));
+    expect(rowsOf('visit')).toEqual([expect.objectContaining({ end: null, actions: 0 })]);
+    await handlers['dapps:set-enabled']({}, { key: 'dev:core:8080', enabled: false });
+    expect(rowsOf('visit')[0].end).toEqual(expect.any(Number));
+    await handlers['dapps:set-enabled']({}, { key: 'dev:core:8080', enabled: true });
+    expect(rowsOf('visit')).toHaveLength(2);
+    expect(changeEvents()).toEqual(['dapp-added', 'dapp-paused', 'dapp-resumed']);
+    identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+    // §10.7: before the first unlock no surface shows a list, a figure or a control.
+    const page = { sender: { getType: () => 'webview' } };
+    expect(await handlers['dapps:summary']({})).toEqual({
+      sealed: true,
+      identity: { exists: true, locked: true, sealed: true },
+    });
+    expect(await handlers['dapps:list'](page)).toEqual([]);
+    expect(await handlers['dapps:list']({})).toHaveLength(1);
+    expect(await handlers['dapps:get'](page, 'dev:core:8080')).toBeNull();
+    expect(await handlers['dapps:log-session'](page)).toBeNull();
+    expect(await handlers['dapps:log-sessions'](page)).toEqual([]);
+    expect(
+      await handlers['dapps:set-enabled'](page, { key: 'dev:core:8080', enabled: false })
+    ).toMatchObject({ refused: 'locked', sealed: true });
+    expect(await handlers['dapps:remove'](page, { key: 'dev:core:8080' })).toMatchObject({
+      refused: 'locked',
+    });
+    expect(grants.getGrant('dev:core:8080').enabled).toBe(true);
+    expect(dappsStore.get('dev:core:8080')).toBeTruthy();
+    electron.webContents.getAllWebContents = () => [];
+    // The public tier still answers, without a prompt.
+    chromeSent.length = 0;
+    expect((await request(guest, 'dapp_getCapabilities')).result.capabilities).toHaveLength(2);
+    expect((await request(guest, 'files_getQuota')).result).toBeTruthy();
+    expect(chromeSent).toHaveLength(0);
+    // A silent reconnect shows the unlock prompt first, then resolves at once.
+    const ask = () =>
+      request(guest, 'dapp_requestCapabilities', {
+        capabilities: [{ id: 'files:own' }, { id: 'swarm:publish' }],
+      });
+    let pending = ask();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(chromeSent[chromeSent.length - 1][1]).toMatchObject({
+      kind: 'unlock',
+      model: { need: 'unsealed', sealed: true },
+    });
+    identityKeys._setForTests(OPEN_IDENTITY);
+    expect((await pending).result.capabilities).toHaveLength(2);
+    // Dismissed: `4100 locked`, and nothing was granted or asked beyond it.
+    identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+    guest.emit('did-navigate');
+    chromeSent.length = 0;
+    pending = ask();
+    await new Promise((r) => setTimeout(r, 10));
+    await handlers['dapps:prompt-answer']({}, {
+      token: chromeSent[chromeSent.length - 1][1].token,
+      answer: { outcome: 'dismissed' },
+    });
+    expect((await pending).error).toMatchObject({ code: 4100, data: { reason: 'locked' } });
+    expect(chromeSent.filter(([, p]) => p?.kind === 'consent')).toHaveLength(0);
+    // Relinquishing is a call beyond the public tier too.
+    expect((await request(guest, 'dapp_relinquish', {})).error).toMatchObject({
+      data: { reason: 'locked' },
+    });
+    expect(grants.getGrant('dev:core:8080').capabilities).toHaveLength(2);
+    // The shipped paths: refused `locked` until the chrome has shown the
+    // unlock (dapps:await-unseal); unsubscribe still answers.
+    expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'publish')).toMatchObject({
+      code: 4100,
+      data: { reason: 'locked' },
+    });
+    expect(
+      core.shippedCallRefusal('dev:core:8080', 'swarm', null, { needsConnection: false })
+    ).toBeNull();
+    const { webContents } = require('electron');
+    const fromId = webContents.fromId;
+    webContents.fromId = () => guest;
+    try {
+      guest.emit('did-navigate');
+      chromeSent.length = 0;
+      const gate = handlers['dapps:await-unseal']({ sender: guest.hostWebContents }, 42);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(chromeSent[chromeSent.length - 1][1]).toMatchObject({ kind: 'unlock' });
+      identityKeys._setForTests(OPEN_IDENTITY);
+      expect(await gate).toEqual({});
+      expect(core.shippedCallRefusal('dev:core:8080', 'swarm', 'publish')).toBeNull();
+      // Another window cannot raise a prompt for this tab.
+      identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+      chromeSent.length = 0;
+      expect(await handlers['dapps:await-unseal']({ sender: { id: -1 } }, 42)).toEqual({});
+      expect(chromeSent).toHaveLength(0);
+    } finally {
+      webContents.fromId = fromId;
+    }
+    // A site without a record is untouched: no prompt, the shipped answer.
+    expect(core.shippedCallRefusal('dev:other:8080', 'swarm', 'publish')).toBeNull();
+  });
+
   test('a rotation endorsed by the recorded key is an ordinary update; any other key change is a warning (§4.6, §5.7, P57)', async () => {
     const { signManifest } = require('./manifest-signature');
     const crypto = require('crypto');
@@ -1116,7 +1282,14 @@ describe('window.dapp core', () => {
     rec = dappsStore.get('dev:core:8080');
     expect(rec.publicKey).toBe(rotated.publicKey);
     expect(grants.getGrant('dev:core:8080').capabilities.map((c) => c.id)).toEqual(['files:own']);
-    expect(activity.get('dev:core:8080')[0].target).toContain('signing key rotated');
+    // §6.12: the notice, its approval and the rotation are changes in the
+    // session log; none is in the dapp's own activity log.
+    expect(logOf('dev:core:8080')).toEqual([]);
+    expect(rowsOf('change').slice(1)).toMatchObject([
+      { event: 'notice-raised', by: 'host', detail: { kind: 'update', toVersion: '1.1.0', rotated: true } },
+      { event: 'update-approved', by: 'user', detail: { fromVersion: '1.0.0', toVersion: '1.1.0' } },
+      { event: 'rotation-accepted' },
+    ]);
 
     // C endorsed by A (not the recorded key any more): one hop only, a key change.
     serve(signManifest({ ...manifestV1, version: '1.2.0' }, seedC, seedA));
@@ -1162,7 +1335,11 @@ describe('window.dapp core', () => {
     expect((await p1).result.size).toBe(2048);
     expect(grants.getAllowance('dev:core:8080')).toBe(GiB);
     // Only the figure changed: no grant, no activity beyond the write itself.
-    expect(activity.get('dev:core:8080').map((e) => e.action)).toEqual(['write', 'added']);
+    expect(logOf('dev:core:8080').map((e) => e.action)).toEqual(['files_write']);
+    expect(rowsOf('change').at(-1)).toMatchObject({
+      event: 'allowance-changed',
+      detail: { from: 1024, to: GiB, prompt: true },
+    });
 
     // Not now: 4300 dapp_quota, and the decline is cached for the document.
     grants.setAllowance('dev:core:8080', 1024);
@@ -1176,6 +1353,11 @@ describe('window.dapp core', () => {
     chromeSent.length = 0;
     expect((await write('c.txt')).error).toMatchObject({ code: 4300, data: { reason: 'dapp_quota' } });
     expect(chromeSent).toHaveLength(0);
+    // §6.12: a call a limit stopped is an entry too: folded, with no target and no `via`.
+    const limited = logOf('dev:core:8080').find((e) => e.outcome === 'limited');
+    expect(limited).toMatchObject({ action: 'files_write', code: 4300, reason: 'dapp_quota', count: 2 });
+    expect(limited).not.toHaveProperty('target');
+    expect(limited).not.toHaveProperty('via');
 
     // Navigation forgets the decline; without a recent gesture the write fails as before, no prompt.
     guest.emit('did-navigate');
@@ -1271,14 +1453,16 @@ describe('the Safe provider (providers/safe.md)', () => {
     expect((await request(guest, 'safe_delete', { key: 'raw' })).result).toEqual({});
     expect((await request(guest, 'safe_delete', { key: 'raw' })).result).toEqual({});
     expect((await request(guest, 'safe_getQuota')).result).toMatchObject({ used: 7, count: 1 });
-    const log = activity.get(KEY).filter((e) => e.provider === 'safe');
-    expect(log.map((e) => [e.action, e.size])).toEqual([
-      ['delete', 0],
-      ['delete', 2],
-      ['set', 2],
-      ['set', 7],
+    // providers/safe.md §9.5: no target, so a visit's safe writes fold into one
+    // entry per action: how often and how much, and never a key. A call
+    // rejected for its parameters or a conflict makes no entry.
+    const log = logOf(KEY).filter((e) => e.provider === 'safe');
+    expect(log.map((e) => [e.action, e.count || 1, e.size, e.via, e.outcome])).toEqual([
+      ['safe_delete', 2, undefined, 'grant', 'ok'],
+      ['safe_set', 2, 9, 'grant', 'ok'],
     ]);
-    expect(JSON.stringify(log)).not.toContain('my-key');
+    expect(log.every((e) => !('target' in e))).toBe(true);
+    expect(JSON.stringify(activity.currentSession())).not.toContain('my-key');
   });
 
   test('safe:changed reaches the dapp’s own subscribed documents, by prefix, and not while locked or paused', async () => {
@@ -1447,13 +1631,60 @@ describe('file marks and events (providers/files.md §5)', () => {
       to: { name: 'copy.txt' },
     });
     await request(a, 'files_setVisibility', { name: 'copy.txt', visibility: 'private' });
-    const log = activity.get(KEY).filter((e) => e.provider === 'files');
-    expect(log.map((e) => [e.action, e.source, e.target, e.mark])).toEqual([
-      ['setVisibility', undefined, 'copy.txt', 'private'],
-      ['copy', 'dev:other:8080/theirs.txt', 'copy.txt', 'shared'],
-      ['rename', 'n.txt', 'm.txt', 'private'],
-      ['write', undefined, 'n.txt', 'private'],
+    const log = logOf(KEY).filter((e) => e.provider === 'files');
+    expect(log.map((e) => [e.action, e.target, e.detail])).toEqual([
+      ['files_setVisibility', 'copy.txt', { mark: 'private' }],
+      [
+        'files_copy',
+        'copy.txt',
+        { mark: 'shared', source: { author: 'dev:other:8080', name: 'theirs.txt' } },
+      ],
+      ['files_rename', 'm.txt', { from: 'n.txt' }],
+      ['files_write', 'n.txt', { mark: 'private', overwritten: false }],
     ]);
+    expect(log.every((e) => e.via === 'grant' && e.outcome === 'ok')).toBe(true);
+    // files.md §9.6: calls fold only when the resulting mark is the same.
+    await write(a, 'f.txt', 'shared');
+    await write(a, 'f.txt', 'shared');
+    await write(a, 'f.txt', 'private');
+    await write(a, 'f.txt', 'shared');
+    const folded = logOf(KEY)
+      .filter((e) => e.target === 'f.txt')
+      .reverse();
+    expect(folded.map((e) => [e.detail.mark, e.count || 1])).toEqual([
+      ['shared', 2],
+      ['private', 1],
+      ['shared', 1],
+    ]);
+    // A folded entry carries the detail of its last call.
+    expect(folded[0].detail.overwritten).toBe(true);
+  });
+
+  test('reads that reach the shared folder are recorded folded, never by file name (files.md §9.6)', async () => {
+    const { a, b } = await addBoth();
+    await write(b, 'theirs.txt');
+    await write(b, 'more.txt');
+    await write(a, 'mine.txt');
+    // The dapp's own files and `author: "self"` listings are not recorded.
+    await request(a, 'files_read', { name: 'mine.txt' });
+    await request(a, 'files_list', { author: 'self' });
+    await request(a, 'files_read', { author: 'dev:other:8080', name: 'theirs.txt' });
+    // Not JSON: rejected for what it is, so it makes no entry.
+    await request(a, 'files_readJson', { author: 'dev:other:8080', name: 'theirs.txt' });
+    await request(a, 'files_read', { author: 'dev:other:8080', name: 'more.txt' });
+    await request(a, 'files_stat', { author: 'dev:other:8080', name: 'more.txt' });
+    await request(a, 'files_list', { types: ['text/plain'] });
+    await request(a, 'files_list', { types: ['text/*'] });
+    await request(a, 'files_subscribe', { types: ['text/plain'] });
+    const log = logOf(KEY).filter((e) => e.action !== 'files_write');
+    expect(log.map((e) => [e.action, e.count || 1, e.detail])).toEqual([
+      ['files_subscribe', 1, { patterns: ['text/plain'] }],
+      ['files_list', 2, { patterns: ['text/plain', 'text/*'] }],
+      ['files_stat', 1, { type: 'text/plain', files: 1, authors: 1 }],
+      ['files_read', 2, { type: 'text/plain', files: 2, authors: 1 }],
+    ]);
+    expect(log.every((e) => !('target' in e) && e.via === 'grant')).toBe(true);
+    expect(JSON.stringify(log)).not.toContain('theirs.txt');
   });
 });
 
@@ -1486,9 +1717,22 @@ describe('Agent custody (SPEC.md §9.2)', () => {
         size: 5,
         mark: 'private',
         content: 'hello',
+        cut: false,
       },
     });
     expect((await pending).error).toMatchObject({ code: 4100, data: { reason: 'agent_custody' } });
+    // §9.2: text past 2 000 characters is shown from the start, marked cut.
+    pending = request(guest, 'files_write', { name: 'long.txt', data: 'x'.repeat(2500), type: 'text/plain' });
+    const long = await answerPrompt({ outcome: 'deny' });
+    expect(long.model.write.content).toHaveLength(2000);
+    expect(long.model.write.cut).toBe(true);
+    await pending;
+    // Other bytes: the type and the size, no content.
+    pending = request(guest, 'files_write', { name: 'b.bin', data: new Uint8Array(4), type: 'application/octet-stream' });
+    const bin = await answerPrompt({ outcome: 'deny' });
+    expect(bin.model.write).toMatchObject({ type: 'application/octet-stream', size: 4 });
+    expect(bin.model.write.content).toBeUndefined();
+    await pending;
     expect(filesService.userList('dev')).toEqual([]);
     pending = write();
     await answerPrompt({ outcome: 'allow' });
@@ -1735,21 +1979,273 @@ describe('data across a signing-key change (§5.7) and on the details page (§10
     expect((await answerPrompt({ outcome: 'dismissed' })).kind).toBe('unlock');
     await widening;
     expect((await handlers['dapps:files-list']({})).items[0].visibility).toBe('private');
-    // Sealed: usage and nothing else.
+    // §10.7: sealed, the unlock screen and nothing else: no figure either.
     identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
-    expect(await handlers['dapps:files-list']({})).toMatchObject({
-      ok: false,
-      state: 'sealed',
-      items: [],
-      held: [],
-      summary: { poolUsed: 0 },
+    const sealedList = await handlers['dapps:files-list']({});
+    expect(sealedList).toEqual({ ok: false, sealed: true, state: 'sealed', items: [], held: [] });
+    expect(await handlers['dapps:summary']({})).toEqual({
+      sealed: true,
+      identity: { exists: true, locked: true, sealed: true },
     });
-    // The pane's figures (§10.2).
-    expect(await handlers['dapps:summary']({})).toMatchObject({
-      safeTotal: 0,
-      poolUsed: 0,
-      store: 'sealed',
+  });
+});
+
+describe('the dapp activity log and the session log (SPEC.md §6.12)', () => {
+  const win = {
+    id: 778,
+    getType: () => 'window',
+    isDestroyed: () => false,
+    send: (c, p) => chromeSent.push([c, p]),
+    on: () => {},
+  };
+  const add = async (caps = [{ id: 'safe:store' }, { id: 'files:own' }, { id: 'swarm:publish' }]) => {
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, caps);
+    chromeSent.length = 0;
+    return guest;
+  };
+
+  test('a build check made before the first unlock is held and takes effect at it (§5.2)', async () => {
+    const guest = await add();
+    identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+    fetchResponses[MANIFEST_URL].body = MANIFEST_BYTES({ ...manifestV1, version: '1.1.0' });
+    await recheck();
+    // Held: no notice is raised, nothing is withdrawn and nothing is logged.
+    expect(dappsStore.get(KEY).pending).toBeNull();
+    expect(guest.send.mock.calls.filter(([, p]) => p.event === 'updatePending')).toEqual([]);
+    // A call waits on the unlock; the notice is raised at it, before the call is answered.
+    const pending = request(guest, 'files_write', { name: 'a.txt', data: 'hi', type: 'text/plain' });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(promptsSent().at(-1)).toMatchObject({ kind: 'unlock' });
+    identityKeys._setForTests(OPEN_IDENTITY);
+    expect((await pending).error).toMatchObject({ code: 4100, data: { reason: 'update_pending' } });
+    expect(dappsStore.get(KEY).pending).toMatchObject({ kind: 'update' });
+    expect(filesService.userList('dev')).toEqual([]);
+    // The session opened at that unlock: the notice is its first entry.
+    expect(rowsOf('change').at(-1)).toMatchObject({
+      event: 'notice-raised',
+      by: 'host',
+      detail: { kind: 'update', fromVersion: '1.0.0', toVersion: '1.1.0' },
     });
+    expect(logOf(KEY)).toEqual([]);
+    // A silent reconnect waits the same way and is refused the same way.
+    core.resolvePending(KEY, 'approve', []);
+    identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+    fetchResponses[MANIFEST_URL].body = MANIFEST_BYTES({ ...manifestV1, version: '1.2.0' });
+    await recheck();
+    guest.emit('did-navigate');
+    const again = request(guest, 'dapp_requestCapabilities', {
+      capabilities: [{ id: 'safe:store' }, { id: 'files:own' }, { id: 'swarm:publish' }],
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    identityKeys._setForTests(OPEN_IDENTITY);
+    expect((await again).error).toMatchObject({ code: 4100, data: { reason: 'update_pending' } });
+  });
+
+  test('refused, failed and limited calls are entries; a call that never came to act is not', async () => {
+    const guest = await add();
+    // Rejected for its parameters, a missing grant or a pause: no entry.
+    await request(guest, 'files_write', { name: '../x', data: 'x', type: 'text/plain' });
+    await request(guest, 'files_read', { author: 'dev:other:8080', name: 'a.txt' });
+    grants.setEnabled(KEY, false);
+    await request(guest, 'files_write', { name: 'a.txt', data: 'x', type: 'text/plain' });
+    grants.setEnabled(KEY, true);
+    expect(logOf(KEY)).toEqual([]);
+    await request(guest, 'files_write', { name: 'own.txt', data: 'x', type: 'text/plain' });
+    // The rate limit: each recorded call it stops is counted, with no target.
+    for (let i = 0; i < 620; i++) await request(guest, 'files_stat', { name: 'own.txt' });
+    const limitedWrite = await request(guest, 'files_write', { name: 'b.txt', data: 'x', type: 'text/plain' });
+    expect(limitedWrite.error).toMatchObject({ code: -32005 });
+    await request(guest, 'files_write', { name: 'c.txt', data: 'x', type: 'text/plain' });
+    core._internals.resetBudgets();
+    const limited = logOf(KEY).find((e) => e.outcome === 'limited');
+    expect(limited).toMatchObject({
+      action: 'files_write',
+      code: -32005,
+      reason: 'rate_limited',
+      count: 2,
+    });
+    expect(limited).not.toHaveProperty('target');
+    expect(limited).not.toHaveProperty('via');
+    // Reads of the dapp's own files were never recorded, limited or not.
+    expect(logOf(KEY).filter((e) => e.action === 'files_stat')).toEqual([]);
+  });
+
+  test('on a tab Freedom Agent holds: `via: custody`, refusals too, seen from both sides', async () => {
+    const guest = await add();
+    agentHolds = true;
+    const write = () => request(guest, 'files_write', { name: 'a.txt', data: 'hello', type: 'text/plain' });
+    let pending = write();
+    await answerPrompt({ outcome: 'deny' });
+    expect((await pending).error).toMatchObject({ data: { reason: 'agent_custody' } });
+    pending = write();
+    await answerPrompt({ outcome: 'allow' });
+    await pending;
+    pending = request(guest, 'safe_set', { key: 'secret-name', json: '1' });
+    await answerPrompt({ outcome: 'allow' });
+    await pending;
+    pending = request(guest, 'safe_get', { key: 'secret-name' });
+    await answerPrompt({ outcome: 'deny' });
+    await pending;
+    const log = logOf(KEY).reverse();
+    expect(log.map((e) => [e.action, e.target, e.via, e.outcome])).toEqual([
+      ['files_write', 'a.txt', 'custody', 'refused'],
+      ['files_write', 'a.txt', 'custody', 'ok'],
+      ['safe_set', undefined, 'custody', 'ok'],
+    ]);
+    // The Agent's group for the stretch it held the tab holds the same entries
+    // and the answer about safe reads.
+    const [held] = rowsOf('agent-custody');
+    expect(held.dapp).toMatchObject({ key: KEY, name: 'Fixture' });
+    expect(held.entries.map((e) => [e.type, e.action || e.event, e.outcome])).toEqual([
+      ['dapp', 'files_write', 'refused'],
+      ['dapp', 'files_write', 'ok'],
+      ['dapp', 'safe_set', 'ok'],
+      ['agent', 'safe-read', 'refused'],
+    ]);
+    expect(JSON.stringify(activity.currentSession())).not.toContain('secret-name');
+    // Released and taken again is another stretch.
+    agentEpoch++;
+    pending = write();
+    await answerPrompt({ outcome: 'allow' });
+    await pending;
+    expect(rowsOf('agent-custody')).toHaveLength(2);
+  });
+
+  test('a per-call prompt of a shipped provider that the user refused is reported by the chrome', async () => {
+    const guest = await add();
+    const { webContents } = require('electron');
+    const fromId = webContents.fromId;
+    webContents.fromId = () => guest;
+    jest.doMock('../swarm/swarm-provider-ipc', () => ({
+      activityShape: (method, params) =>
+        method === 'swarm_writeFeedEntry' ? { target: params.name, size: 9 } : null,
+    }));
+    try {
+      const report = (sender, method) =>
+        handlers['dapps:shipped-refused'](
+          { sender },
+          { tabWebContentsId: 42, provider: 'swarm', method, params: { name: 'notes' } }
+        );
+      expect(await report(guest.hostWebContents, 'swarm_writeFeedEntry')).toBe(true);
+      // A method the log does not record, another window, another provider: nothing.
+      expect(await report(guest.hostWebContents, 'swarm_getCapabilities')).toBe(false);
+      expect(await report({ id: -1 }, 'swarm_writeFeedEntry')).toBe(false);
+      expect(
+        await handlers['dapps:shipped-refused'](
+          { sender: guest.hostWebContents },
+          { tabWebContentsId: 42, provider: 'wallet', method: 'x' }
+        )
+      ).toBe(false);
+    } finally {
+      webContents.fromId = fromId;
+      jest.dontMock('../swarm/swarm-provider-ipc');
+    }
+    const log = logOf(KEY);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      provider: 'swarm',
+      action: 'swarm_writeFeedEntry',
+      target: 'notes',
+      via: 'prompt',
+      outcome: 'refused',
+    });
+    expect(log[0]).not.toHaveProperty('size');
+  });
+
+  test('change entries: what the user and the host did, and a dapp\'s own relinquishment', async () => {
+    const guest = await add();
+    await request(guest, 'safe_set', { key: 'k', json: '1' });
+    await handlers['dapps:set-capability-enabled']({ sender: win }, { key: KEY, id: 'files:own', enabled: false });
+    await handlers['dapps:set-capability-enabled']({ sender: win }, { key: KEY, id: 'files:own', enabled: true });
+    await handlers['dapps:set-always-allow']({ sender: win }, { key: KEY, id: 'swarm:publish', on: true });
+    // Setting what is already set makes no entry.
+    await handlers['dapps:set-always-allow']({ sender: win }, { key: KEY, id: 'swarm:publish', on: true });
+    await handlers['dapps:files-set-allowance']({ sender: win }, { key: KEY, bytes: 2 * 1024 ** 3 });
+    await handlers['dapps:files-set-pool-cap']({ sender: win }, 16 * 1024 ** 3);
+    await handlers['dapps:safe-delete']({ sender: win }, { key: KEY, name: 'k' });
+    await handlers['dapps:set-agent-access']({ sender: win }, { read: { enabled: true } });
+    await request(guest, 'dapp_relinquish', { capabilities: ['swarm:publish'] });
+    await handlers['dapps:revoke']({ sender: win }, { key: KEY, ids: ['files:own'] });
+    settingsListeners.forEach((fn) => fn({ dappsDeveloperRealm: false }, { dappsDeveloperRealm: true }));
+    settingsListeners.forEach((fn) => fn({ dappsDeveloperRealm: true }, { dappsDeveloperRealm: false }));
+    expect(rowsOf('change').map((r) => [r.event, r.by, r.detail])).toEqual([
+      ['dapp-added', 'user', { capabilities: ['safe:store', 'files:own', 'swarm:publish'] }],
+      ['capability-paused', 'user', { id: 'files:own' }],
+      ['capability-resumed', 'user', { id: 'files:own' }],
+      ['always-allow', 'user', { id: 'swarm:publish', on: true }],
+      ['allowance-changed', 'user', { from: 1024 ** 3, to: 2 * 1024 ** 3, prompt: false }],
+      ['pool-cap-changed', 'user', { from: 8 * 1024 ** 3, to: 16 * 1024 ** 3 }],
+      ['safe-deleted', 'user', { what: 'value' }],
+      ['capability-relinquished', 'dapp', { capabilities: ['swarm:publish'] }],
+      ['capability-revoked', 'user', { capabilities: ['files:own'] }],
+      ['developer-setting', 'user', { on: false }],
+      ['developer-setting', 'user', { on: true }],
+    ]);
+    expect(rowsOf('agent')).toMatchObject([{ event: 'switch', detail: { switch: 'read', on: true } }]);
+    // A sheet declined by the user, for an added dapp only.
+    const ask = request(guest, 'dapp_requestCapabilities', { capabilities: [{ id: 'files:read' }] });
+    await answerPrompt({ outcome: 'deny' });
+    await ask;
+    expect(rowsOf('change').at(-1)).toMatchObject({
+      event: 'sheet-declined',
+      detail: { capabilities: ['files:read'] },
+    });
+    const stranger = makeGuest('http://other.localhost:8080/');
+    fetchResponses['http://other.localhost:8080/freedom-manifest.json'] = fetchResponses[MANIFEST_URL];
+    await request(stranger, 'dapp_getManifest');
+    const refused = request(stranger, 'dapp_requestCapabilities', { capabilities: [{ id: 'files:own' }] });
+    await answerPrompt({ outcome: 'deny' });
+    await refused;
+    expect(JSON.stringify(activity.currentSession())).not.toContain('dev:other');
+    // No entry names the safe key.
+    expect(JSON.stringify(activity.currentSession())).not.toContain('"k"');
+  });
+
+  test("Clear on a details page empties that list only; Clear on the log page deletes the store", async () => {
+    const guest = await add();
+    const write = (name) => request(guest, 'files_write', { name, data: 'x', type: 'text/plain' });
+    await write('a.txt');
+    expect((await handlers['dapps:get']({}, KEY)).activity[0].entries).toHaveLength(1);
+    const real = Date.now;
+    let now = real() + 5000;
+    Date.now = () => now;
+    try {
+      expect(await handlers['dapps:clear-activity']({}, KEY)).toBe(true);
+      now += 1000;
+      expect((await handlers['dapps:get']({}, KEY)).activity.flatMap((v) => v.entries)).toEqual([]);
+      // The entries stay in the session log, and no entry folds across the clear.
+      await write('a.txt');
+      expect(rowsOf('visit')[0].entries.map((e) => e.count || 1)).toEqual([1, 1]);
+      expect((await handlers['dapps:get']({}, KEY)).activity[0].entries).toHaveLength(1);
+      expect(changeEvents().at(-1)).toBe('activity-cleared');
+      const session = await handlers['dapps:log-session']({});
+      expect(session.rows.find((r) => r.kind === 'visit').dapp).toMatchObject({
+        key: KEY,
+        added: true,
+        realm: 'dev',
+      });
+      expect((await handlers['dapps:log-clear']({})).ok).toBe(true);
+      const cleared = await handlers['dapps:log-sessions']({});
+      expect(cleared).toHaveLength(1);
+      expect(cleared[0].rows).toEqual([expect.objectContaining({ kind: 'change', event: 'log-cleared' })]);
+      // The next call opens a visit in the new store.
+      await write('b.txt');
+      expect(rowsOf('visit')).toHaveLength(1);
+      expect(rowsOf('visit')[0].entries[0].target).toBe('b.txt');
+    } finally {
+      Date.now = real;
+    }
+  });
+
+  test("Wipe dev data deletes the development realm's entries too (§10.8)", async () => {
+    const guest = await add();
+    await request(guest, 'files_write', { name: 'a.txt', data: 'x', type: 'text/plain' });
+    expect(JSON.stringify(activity.currentSession())).toContain(KEY);
+    await handlers['dapps:wipe-dev']({});
+    expect(JSON.stringify(activity.currentSession())).not.toContain(KEY);
+    expect(rowsOf('change')).toMatchObject([{ event: 'dev-wiped', detail: { dapps: 1 } }]);
   });
 });
 

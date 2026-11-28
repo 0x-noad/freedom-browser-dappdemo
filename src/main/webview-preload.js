@@ -1449,10 +1449,11 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   filesPurgePrevious: guardDappsPage('filesPurgePrevious', () =>
     ipcRenderer.invoke('dapps:files-purge-previous')
   ),
-  dappsActivity: guardDappsPage('dappsActivity', (key) => ipcRenderer.invoke('dapps:activity', key)),
-  dappsAgentActivity: guardDappsPage('dappsAgentActivity', () =>
-    ipcRenderer.invoke('dapps:agent-activity')
+  dappsLogSession: guardDappsPage('dappsLogSession', () => ipcRenderer.invoke('dapps:log-session')),
+  dappsLogSessions: guardDappsPage('dappsLogSessions', () =>
+    ipcRenderer.invoke('dapps:log-sessions')
   ),
+  dappsLogClear: guardDappsPage('dappsLogClear', () => ipcRenderer.invoke('dapps:log-clear')),
   dappsClearActivity: guardDappsPage('dappsClearActivity', (key) =>
     ipcRenderer.invoke('dapps:clear-activity', key)
   ),

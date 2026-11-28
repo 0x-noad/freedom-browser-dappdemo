@@ -114,25 +114,13 @@
   function renderIdentity(r) {
     const notice = $('identity-notice');
     notice.replaceChildren();
-    const sealed = r.state === 'sealed';
-    // SPEC §10.7: sealed, usage and Unlock only.
-    document.querySelector('main').classList.toggle('is-sealed', sealed);
     const text = {
       'no-identity':
         'No identity yet: dapp files are kept under your identity, and nothing can be added until one exists.',
-      sealed: 'Your identity is sealed until your first unlock: files open after it. ',
       unavailable: 'The files store is damaged and could not be opened.',
     }[r.state];
     notice.classList.toggle('hidden', !text);
     if (text) notice.appendChild(document.createTextNode(text));
-    if (sealed) {
-      const btn = button('Unlock', async () => {
-        await requestUnlock('Open your dapp files');
-        refresh();
-      });
-      btn.dataset.test = 'files-unlock';
-      notice.appendChild(btn);
-    }
     const prev = $('previous-identity');
     prev.replaceChildren();
     prev.classList.toggle('hidden', !r.previous);
@@ -334,7 +322,7 @@
     $('pool-usage').textContent =
       `${fmtBytes(u.poolUsed)} of ${fmtBytes(u.poolCap)} used · ${u.poolCount} files`;
     $('pool-cap-line').textContent =
-      `${fmtBytes(u.poolCap)} cap · ${fmtBytes(u.poolUsed)} used · set in the Dapps pane (Total dapp storage)`;
+      `${fmtBytes(u.poolCap)} cap · ${fmtBytes(u.poolUsed)} used · set in the dApps pane (Total dapp storage)`;
     renderAuthorOptions();
     render();
   }
@@ -388,7 +376,6 @@
     const s = await api().dappsSummary();
     $('agent-read').checked = s.agent.read.enabled;
     $('agent-add').checked = s.agent.add.enabled;
-    await loadAgentActivity();
   }
 
   // providers/files.md §9.4: plain switches. Turning one on widens (SPEC
@@ -400,43 +387,20 @@
     if (r && r.add) $('agent-add').checked = Boolean(r.add.enabled);
   }
 
-  const AGENT_ACTIONS = { agent_list: 'listed', agent_read: 'read', agent_add: 'added' };
-
-  async function loadAgentActivity() {
-    const r = (await api().dappsAgentActivity()) || [];
-    const locked = !Array.isArray(r) && r.locked;
-    const entries = Array.isArray(r) ? r : [];
-    const tb = $('agent-activity').querySelector('tbody');
-    tb.replaceChildren();
-    if (locked) {
-      // SPEC §6.12, §10.7: the Agent log is under the files key, unreadable while sealed.
-      const tr = el('tr');
-      const td = el('td', 'muted', 'The Agent log opens after your first unlock. ');
-      const btn = el('button', 'btn small', 'Unlock');
-      btn.type = 'button';
-      btn.dataset.test = 'files-agent-log-unlock';
-      btn.addEventListener('click', async () => {
-        await requestUnlock('Agent log');
-        refresh();
-      });
-      td.appendChild(btn);
-      tr.appendChild(td);
-      tb.appendChild(tr);
-    }
-    for (const e of entries) {
-      const tr = el('tr');
-      tr.appendChild(el('td', 'mono', fmtTime(e.t)));
-      tr.appendChild(el('td', null, AGENT_ACTIONS[e.action] || e.action));
-      tr.appendChild(el('td', 'mono', e.target || ''));
-      tr.appendChild(el('td', null, Number.isFinite(e.size) ? fmtBytes(e.size) : ''));
-      tr.appendChild(el('td', 'mono', e.conversation || ''));
-      tb.appendChild(tr);
-    }
-    $('agent-activity').classList.toggle('hidden', entries.length === 0 && !locked);
-    $('agent-activity-empty').classList.toggle('hidden', entries.length > 0 || locked);
+  /**
+   * SPEC §6.11, §10.7: before the first unlock of a session the page shows
+   * the unlock screen and nothing else: no list, figure or control.
+   */
+  async function sealed() {
+    const st = await api().dappsIdentityState().catch(() => null);
+    const on = Boolean(st && st.exists && st.sealed);
+    $('unlock').classList.toggle('hidden', !on);
+    $('explorer').classList.toggle('hidden', on);
+    return on;
   }
 
   async function refresh() {
+    if (await sealed()) return;
     await loadFiles();
     await loadAllowances();
     await loadAgent();
@@ -463,9 +427,13 @@
       api().filesExport({ items: chosen().map(targetOf) })
     );
     $('delete-selected').addEventListener('click', () => confirmDelete(chosen()));
-    $('agent-log-clear').addEventListener('click', async () => {
-      await api().dappsClearActivity('agent');
-      loadAgent();
+    $('unlock-btn').addEventListener('click', async () => {
+      await requestUnlock('Open your dapp files');
+      refresh();
+    });
+    $('open-log').addEventListener('click', (e) => {
+      e.preventDefault();
+      api().openInNewTab('freedom://dapps/log');
     });
     $('agent-read').addEventListener('change', () =>
       saveAgentAccess({ read: { enabled: $('agent-read').checked } })

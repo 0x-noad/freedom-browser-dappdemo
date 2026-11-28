@@ -13,7 +13,7 @@
 import { getPermissionKey } from './dapp-provider.js';
 import { getDisplayUrlForWebview, getNavigationKeyForWebview, isTabAgentOwned } from './tabs.js';
 import { trackGuestMainFrame, isFromGuestMainFrame } from './guest-main-frame.js';
-import { isAddedDapp } from './dapps-tab.js';
+import { isAddedDapp, activateDappsTabFor } from './dapps-tab.js';
 import { showSwarmConnect, updateSwarmConnectionBanner, showSwarmPublishApproval, showSwarmFeedApproval, showSwarmMessagingApproval, showVaultUnlock, showPermissionManifest, routeToPublishSetup } from './wallet-ui.js';
 
 const ERRORS = {
@@ -46,15 +46,30 @@ const isAgentHeld = (webview) => isTabAgentOwned?.(Number(webview?.dataset?.tabI
 // SPEC §9.2: on a tab Freedom Agent holds, a write an added dapp already has
 // the row for is prompted under the custody rule, so refusing it is
 // `4100 agent_custody`; anywhere else it is the prompt's own 4001.
-async function approveWrite(webview, permissionKey, method, show) {
+async function approveWrite(webview, permissionKey, method, params, show) {
   const custody =
     isAgentHeld(webview) && isAddedDapp(permissionKey) && SETUP_ROUTED_METHODS.has(method);
   try {
     return await new Promise(show);
   } catch (err) {
+    if (err?.code === ERRORS.USER_REJECTED.code) noteRefused(webview, permissionKey, method, params);
     if (custody && err?.code === ERRORS.USER_REJECTED.code) throw custodyDeclined();
     throw err;
   }
+}
+
+// SPEC §6.12: a call the user refused on its prompt is an entry in the dapp
+// activity log. Main names the dapp and the target; what it is sent holds
+// the names the provider's table records and never a payload.
+function noteRefused(webview, permissionKey, method, params) {
+  if (!isAddedDapp(permissionKey) || !window.dapps?.noteRefused) return;
+  const p = params && typeof params === 'object' ? params : {};
+  const names = {};
+  for (const k of ['name', 'feedId', 'topic', 'identifier'])
+    if (typeof p[k] === 'string') names[k] = p[k];
+  Promise.resolve(window.dapps.noteRefused(guestIdOf(webview), 'swarm', method, names)).catch(
+    () => {}
+  );
 }
 
 function custodyDeclined() {
@@ -72,6 +87,16 @@ const guestIdOf = (webview) => {
     return undefined;
   }
 };
+// SPEC §6.11: until the first unlock of a session an added dapp is not
+// connected. Its call that needs the connection shows the unlock prompt first
+// (main's broker, drawn over the dApps pane and bound to the tab); a dismissal
+// is `4100 locked`. Main refuses the call itself if it still arrives sealed.
+async function awaitSessionUnlock(webview, permissionKey) {
+  if (!isAddedDapp(permissionKey) || !window.dapps?.awaitUnseal) return;
+  const answer = await window.dapps.awaitUnseal(guestIdOf(webview));
+  if (answer?.error) throw answer.error;
+}
+
 const approvalMeta = (webview, autoApproved) => ({
   webContentsId: guestIdOf(webview),
   approval: autoApproved ? 'auto' : 'user',
@@ -159,6 +184,7 @@ async function handleSwarmRequest(webview, request) {
     let result;
 
     if (!PUBLIC_METHODS.has(method)) {
+      await awaitSessionUnlock(webview, permissionKey);
       await ensureManifestFresh(webview, displayUrl, permissionKey, method === 'swarm_requestAccess');
     }
 
@@ -176,7 +202,7 @@ async function handleSwarmRequest(webview, request) {
       const autoApproved = Boolean(permission?.autoApprove?.publish) && !isAgentHeld(webview);
 
       if (!autoApproved) {
-        await approveWrite(webview, permissionKey, method, (resolve, reject) =>
+        await approveWrite(webview, permissionKey, method, params, (resolve, reject) =>
           showSwarmPublishApproval(permissionKey, params, resolve, reject, method)
         );
       }
@@ -311,7 +337,7 @@ async function handleMessagingRequest(method, params, permissionKey, webview) {
       });
       await window.swarmPermissions.grantMessaging(permissionKey);
     } else if (isSend && !autoApproved) {
-      await approveWrite(webview, permissionKey, method, (resolve, reject) =>
+      await approveWrite(webview, permissionKey, method, params, (resolve, reject) =>
         showSwarmMessagingApproval(permissionKey, params, resolve, reject, { method, grantMode: false })
       );
     }
@@ -355,11 +381,13 @@ async function handleFeedSigningRequest(method, params, permissionKey, autoAppro
       Boolean(await window.swarmPermissions.getAutoApprove(permissionKey, autoApproveType)) &&
       !isAgentHeld(webview);
     if (!autoApproved) {
-      await approveWrite(webview, permissionKey, method, (resolve, reject) =>
+      await approveWrite(webview, permissionKey, method, params, (resolve, reject) =>
         showSwarmFeedApproval(permissionKey, params, resolve, reject, { method, autoApproveType })
       );
     } else if (vaultLocked) {
       try {
+        // SPEC §10.2: a dapp-raised unlock is drawn over the dApps pane.
+        activateDappsTabFor(permissionKey);
         await showVaultUnlock(permissionKey);
       } catch (err) {
         // SPEC §6.11: for a dapp added through window.dapp a dismissed unlock

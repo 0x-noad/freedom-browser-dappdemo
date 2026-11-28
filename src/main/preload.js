@@ -1100,6 +1100,11 @@ contextBridge.exposeInMainWorld('dapps', {
   add: (tabWebContentsId) => ipcRenderer.invoke('dapps:add', tabWebContentsId),
   requestProviderRows: (tabWebContentsId, provider) =>
     ipcRenderer.invoke('dapps:request-provider-rows', { tabWebContentsId, provider }),
+  // SPEC §6.11: the unlock prompt before an added dapp's Swarm or Radicle call while sealed.
+  awaitUnseal: (tabWebContentsId) => ipcRenderer.invoke('dapps:await-unseal', tabWebContentsId),
+  noteRefused: (tabWebContentsId, provider, method, params) =>
+    ipcRenderer.invoke('dapps:shipped-refused', { tabWebContentsId, provider, method, params }),
+  logSession: () => ipcRenderer.invoke('dapps:log-session'),
   answerPrompt: (token, answer) => ipcRenderer.invoke('dapps:prompt-answer', { token, answer }),
   summary: () => ipcRenderer.invoke('dapps:summary'),
   setPoolCap: (bytes) => ipcRenderer.invoke('dapps:files-set-pool-cap', bytes),

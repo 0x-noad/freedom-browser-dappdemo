@@ -90,12 +90,12 @@ function vaultOpen(need) {
  * tab the call waits for an unlock from any source, showing the prompt if
  * its tab is fronted meanwhile, for 300 s. A prompt raised while a sheet is
  * open waits behind the sheet (§6.7). Resolves once the vault is open as
- * `need` asks; throws `4100 locked` on dismiss (cached for the document until
- * the vault unlocks or the document reloads), on timeout, or at once while a
- * dismissal is cached.
+ * `need` asks, to true when the call had to wait for it; throws `4100 locked`
+ * on dismiss (cached for the document until the vault unlocks or the document
+ * reloads), on timeout, or at once while a dismissal is cached.
  */
 async function requireUnlock(guest, desc, need = 'unlocked') {
-  if (vaultOpen(need)) return;
+  if (vaultOpen(need)) return false;
   const s = docState(guest);
   if (s.unlockDeclinedEpoch === unlockEpoch) throw E.unauthorized('locked');
   const rec = dappsStore.get(desc.key);
@@ -115,10 +115,43 @@ async function requireUnlock(guest, desc, need = 'unlocked') {
     if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
     if (err instanceof DappError && err.data?.reason === 'timeout') throw E.unauthorized('locked');
   }
-  if (vaultOpen(need)) return;
+  if (vaultOpen(need)) return true;
   if (answer?.outcome === 'unlocked') throw E.unauthorized('locked');
   s.unlockDeclinedEpoch = epoch;
   throw E.unauthorized('locked');
+}
+
+/** True while the vault exists and has not been unlocked once this session (§6.11). */
+function vaultSealed() {
+  const st = identityKeys.getState();
+  return st.exists && st.sealed;
+}
+
+/**
+ * §6.11 "Sealed: unlock first": until the first unlock of a session an added
+ * dapp's every call beyond the public tier waits on the unlock prompt, a
+ * silent reconnect included; a site without a record is untouched. Resolves
+ * to true when the call waited: what the host noticed meanwhile (§5.2) has
+ * taken effect by then, so the caller checks its other conditions again.
+ */
+async function requireSessionUnlock(guest, desc) {
+  if (!grants.isAdded(desc.key)) return false;
+  return requireUnlock(guest, desc, 'unsealed');
+}
+
+// §5.2: a build check made before the first unlock of a session is held:
+// nothing is connected, so nothing can use the new build. The notice is
+// raised, whatever it withdraws is withdrawn and its entry is logged at the
+// first unlock, before any call of that dapp is answered.
+const heldChecks = new Map();
+
+function applyHeldChecks() {
+  if (!vaultOpen('unsealed')) return;
+  for (const [key, { desc, result }] of [...heldChecks]) {
+    heldChecks.delete(key);
+    const rec = dappsStore.get(key);
+    if (rec) reconcile(desc, rec, result);
+  }
 }
 
 /**
@@ -343,7 +376,8 @@ async function checkSite(desc, ses, { force = false, navigation = false } = {}) 
       return result;
     }
     if (result.status !== 'unresolved') lastChecked.set(key, Date.now());
-    reconcile(desc, rec, result);
+    if (vaultOpen('unsealed')) reconcile(desc, rec, result);
+    else heldChecks.set(key, { desc, result });
     return dappsStore.get(key);
   })();
   inflight.set(key, p);
@@ -428,6 +462,17 @@ function reconcile(desc, rec, result) {
       }
     }
   }
+  // §6.12: an update notice raised, a manifest found missing or invalid, a
+  // signing-key warning raised with its kind.
+  logChange('notice-raised', key, {
+    by: 'host',
+    detail: {
+      kind,
+      fromVersion: rec.manifest?.version || '',
+      toVersion: result.manifest?.version || '',
+      ...(keyRotated ? { rotated: true } : {}),
+    },
+  });
   emitToKey(key, 'updatePending', {
     fromVersion: rec.manifest?.version || rec.version || '',
     toVersion: result.manifest?.version || '',
@@ -489,6 +534,7 @@ function emitCapabilitiesChanged(key) {
 
 /** Tells every chrome window and every open dapps/files page that something changed. */
 function broadcastChanged(key) {
+  syncVisits();
   for (const win of BrowserWindow.getAllWindows()) {
     try {
       if (!win.isDestroyed()) win.webContents.send('dapps:changed', { key: key || null });
@@ -583,6 +629,177 @@ safeService.on('changed', (e) => {
     sendEvent(wc, 'safe:changed', payload);
   }
 });
+
+// ---------------------------------------------------------------------------
+// The log (§6.12)
+// ---------------------------------------------------------------------------
+
+/** The dapp as the log names it: its key, with the name and version at that time. */
+function logDapp(key) {
+  const rec = dappsStore.get(key);
+  return {
+    key,
+    name: rec?.manifest?.name || rec?.name || key,
+    version: rec?.manifest?.version || '',
+  };
+}
+
+// A visit is one top-level document of an added dapp for as long as it is
+// connected: guest → { key, id }.
+const visits = new Map();
+const visitWatched = new WeakSet();
+
+function endVisit(guest) {
+  const v = visits.get(guest);
+  if (!v) return;
+  visits.delete(guest);
+  activity.closeVisit(v.id);
+}
+
+function startVisit(guest, key) {
+  const id = activity.openVisit(logDapp(key));
+  if (!id) return null;
+  if (!visitWatched.has(guest)) {
+    visitWatched.add(guest);
+    // Another document, or none: the visit is over.
+    guest.on?.('did-navigate', () => endVisit(guest));
+    guest.on?.('destroyed', () => endVisit(guest));
+  }
+  const v = { key, id };
+  visits.set(guest, v);
+  return v;
+}
+
+/** Ends the visits that no longer hold and opens one for every connected document. */
+function syncVisits() {
+  for (const [guest, v] of [...visits]) {
+    const d = describeGuest(guest);
+    if (!d || d.key !== v.key || !isConnected(v.key) || !activity.hasVisit(v.id)) endVisit(guest);
+  }
+  for (const wc of webContents.getAllWebContents()) {
+    const d = describeGuest(wc);
+    if (d && !visits.has(wc) && isConnected(d.key)) startVisit(wc, d.key);
+  }
+}
+
+/** The open visit of `guest`'s document, or of the key's latest document when no guest is known. */
+function visitIdFor(guest, key) {
+  if (guest) {
+    let v = visits.get(guest);
+    if (v && (v.key !== key || !activity.hasVisit(v.id))) {
+      endVisit(guest);
+      v = null;
+    }
+    if (!v && isConnected(key)) v = startVisit(guest, key);
+    return v?.id || null;
+  }
+  let last = null;
+  for (const v of visits.values()) if (v.key === key && activity.hasVisit(v.id)) last = v;
+  return last?.id || null;
+}
+
+/** One dapp activity entry for an added dapp's call; nothing for a site without a record. */
+function logCall(guest, key, call) {
+  if (!grants.isAdded(key)) return;
+  activity.recordCall(logDapp(key), visitIdFor(guest, key), call);
+  noteDataChanged(key);
+}
+
+/** One change entry: what the user or the host did, or a dapp's own relinquishment. */
+function logChange(event, key = null, { detail, by = 'user', fold = false } = {}) {
+  activity.recordChange({ event, dapp: key ? logDapp(key) : null, detail, by, fold });
+}
+
+/**
+ * What became of a call that came to act and did not succeed (§6.12):
+ * refused on its prompt, failed after it was authorised, or stopped by a
+ * limit. Null for a call rejected for its parameters, a grant, a notice or
+ * the lock: it never came to act.
+ */
+function failureOf(err) {
+  if (!(err instanceof DappError)) return { outcome: 'failed', code: -32603, reason: 'internal' };
+  const reason = err.data?.reason;
+  if (reason === 'navigated') return null;
+  if (reason === 'agent_custody') return { outcome: 'refused' };
+  if (err.code === 4300) return { outcome: 'limited', code: err.code, reason: reason || 'quota' };
+  if (err.code === -32005) return { outcome: 'limited', code: err.code, reason: 'rate_limited' };
+  if (err.code === 4900 || err.code === -32603)
+    return { outcome: 'failed', code: err.code, reason: reason || 'internal' };
+  return null;
+}
+
+function logFailure(guest, key, base, err) {
+  const failure = base && failureOf(err);
+  if (!failure) return;
+  const call = { ...base, ...failure };
+  // Nothing answered for a call a limit stopped.
+  if (failure.outcome === 'limited') delete call.via;
+  logCall(guest, key, call);
+}
+
+/** The stretch Freedom Agent holds a dapp's tab, as the session log groups it (§6.12). */
+function custodyGroup(guest, key) {
+  return activity.agentGroup('custody', `${guest.id}:${custodyEpoch(guest)}:${key}`, {
+    dapp: logDapp(key),
+  });
+}
+
+/** `via` and the Agent's group for a call the grant answers, or the user on a tab the Agent holds. */
+function answeredBy(guest, key) {
+  return isAgentPage(guest) ? { via: 'custody', group: custodyGroup(guest, key) } : { via: 'grant' };
+}
+
+const strOrUndefined = (v) => (typeof v === 'string' ? v : undefined);
+
+/**
+ * What the log records of a Files call before it runs (providers/files.md
+ * §9.6), or null for a call it does not record: a dapp's reads of its own
+ * files and listings with `author: "self"`.
+ */
+function filesLogShape(desc, method, p) {
+  const base = { provider: 'files', action: method };
+  const other = (author) => typeof author === 'string' && !filesService.isOwn({ key: desc.key }, author);
+  switch (method) {
+    case 'files_write':
+    case 'files_writeJson':
+    case 'files_delete':
+    case 'files_setVisibility':
+    case 'files_setPublication':
+      return { ...base, target: strOrUndefined(p.name) };
+    case 'files_rename':
+      return { ...base, target: strOrUndefined(p.to) };
+    case 'files_copy':
+      return { ...base, target: strOrUndefined(p.to?.name) };
+    case 'files_read':
+    case 'files_readJson':
+    case 'files_stat':
+      return other(p.author) ? { ...base, fold: 'read' } : null;
+    case 'files_list':
+    case 'files_subscribe':
+      return p.author === 'self'
+        ? null
+        : { ...base, fold: 'listing', patterns: Array.isArray(p.types) ? p.types.filter((t) => typeof t === 'string') : [] };
+    default:
+      return null;
+  }
+}
+
+/** A recorded call the rate limit stopped (§6.12), for a dapp that holds what the call needs. */
+function logRateLimited(guest, desc, method, p) {
+  const { key } = desc;
+  if (!grants.isAdded(key) || !isConnected(key)) return;
+  let base = null;
+  let granted = null;
+  if (method === 'safe_set' || method === 'safe_delete') {
+    base = { provider: 'safe', action: method };
+    granted = grants.check(key, 'safe:store');
+  } else if (FILES_METHODS.has(method)) {
+    base = filesLogShape(desc, method, p);
+    granted = base && filesGrant(desc, method, p);
+  }
+  if (!base || !granted?.ok) return;
+  logCall(guest, key, { ...base, outcome: 'limited', code: -32005, reason: 'rate_limited' });
+}
 
 // ---------------------------------------------------------------------------
 // Consent (§6.4–§6.7)
@@ -736,6 +953,9 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
   const answer = await broker.request(guest, 'consent', model);
   if (!answer || answer.outcome !== 'add') {
     ds.declined = Math.max(1, ds.declined);
+    // §6.12: for an added dapp only; a site that was never added leaves no entry anywhere.
+    if (answer && grants.isAdded(key))
+      logChange('sheet-declined', key, { detail: { capabilities: rows.map((r) => r.id) } });
     throw E.userRejected('user_rejected');
   }
   if (!sameDocument(guest, key)) throw E.userRejected('navigated');
@@ -758,7 +978,7 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     grants.revoke(key, unticked);
     shipped.revokeProjected(key, unticked, { remainingIds: remaining });
     endSubscriptions(key, unticked);
-    activity.record(key, { provider: 'core', action: 'revoked', target: unticked.join(', ') });
+    logChange('capability-revoked', key, { detail: { capabilities: unticked } });
   }
   // The sheet answers with ids and ticks; the scope each row carries is the
   // one the request asked for, as bounded by the manifest (§6.4), not
@@ -825,6 +1045,8 @@ function applyAdd(desc, gov, ticked) {
     });
     siteCache.delete(key);
   }
+  const first = !grants.isAdded(key);
+  const before = new Map(grants.getGrant(key).capabilities.map((c) => [c.id, c]));
   grants.ensureEntry(key);
   const rows = ticked.map((t) => ({
     id: t.id,
@@ -833,11 +1055,23 @@ function applyAdd(desc, gov, ticked) {
   }));
   grants.setCapabilities(key, rows);
   shipped.projectGrants(key, rows);
-  activity.record(key, {
-    provider: 'core',
-    action: 'added',
-    target: rows.map((r) => r.id).join(', '),
-  });
+  // §6.12: a dapp added, with the capabilities granted; later, each
+  // capability granted and each always-allow turned on or off.
+  const always = rows.filter((r) => r.alwaysAllow).map((r) => r.id);
+  if (first) {
+    logChange('dapp-added', key, {
+      detail: { capabilities: rows.map((r) => r.id), ...(always.length ? { alwaysAllow: always } : {}) },
+    });
+  } else {
+    const granted = rows
+      .filter((r) => !before.has(r.id) || !sameScope(before.get(r.id).scope, r.scope))
+      .map((r) => r.id);
+    if (granted.length) logChange('capability-granted', key, { detail: { capabilities: granted } });
+    for (const r of rows) {
+      const was = Boolean(before.get(r.id)?.alwaysAllow);
+      if (was !== r.alwaysAllow) logChange('always-allow', key, { detail: { id: r.id, on: r.alwaysAllow } });
+    }
+  }
   emitCapabilitiesChanged(key);
   broadcastChanged(key);
 }
@@ -932,10 +1166,17 @@ function resolvePending(key, outcome, answeredRows = []) {
   const rec = dappsStore.get(key);
   if (!rec || !rec.pending) return { ok: false };
   const p = rec.pending;
-  if (outcome === 'decline') return { ok: true, declined: true };
+  const versions = {
+    fromVersion: rec.manifest?.version || '',
+    toVersion: p.manifest?.version || '',
+  };
+  if (outcome === 'decline') {
+    logChange('notice-declined', key, { detail: { kind: p.kind, ...versions } });
+    return { ok: true, declined: true };
+  }
   if (p.kind === 'key-change') {
     if (outcome === 'remove') {
-      removeDapp(key, { removeShared: false });
+      removeDapp(key, { removeShared: false, after: 'key-change' });
       return { ok: true, removed: true };
     }
     if (outcome === 'readd') {
@@ -962,6 +1203,7 @@ function resolvePending(key, outcome, answeredRows = []) {
         pending: null,
       });
       grants.remove(key);
+      logChange('dapp-readded', key, { detail: versions });
       emitToKey(key, 'updateApplied', { version: p.manifest?.version || '' });
       emitCapabilitiesChanged(key);
       broadcastChanged(key);
@@ -974,6 +1216,7 @@ function resolvePending(key, outcome, answeredRows = []) {
     // OK only acknowledges: the grants, the recorded reference and manifest
     // stay as they were, and no call works until a valid build is approved (§5.6).
     dappsStore.upsert(key, { pending: { ...p, acknowledged: true } });
+    logChange('notice-acknowledged', key, { detail: { kind: p.kind } });
     broadcastChanged(key);
     return { ok: true, acknowledged: true };
   }
@@ -1030,11 +1273,16 @@ function resolvePending(key, outcome, answeredRows = []) {
     name: p.manifest?.name || rec.name,
     pending: null,
   });
-  activity.record(key, {
-    provider: 'core',
-    action: 'updated',
-    target: `${rec.manifest?.version || ''} → ${p.manifest?.version || ''}${p.keyRotated ? ' (signing key rotated)' : ''}`,
+  // §6.12: approved, with the old and new version and any capability added;
+  // a rotation accepted (§5.7).
+  logChange('update-approved', key, {
+    detail: {
+      ...versions,
+      ...(rows.length ? { added: rows.map((r) => r.id) } : {}),
+      ...(heldRemoved.length ? { removed: heldRemoved } : {}),
+    },
   });
+  if (p.keyRotated) logChange('rotation-accepted', key);
   emitToKey(key, 'updateApplied', { version: p.manifest?.version || '' });
   emitCapabilitiesChanged(key);
   broadcastChanged(key);
@@ -1082,8 +1330,10 @@ async function removeDappWithAnswers(key, { removeShared = false, unseed = false
   return { ...removeDapp(key, { removeShared }), unseeded };
 }
 
-function removeDapp(key, { removeShared = false } = {}) {
+function removeDapp(key, { removeShared = false, after = null } = {}) {
   const held = grants.getGrant(key).capabilities.map((c) => c.id);
+  const named = logDapp(key);
+  const known = Boolean(dappsStore.get(key));
   // Radicle seeds (providers/radicle.md §8): a repository still seeded loses
   // its attribution and becomes user-seeded.
   try {
@@ -1103,10 +1353,24 @@ function removeDapp(key, { removeShared = false } = {}) {
   shipped.revokeProjected(key, held);
   shipped.disconnectWallet(key);
   grants.remove(key);
-  activity.clear(key);
   dappsStore.remove(key);
   siteCache.delete(key);
   lastChecked.delete(key);
+  heldChecks.delete(key);
+  // §6.12, §8.4: the dapp's entries stay in the session log, under the name
+  // and key recorded at the time; the removal says what became of its
+  // shared files.
+  if (known)
+    activity.recordChange({
+      event: 'dapp-removed',
+      dapp: named,
+      by: 'user',
+      detail: {
+        shared: removeShared ? 'removed' : 'kept',
+        ...(files && Number.isFinite(files.shared) ? { sharedRemoved: files.shared } : {}),
+        ...(after ? { after } : {}),
+      },
+    });
   emitToKey(key, 'capabilitiesChanged', { enabled: true, capabilities: [] });
   broadcastChanged(key);
   return { files };
@@ -1207,7 +1471,10 @@ async function handleRequest(event, { method, params } = {}) {
 
   const prefix = method.split('_')[0];
   const retry = (callBudgets[prefix] || callBudgets.dapp).charge(key);
-  if (retry !== null) throw E.rateLimited(retry);
+  if (retry !== null) {
+    logRateLimited(guest, desc, method, p);
+    throw E.rateLimited(retry);
+  }
   // Watch the document from its first call, so a navigation during a slow
   // manifest check is seen before any sheet is raised for it.
   docState(guest);
@@ -1251,11 +1518,21 @@ async function handleCore(guest, desc, method, p) {
       await checkSite(desc, guest.session);
       // §6.4: the create-identity step first, then the sheet; each waits its 300 s.
       await requireIdentity(guest, desc);
+      // §5.7: an unanswered notice is answered first, and without a sheet;
+      // then, while sealed, the unlock (§6.11).
+      const gate = () => {
+        const gov = governingManifest(key);
+        if (!gov.manifest) throw E.unauthorized(gov.reason);
+      };
+      gate();
+      // A build check held until the unlock has taken effect by now (§5.2).
+      if (await requireSessionUnlock(guest, desc)) gate();
       return withTimeout(runConsent(guest, desc, p.capabilities), WRITE_TIMEOUT_MS);
     }
     case 'dapp_getIdentityState':
       return identityStateFor(key);
     case 'dapp_relinquish': {
+      await requireSessionUnlock(guest, desc);
       const held = grants.getGrant(key).capabilities.map((c) => c.id);
       let ids = held;
       if (p.capabilities !== undefined) {
@@ -1269,6 +1546,7 @@ async function handleCore(guest, desc, method, p) {
           remainingIds: held.filter((id) => !ids.includes(id)),
         });
         endSubscriptions(key, ids);
+        logChange('capability-relinquished', key, { by: 'dapp', detail: { capabilities: ids } });
         emitCapabilitiesChanged(key);
         broadcastChanged(key);
       }
@@ -1276,6 +1554,7 @@ async function handleCore(guest, desc, method, p) {
     }
     case 'dapp_cancelJob':
       if (typeof p.jobId !== 'string') throw E.invalidParams('invalid_params');
+      await requireSessionUnlock(guest, desc);
       return {};
     case 'dapp_fetch': {
       if (desc.scheme !== 'web3') throw E.unknownMethod(method);
@@ -1402,6 +1681,14 @@ async function custodySafeRead(guest, desc) {
       s.safeReadPrompt = promptInTurn(guest, 'custody-safe-read', custodyModel(guest, desc))
         .then((answer) => {
           s.safeRead = { epoch: custodyEpoch(guest), allow: answer?.outcome === 'allow' };
+          // §9.2, §6.12: every answer given for an added dapp on such a tab is recorded.
+          if (answer)
+            activity.recordAgent({
+              event: 'safe-read',
+              group: custodyGroup(guest, desc.key),
+              dapp: logDapp(desc.key),
+              outcome: s.safeRead.allow ? 'allowed' : 'refused',
+            });
         })
         .finally(() => {
           s.safeReadPrompt = null;
@@ -1421,12 +1708,18 @@ async function custodyWrite(guest, desc, write) {
 
 const PREVIEW_CHARS = 2000;
 
-/** What the prompt shows of a write's content: text as it reads, anything else as its type and size. */
+/**
+ * What the prompt shows of a write's content (§9.2): text and JSON from the
+ * start, up to PREVIEW_CHARS and marked `cut` when longer; for any other
+ * bytes nothing, so the prompt names the type and the size.
+ */
 function contentPreview(type, data) {
   const text = typeof data === 'string' ? data : null;
-  if (text === null && !/^text\/|[+/]json$/i.test(String(type || ''))) return null;
-  const all = text ?? toBuffer(data)?.subarray(0, PREVIEW_CHARS * 4).toString('utf8') ?? '';
-  return all.length > PREVIEW_CHARS ? `${all.slice(0, PREVIEW_CHARS)}…` : all;
+  if (text === null && !/^text\/|[+/]json$/i.test(String(type || ''))) return {};
+  const buf = text === null ? toBuffer(data) : null;
+  const all = text ?? buf?.subarray(0, PREVIEW_CHARS * 4).toString('utf8') ?? '';
+  const cut = all.length > PREVIEW_CHARS || Boolean(buf && buf.length > PREVIEW_CHARS * 4);
+  return { content: all.slice(0, PREVIEW_CHARS), cut };
 }
 
 function newSubscription(s, provider, filter) {
@@ -1480,9 +1773,25 @@ async function handleSafe(guest, desc, method, p) {
   if (method === 'safe_unsubscribe') return endSubscription(s, 'safe', p.subscriptionId);
   const reads = method === 'safe_get' || method === 'safe_keys';
   if (reads) refuseDeclinedSafeRead(guest);
-  await requireUnlock(guest, desc, 'unlocked');
+  // A build check held until the first unlock has taken effect by now (§5.2).
+  if (await requireUnlock(guest, desc, 'unlocked'))
+    gateCapabilityCall(desc, grants.check(key, 'safe:store'));
   if (reads) await custodySafeRead(guest, desc);
 
+  // providers/safe.md §9.5: set and delete are recorded with the action and,
+  // for a set, the size; never the key. Reads are the dapp's own data.
+  const logged = method === 'safe_set' || method === 'safe_delete';
+  const base = logged ? { provider: 'safe', action: method, ...answeredBy(guest, key) } : null;
+  try {
+    return await runSafe(guest, desc, method, p, s, base);
+  } catch (err) {
+    logFailure(guest, key, base, err);
+    throw err;
+  }
+}
+
+async function runSafe(guest, desc, method, p, s, base) {
+  const { key } = desc;
   const ctx = { key, realm: desc.realm };
   switch (method) {
     case 'safe_get': {
@@ -1510,16 +1819,14 @@ async function handleSafe(guest, desc, method, p) {
         ifNoneMatch: p.ifNoneMatch,
         ...value,
       });
-      activity.record(key, { provider: 'safe', action: 'set', size: out.size });
-      noteDataChanged(key);
+      logCall(guest, key, { ...base, size: out.size });
       return out;
     }
     case 'safe_delete': {
       safeService.requireName(p.key);
       await custodyWrite(guest, desc, { provider: 'safe', action: 'delete' });
-      const size = safeService.delete(ctx, p);
-      activity.record(key, { provider: 'safe', action: 'delete', size: size || 0 });
-      noteDataChanged(key);
+      safeService.delete(ctx, p);
+      logCall(guest, key, base);
       return {};
     }
     default:
@@ -1569,49 +1876,92 @@ function filesGrant(desc, method, p) {
 
 async function handleFiles(guest, desc, method, p) {
   const { key } = desc;
-  const ctx = ctxFor(desc);
   if (!FILES_METHODS.has(method)) throw E.unknownMethod(method);
   if (method === 'files_getQuota') return filesQuota(desc);
   await checkSite(desc, guest.session);
   gateCapabilityCall(desc, filesGrant(desc, method, p));
   const s = docState(guest);
   if (method === 'files_unsubscribe') return endSubscription(s, 'files', p.subscriptionId);
-  await requireUnlock(guest, desc, 'unsealed');
+  // A build check held until the first unlock has taken effect by now (§5.2).
+  if (await requireUnlock(guest, desc, 'unsealed'))
+    gateCapabilityCall(desc, filesGrant(desc, method, p));
 
-  /** Every write is logged with its resulting mark, and a copy's or rename's source (§10). */
-  const logged = (action, out, extra = {}) => {
-    activity.record(key, {
-      provider: 'files',
-      action,
-      target: out.name,
-      mark: out.visibility,
-      ...extra,
-    });
-    noteDataChanged(key);
+  // providers/files.md §9.6: what the dapp activity log records of this call.
+  const shape = filesLogShape(desc, method, p);
+  const base = shape && { ...shape, ...(shape.fold ? { via: 'grant' } : answeredBy(guest, key)) };
+  try {
+    return await runFiles(guest, desc, method, p, s, base);
+  } catch (err) {
+    logFailure(guest, key, base, err);
+    throw err;
+  }
+}
+
+async function runFiles(guest, desc, method, p, s, base) {
+  const { key } = desc;
+  const ctx = ctxFor(desc);
+  /**
+   * A write, with its target and what the provider's table adds (§9.6).
+   * `mark` is the resulting mark: calls fold only while it stays the same.
+   */
+  const logged = (out, call = {}) => {
+    logCall(guest, key, { ...base, target: out.name, ...call });
     return out;
   };
+  /** A read that reached another author's shared file: folded per type, never named. */
+  const loggedRead = (entry, author, size) => {
+    if (base)
+      logCall(guest, key, {
+        ...base,
+        fileType: entry.type,
+        file: `${author}/${entry.name}`,
+        author,
+        ...(size === null ? {} : { size }),
+      });
+  };
   const write = (action, extra) => custodyWrite(guest, desc, { provider: 'files', action, ...extra });
+  const existed = (name) => {
+    try {
+      return Boolean(filesService.stat(ctx, { name }));
+    } catch {
+      return false;
+    }
+  };
 
   switch (method) {
-    case 'files_list':
-      return filesService.list(ctx, p);
-    case 'files_stat':
-      return filesService.stat(ctx, p);
+    case 'files_list': {
+      const out = filesService.list(ctx, p);
+      if (base) logCall(guest, key, base);
+      return out;
+    }
+    case 'files_stat': {
+      const out = filesService.stat(ctx, p);
+      loggedRead(out, p.author, null);
+      return out;
+    }
     case 'files_subscribe': {
       const q = filesService.checkQuery(p);
-      return newSubscription(s, 'files', q);
+      const out = newSubscription(s, 'files', q);
+      if (base) logCall(guest, key, base);
+      return out;
     }
     case 'files_read': {
-      chargeRead(key, filesService.locate(ctx, p.author, p.name).entry.size);
+      const { entry } = filesService.locate(ctx, p.author, p.name);
+      chargeRead(key, entry.size);
       const out = await withTimeout(filesService.read(ctx, p), READ_TIMEOUT_MS);
+      loggedRead(entry, p.author, out.bytes.byteLength);
       return {
         ...out,
         bytes: new Uint8Array(out.bytes.buffer, out.bytes.byteOffset, out.bytes.byteLength),
       };
     }
-    case 'files_readJson':
-      chargeRead(key, filesService.locate(ctx, p.author, p.name).entry.size);
-      return withTimeout(filesService.readJson(ctx, p), READ_TIMEOUT_MS);
+    case 'files_readJson': {
+      const { entry } = filesService.locate(ctx, p.author, p.name);
+      chargeRead(key, entry.size);
+      const out = await withTimeout(filesService.readJson(ctx, p), READ_TIMEOUT_MS);
+      loggedRead(entry, p.author, entry.size);
+      return out;
+    }
     case 'files_write': {
       // Size is judged before the bytes are copied or charged: nothing over
       // the largest per-file cap is ever handed to the store.
@@ -1630,13 +1980,18 @@ async function handleFiles(guest, desc, method, p) {
         type: p.type,
         size,
         mark: p.visibility,
-        content: contentPreview(p.type, p.data),
+        ...contentPreview(p.type, p.data),
       });
       await offerStorage(guest, desc, ctx, p.name, size);
       chargeWrite(key, size);
       const data = toBuffer(p.data);
+      const over = existed(p.name);
       const out = await withTimeout(filesService.write(ctx, { ...p, data }), WRITE_TIMEOUT_MS);
-      return logged('write', out, { size: out.size });
+      return logged(out, {
+        size: out.size,
+        mark: out.visibility,
+        detail: { mark: out.visibility, overwritten: over },
+      });
     }
     case 'files_writeJson': {
       let text;
@@ -1653,23 +2008,28 @@ async function handleFiles(guest, desc, method, p) {
         type: 'application/json',
         size,
         mark: p.visibility,
-        content: contentPreview('application/json', text || ''),
+        ...contentPreview('application/json', text || ''),
       });
       await offerStorage(guest, desc, ctx, p.name, size);
+      const over = existed(p.name);
       const out = await withTimeout(filesService.writeJson(ctx, p), WRITE_TIMEOUT_MS);
-      return logged('write', out, { size: out.size });
+      return logged(out, {
+        size: out.size,
+        mark: out.visibility,
+        detail: { mark: out.visibility, overwritten: over },
+      });
     }
     case 'files_delete': {
       const before = filesService.stat(ctx, { name: p.name });
       await write('delete', { target: before.name, size: before.size, mark: before.visibility });
       const out = filesService.delete(ctx, p);
-      logged('delete', before);
+      logged(before, { size: before.size });
       return out;
     }
     case 'files_rename': {
       await write('rename', { source: p.from, target: p.to });
       const out = await withTimeout(filesService.rename(ctx, p), READ_TIMEOUT_MS);
-      return logged('rename', out, { source: p.from });
+      return logged(out, { detail: { from: p.from } });
     }
     case 'files_copy': {
       // The byte budget is charged on the source's size before anything is
@@ -1698,17 +2058,22 @@ async function handleFiles(guest, desc, method, p) {
         writeBudget.refund(key, size);
         throw err;
       }
-      return logged('copy', out, { size: out.size, source });
+      return logged(out, {
+        size: out.size,
+        mark: out.visibility,
+        detail: { mark: out.visibility, source: { author: src.author, name: src.entry.name } },
+      });
     }
     case 'files_setVisibility': {
       filesService.requireVisibility(p.visibility);
       await write('setVisibility', { target: p.name, mark: p.visibility });
-      return logged('setVisibility', filesService.setVisibility(ctx, p));
+      const out = filesService.setVisibility(ctx, p);
+      return logged(out, { mark: out.visibility, detail: { mark: out.visibility } });
     }
     case 'files_setPublication': {
       await write('setPublication', { target: p.name, detail: `${p.provider}: ${p.ref}` });
-      return logged('setPublication', filesService.setPublication(ctx, p), {
-        detail: String(p.provider),
+      return logged(filesService.setPublication(ctx, p), {
+        detail: { provider: String(p.provider), ref: String(p.ref) },
       });
     }
     default:
@@ -1781,6 +2146,9 @@ async function offerStorage(guest, desc, ctx, name, size) {
     }
     // The user set a figure, not a grant: nothing is recorded beyond it.
     grants.setAllowance(desc.key, bytes);
+    logChange('allowance-changed', desc.key, {
+      detail: { from: info.allowance, to: bytes, prompt: true },
+    });
     broadcastChanged(desc.key);
     return;
   }
@@ -2016,15 +2384,24 @@ function detailsFor(key) {
     sections: sectionsFor(rec, grant),
     wallet: shipped.walletConnection(key),
     seeds: seedsOf(key),
-    activity: activity.readable() ? activity.get(key) : [],
-    // SPEC §6.12: the log is under the files key; while sealed the page shows Unlock.
-    activityLocked: !activity.readable(),
+    // §10.4: the dapp's entries since it was last added or its list last
+    // cleared, grouped by visit; the entries themselves stay in the store.
+    activity: activity.dappActivity(key, Math.max(rec.addedAt || 0, rec.logClearedAt || 0)),
     pendingModel: pendingModel(key),
     identity: identityKeys.getState(),
   };
 }
 
+/**
+ * §6.11, §10.7: before the first unlock of a session every dApps surface
+ * shows the unlock screen and nothing else: no list, figure or control.
+ */
+function surfacesSealed() {
+  return vaultSealed();
+}
+
 function summary() {
+  if (surfacesSealed()) return { sealed: true, identity: identityKeys.getState() };
   const recs = dappsStore.list();
   const web = recs.filter((r) => !isDevKey(r.key));
   const files = filesService.summary('web');
@@ -2040,14 +2417,62 @@ function summary() {
     identity: identityKeys.getState(),
     store: filesService.state(),
     previousIdentity: filesService.previousIdentity(),
+    dapps: listForPane(recs),
     settings: {
       developerRealm: devRealmOn(),
-      showIndicator: settings().dappsShowIndicator !== false,
     },
   };
 }
 
-const AGENT_ACTIVITY_KEY = 'agent';
+/** Whether the added dapp `key` is connected (§10.1): enabled, no notice waiting, the vault unlocked once this session. */
+function isConnected(key) {
+  const rec = dappsStore.get(key);
+  return (
+    Boolean(rec) &&
+    grants.isAdded(key) &&
+    grants.getGrant(key).enabled &&
+    !rec.pending &&
+    vaultOpen('unsealed')
+  );
+}
+
+/** §10.2: the pane's list, by name; `connected` while it is connected in an open tab. */
+function listForPane(recs) {
+  const open = new Set();
+  for (const wc of webContents.getAllWebContents()) {
+    if (wc.isDestroyed() || wc.getType() !== 'webview') continue;
+    const d = describeGuest(wc);
+    if (d) open.add(d.key);
+  }
+  return recs
+    .filter((r) => grants.isAdded(r.key))
+    .map((r) => ({
+      key: r.key,
+      realm: r.realm,
+      name: r.manifest?.name || r.name || r.key,
+      icon: r.icon || null,
+      connected: open.has(r.key) && isConnected(r.key),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+}
+
+/** A session of the log with each row's dapp as it stands now: its icon, and whether it is still added. */
+function decorateSession(view) {
+  if (!view) return null;
+  const facts = new Map();
+  const factsOf = (key) => {
+    if (!facts.has(key)) {
+      const rec = dappsStore.get(key);
+      facts.set(key, { icon: rec?.icon || null, added: Boolean(rec), realm: isDevKey(key) ? 'dev' : 'web' });
+    }
+    return facts.get(key);
+  };
+  return {
+    ...view,
+    rows: view.rows.map((r) => (r.dapp ? { ...r, dapp: { ...r.dapp, ...factsOf(r.dapp.key) } } : r)),
+  };
+}
+
 let lastProviders = null;
 
 /** Emits `providersChanged` to every added dapp's documents when a provider's status or reason moved (§7.5). */
@@ -2162,6 +2587,9 @@ function registerDappsIpc(deps = {}) {
       return;
     }
     event.returnValue = { inject: true, web3: info.desc.scheme === 'web3', key: undefined };
+    // §6.12: a document of an added, connected dapp is a visit from its load.
+    endVisit(info.guest);
+    syncVisits();
     // A load: resolve the site in the background so the pane and the indicator know.
     checkSite(info.desc, info.guest.session, { navigation: true }).catch((err) =>
       log.warn('[dapps] checkSite failed:', err?.message || err)
@@ -2214,6 +2642,25 @@ function registerDappsIpc(deps = {}) {
   // from a dapp with a record opens the unified sheet with that provider's
   // rows; the connection follows from a ticked row, never from the shipped
   // connect prompt, so the two stores cannot disagree.
+  // §6.11: the Swarm and Radicle chrome paths ask here before an added dapp's
+  // call that needs the connection, so the unlock prompt comes first while
+  // the vault is sealed, through the same broker as a window.dapp call (bound
+  // to its tab, drawn over the dApps pane). Main refuses the call itself if
+  // it arrives sealed (shippedCallRefusal).
+  ipcMain.handle('dapps:await-unseal', async (event, tabWebContentsId) => {
+    const guest = guestById(tabWebContentsId);
+    const desc = guest && describeGuest(guest);
+    if (!desc || guest.hostWebContents?.id !== event.sender.id) return {};
+    try {
+      docState(guest);
+      broker.watch(guest);
+      await requireSessionUnlock(guest, desc);
+      return {};
+    } catch (err) {
+      return { error: toWire(err) };
+    }
+  });
+
   ipcMain.handle(
     'dapps:request-provider-rows',
     async (event, { tabWebContentsId, provider } = {}) => {
@@ -2229,15 +2676,58 @@ function registerDappsIpc(deps = {}) {
     }
   );
 
+  // §6.12: a per-call prompt of a shipped provider that the user refused.
+  // The chrome draws those prompts, so it reports the refusal; main names
+  // the dapp from the tab and the target from the provider's own table.
+  ipcMain.handle(
+    'dapps:shipped-refused',
+    (event, { tabWebContentsId, provider, method, params } = {}) => {
+      const guest = guestById(tabWebContentsId);
+      const desc = guest && describeGuest(guest);
+      if (!desc || guest.hostWebContents?.id !== event.sender.id) return false;
+      if (!['swarm', 'radicle'].includes(provider) || typeof method !== 'string') return false;
+      let shape;
+      try {
+        const mod =
+          provider === 'swarm'
+            ? require('../swarm/swarm-provider-ipc')
+            : require('../radicle/radicle-provider-ipc');
+        shape = mod.activityShape(method, params && typeof params === 'object' ? params : {});
+      } catch {
+        shape = null;
+      }
+      if (!shape) return false;
+      recordShippedActivity(desc.key, provider, method, {
+        ...(shape.target === undefined ? {} : { target: shape.target }),
+        outcome: 'refused',
+        via: isAgentPage(guest) ? 'custody' : 'prompt',
+        guestId: tabWebContentsId,
+      });
+      return true;
+    }
+  );
+
   ipcMain.handle('dapps:prompt-answer', (event, { token, answer } = {}) =>
     broker.answer(token, answer, event?.sender?.id)
   );
 
+  // §6.11, §10.7: before the first unlock of a session no list, figure or
+  // control of a dApps surface is reachable, the narrowing ones included.
+  const SEALED = Object.freeze({ ok: false, refused: 'locked', sealed: true });
+  const surface = (channel, fn, sealedValue = SEALED) =>
+    ipcMain.handle(channel, (event, ...args) =>
+      surfacesSealed() ? sealedValue : fn(event, ...args)
+    );
+  const fromPage = (event) => event?.sender?.getType?.() === 'webview';
+
   ipcMain.handle('dapps:summary', () => summary());
-  ipcMain.handle('dapps:list', () => dappsStore.list().map(tileFor));
-  ipcMain.handle('dapps:get', (event, key) => detailsFor(key));
-  ipcMain.handle('dapps:pending-model', (event, key) => pendingModel(key));
-  ipcMain.handle('dapps:resolve-pending', async (event, { key, outcome, rows } = {}) => {
+  // The chrome keeps the added keys for the shipped prompt screens; a page gets nothing while sealed.
+  ipcMain.handle('dapps:list', (event) =>
+    surfacesSealed() && fromPage(event) ? [] : dappsStore.list().map(tileFor)
+  );
+  surface('dapps:get', (event, key) => detailsFor(key), null);
+  surface('dapps:pending-model', (event, key) => pendingModel(key), null);
+  surface('dapps:resolve-pending', async (event, { key, outcome, rows } = {}) => {
     // §6.11: approving a notice or re-adding after a key change grants.
     if (outcome === 'approve' || outcome === 'readd') {
       const gate = await gateWidening(event.sender, 'Approve the update');
@@ -2253,41 +2743,48 @@ function registerDappsIpc(deps = {}) {
     const gate = await gateWidening(event.sender, typeof label === 'string' ? label : 'Unlock');
     return { ...identityKeys.getState(), refused: gate ? gate.reason : null };
   });
-  ipcMain.handle('dapps:set-enabled', async (event, { key, enabled } = {}) => {
+  surface('dapps:set-enabled', async (event, { key, enabled } = {}) => {
     if (enabled) {
       const gate = await gateWidening(event.sender, 'Resume the dapp');
       if (gate) return refused(key, grants.getGrant(key), gate);
     }
+    const was = grants.getGrant(key).enabled;
     grants.setEnabled(key, enabled);
     if (!enabled) shipped.disconnectWallet(key);
-    activity.record(key, { provider: 'core', action: enabled ? 'resumed' : 'paused' });
+    if (was !== Boolean(enabled)) logChange(enabled ? 'dapp-resumed' : 'dapp-paused', key);
     emitCapabilitiesChanged(key);
     broadcastChanged(key);
     return grants.getGrant(key);
   });
-  ipcMain.handle('dapps:set-capability-enabled', async (event, { key, id, enabled } = {}) => {
+  surface('dapps:set-capability-enabled', async (event, { key, id, enabled } = {}) => {
     if (enabled) {
       const gate = await gateWidening(event.sender, 'Resume a capability');
       if (gate) return refused(key, grants.getGrant(key), gate);
     }
+    const was = grants.heldRow(key, id)?.enabled;
     grants.setCapabilityEnabled(key, id, enabled);
+    if (was !== undefined && was !== Boolean(enabled))
+      logChange(enabled ? 'capability-resumed' : 'capability-paused', key, { detail: { id } });
     emitCapabilitiesChanged(key);
     broadcastChanged(key);
     return grants.getGrant(key);
   });
-  ipcMain.handle('dapps:set-always-allow', async (event, { key, id, on } = {}) => {
+  surface('dapps:set-always-allow', async (event, { key, id, on } = {}) => {
     if (!registry.alwaysAllowEligible(id)) return grants.getGrant(key);
     if (on) {
       const gate = await gateWidening(event.sender, 'Always allow');
       if (gate) return refused(key, grants.getGrant(key), gate);
     }
+    const was = grants.heldRow(key, id)?.alwaysAllow;
     grants.setAlwaysAllow(key, id, on);
     shipped.projectAlwaysAllow(key, id, on);
+    if (was !== undefined && Boolean(was) !== Boolean(on))
+      logChange('always-allow', key, { detail: { id, on: Boolean(on) } });
     emitCapabilitiesChanged(key);
     broadcastChanged(key);
     return grants.getGrant(key);
   });
-  ipcMain.handle('dapps:revoke', (event, { key, ids } = {}) => {
+  surface('dapps:revoke', (event, { key, ids } = {}) => {
     const held = grants.getGrant(key).capabilities.map((c) => c.id);
     const list = (ids || []).filter((id) => held.includes(id));
     grants.revoke(key, list);
@@ -2295,21 +2792,28 @@ function registerDappsIpc(deps = {}) {
       remainingIds: held.filter((id) => !list.includes(id)),
     });
     endSubscriptions(key, list);
-    activity.record(key, { provider: 'core', action: 'revoked', target: list.join(', ') });
+    if (list.length) logChange('capability-revoked', key, { detail: { capabilities: list } });
     emitCapabilitiesChanged(key);
     broadcastChanged(key);
     return grants.getGrant(key);
   });
-  ipcMain.handle('dapps:remove', (event, { key, removeShared, unseed } = {}) =>
+  surface('dapps:remove', (event, { key, removeShared, unseed } = {}) =>
     removeDappWithAnswers(key, { removeShared: Boolean(removeShared), unseed: Boolean(unseed) })
   );
-  ipcMain.handle('dapps:radicle-unseed', async (event, { key, rid } = {}) => {
+  // §6.12: a control the user used in a provider's section of a details page.
+  surface('dapps:radicle-unseed', async (event, { key, rid } = {}) => {
     const n = await unseedRepos(key, [rid]);
+    if (n === 1)
+      logChange('provider-control', key, { detail: { provider: 'radicle', action: 'unseed', target: rid } });
     broadcastChanged(key);
     return { ok: n === 1 };
   });
+  const exported = (key, what) => (out) => {
+    if (out?.ok) logChange('data-exported', key, { detail: { what, items: out.exported } });
+    return out;
+  };
   // §8.4: the removal confirm's export; a safe with anything in it needs the unlock.
-  ipcMain.handle('dapps:export', (event, key) => {
+  surface('dapps:export', (event, key) => {
     const rec = dappsStore.get(key);
     if (!rec) return { ok: false };
     const hasSafe = safeService.quotaFor(key).count > 0 || safeService.heldFor(key).length > 0;
@@ -2319,11 +2823,11 @@ function registerDappsIpc(deps = {}) {
       folder: key,
       gate: gate(event.sender, 'Export dapp data'),
       write: (dir) => writeDappExport(dir, key, rec.realm === 'dev' ? 'dev' : 'web'),
-    });
+    }).then(exported(key, 'dapp'));
   });
 
   // providers/safe.md §9.2: the Safe section's controls.
-  ipcMain.handle('dapps:safe-export', (event, { key, heldId } = {}) =>
+  surface('dapps:safe-export', (event, { key, heldId } = {}) =>
     runExport(event.sender, {
       title: 'Export a safe to a folder',
       folder: `${key} safe`,
@@ -2333,55 +2837,95 @@ function registerDappsIpc(deps = {}) {
           dir,
           heldId ? safeService.heldValues(key, heldId) || [] : safeService.userValues(key)
         ),
-    })
+    }).then(exported(key, heldId ? 'held-safe' : 'safe'))
   );
+  /** A surface action that changes stored data: what it did is a change entry (§6.12), `note(args)` its event and detail. */
   const changing =
-    (fn) =>
+    (fn, note) =>
     (event, args = {}) => {
       try {
         const out = fn(args);
+        if (out !== false && note) {
+          const n = note(args, out);
+          if (n) logChange(n.event, n.key || null, { detail: n.detail, fold: Boolean(n.fold) });
+        }
         broadcastChanged(args?.key || null);
         return { ok: out !== false };
       } catch (err) {
         return { ok: false, error: toWire(err) };
       }
     };
-  ipcMain.handle('dapps:safe-delete', changing(({ key, name }) => safeService.deleteKey(key, name) !== null));
-  ipcMain.handle('dapps:safe-delete-all', changing(({ key }) => safeService.deleteAll(key)));
-  ipcMain.handle('dapps:safe-delete-held', changing(({ key, id }) => safeService.deleteHeld(key, id)));
-  ipcMain.handle('dapps:safe-purge-previous', changing(({ key }) => safeService.purgePreviousIdentity(key)));
-  ipcMain.handle('dapps:activity', (event, key) =>
-    activity.readable() ? activity.get(key) : { locked: true }
+  // A safe value the user deletes is recorded without its key (providers/safe.md §9.5).
+  const safeDeleted = (what) => ({ key }) => ({ event: 'safe-deleted', key, detail: { what } });
+  surface(
+    'dapps:safe-delete',
+    changing(({ key, name }) => safeService.deleteKey(key, name) !== null, safeDeleted('value'))
   );
-  // Freedom Agent's reads and adds of shared files (providers/files.md §9.4).
-  ipcMain.handle('dapps:agent-activity', () =>
-    activity.readable() ? activity.get(AGENT_ACTIVITY_KEY) : { locked: true }
+  surface('dapps:safe-delete-all', changing(({ key }) => safeService.deleteAll(key), safeDeleted('all')));
+  surface(
+    'dapps:safe-delete-held',
+    changing(({ key, id }) => safeService.deleteHeld(key, id), safeDeleted('previous-build'))
   );
-  ipcMain.handle('dapps:clear-activity', (event, key) => {
-    activity.clear(key);
+  surface(
+    'dapps:safe-purge-previous',
+    changing(({ key }) => safeService.purgePreviousIdentity(key), safeDeleted('previous-identity'))
+  );
+
+  // §6.12, §10.2, §10.9: the session log, in the pane and on its own page.
+  surface('dapps:log-session', () => decorateSession(activity.currentSession()), null);
+  surface('dapps:log-sessions', () => activity.sessions().map(decorateSession), []);
+  // Clear on the log page deletes the whole store; it is not gated by the lock.
+  surface('dapps:log-clear', () => {
+    for (const guest of [...visits.keys()]) endVisit(guest);
+    const ok = activity.clearAll();
+    broadcastChanged(null);
+    return { ok };
+  });
+  // Clear on a details page empties that page's list only: the entries stay
+  // in the session log, and no entry folds across this moment.
+  surface('dapps:clear-activity', (event, key) => {
+    if (!dappsStore.get(key)) return false;
+    dappsStore.upsert(key, { logClearedAt: Date.now() });
+    activity.breakFolds(key);
+    logChange('activity-cleared', key);
+    broadcastChanged(key);
     return true;
   });
-  ipcMain.handle('dapps:wipe-dev', () => {
+  surface('dapps:wipe-dev', () => {
     const keys = dappsStore.wipeDev();
     grants.wipeDev();
     safeService.wipeDev();
     filesService.wipeDev();
     for (const k of keys) {
-      activity.clear(k);
       siteCache.delete(k);
+      heldChecks.delete(k);
     }
+    // §10.8: the development realm's entries go from the log store too.
+    for (const [guest, v] of [...visits]) if (isDevKey(v.key)) endVisit(guest);
+    activity.removeDev(isDevKey);
+    logChange('dev-wiped', null, { detail: { dapps: keys.length } });
     broadcastChanged(null);
     return keys;
   });
-  ipcMain.handle('dapps:set-agent-access', async (event, patch) => {
+  surface('dapps:set-agent-access', async (event, patch) => {
     const turnsOn = Boolean(patch?.read?.enabled) || Boolean(patch?.add?.enabled);
     if (turnsOn) {
       const gate = await gateWidening(event.sender, 'Freedom Agent shared access');
       if (gate) return refused(null, grants.getAgentAccess(), gate);
     }
+    const before = grants.getAgentAccess();
     grants.setAgentAccess(patch || {});
+    const after = grants.getAgentAccess();
+    // §6.12: Freedom Agent's shared read and add switches turned on or off.
+    for (const which of ['read', 'add']) {
+      if (Boolean(before[which]?.enabled) !== Boolean(after[which]?.enabled))
+        activity.recordAgent({
+          event: 'switch',
+          detail: { switch: which, on: Boolean(after[which]?.enabled) },
+        });
+    }
     broadcastChanged(null);
-    return grants.getAgentAccess();
+    return after;
   });
 
   // `providersChanged` (§7.5, §12.4): a provider's standing follows settings
@@ -2391,15 +2935,17 @@ function registerDappsIpc(deps = {}) {
       notifyProvidersChanged().catch(() => {});
     });
   }
-  ipcMain.handle('dapps:disconnect-wallet', (event, key) => {
+  surface('dapps:disconnect-wallet', (event, key) => {
+    const had = Boolean(shipped.walletConnection(key));
     shipped.disconnectWallet(key);
+    if (had && dappsStore.get(key)) logChange('wallet-disconnected', key);
     broadcastChanged(key);
     return true;
   });
   ipcMain.handle('dapps:canonical-url', (event, key) => dappsStore.get(key)?.origin || null);
 
   // --- freedom://files ------------------------------------------------------
-  ipcMain.handle('dapps:files-list', () => {
+  surface('dapps:files-list', () => {
     const out = {
       state: filesService.state(),
       identity: identityKeys.getState(),
@@ -2418,16 +2964,33 @@ function registerDappsIpc(deps = {}) {
     } catch (err) {
       return { ...out, ok: false, error: toWire(err) };
     }
-  });
+  }, { ok: false, sealed: true, state: 'sealed', items: [], held: [] });
   const realmOf = (f) => (f?.realm === 'dev' ? 'dev' : 'web');
-  ipcMain.handle(
+  // §6.12: what the user did to files in the explorer, folded by action. The
+  // entry names the dapp when every file was one added dapp's.
+  const oneDapp = (authors) => {
+    const keys = [...new Set(authors)];
+    return keys.length === 1 && dappsStore.get(keys[0]) ? keys[0] : null;
+  };
+  surface(
     'dapps:files-delete',
-    changing(({ items = [], held = [] }) => {
-      for (const f of items) filesService.userDelete(realmOf(f), f.author, f.name);
-      for (const f of held) filesService.userDeleteHeld(realmOf(f), f.owner, f.id);
-    })
+    changing(
+      ({ items = [], held = [] }) => {
+        for (const f of items) filesService.userDelete(realmOf(f), f.author, f.name);
+        for (const f of held) filesService.userDeleteHeld(realmOf(f), f.owner, f.id);
+      },
+      ({ items = [], held = [] }) =>
+        items.length + held.length
+          ? {
+              event: 'files-deleted',
+              key: oneDapp([...items.map((f) => f.author), ...held.map((f) => f.owner)]),
+              detail: { files: items.length + held.length },
+              fold: true,
+            }
+          : null
+    )
   );
-  ipcMain.handle('dapps:files-set-visibility', async (event, { realm, author, name, visibility } = {}) => {
+  surface('dapps:files-set-visibility', async (event, { realm, author, name, visibility } = {}) => {
     // §6.11: marking a dapp's private file shared widens; the other way narrows.
     if (visibility === 'shared') {
       const gate = await gateWidening(event.sender, 'Share a private file');
@@ -2435,13 +2998,18 @@ function registerDappsIpc(deps = {}) {
     }
     try {
       const ok = filesService.userSetVisibility(realmOf({ realm }), author, name, visibility);
+      if (ok)
+        logChange('file-remarked', oneDapp([author]), {
+          detail: { name, mark: visibility },
+          fold: true,
+        });
       broadcastChanged(null);
       return { ok };
     } catch (err) {
       return { ok: false, error: toWire(err) };
     }
   });
-  ipcMain.handle('dapps:files-export', (event, { items = [], held = [] } = {}) =>
+  surface('dapps:files-export', (event, { items = [], held = [] } = {}) =>
     runExport(event.sender, {
       title: 'Export files to a folder',
       folder: 'Freedom files',
@@ -2457,11 +3025,17 @@ function registerDappsIpc(deps = {}) {
             )
           )
         ),
-    })
+    }).then(exported(null, 'files'))
   );
-  ipcMain.handle('dapps:files-purge-previous', changing(() => filesService.purgePreviousIdentity()));
+  surface(
+    'dapps:files-purge-previous',
+    changing(
+      () => filesService.purgePreviousIdentity(),
+      () => ({ event: 'files-deleted', detail: { what: 'previous-identity' } })
+    )
+  );
   // Added files are the user's and shared; the development pool is closed to this (providers/files.md §8.1).
-  ipcMain.handle('dapps:files-add', async (event) => {
+  surface('dapps:files-add', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     const { canceled, filePaths } = await dialog.showOpenDialog(win || undefined, {
       title: 'Add files to your shared folder',
@@ -2477,26 +3051,37 @@ function registerDappsIpc(deps = {}) {
         errors.push({ file: path.basename(fp), error: toWire(err) });
       }
     }
+    if (added.length)
+      logChange('files-added', null, {
+        detail: { files: added.length, bytes: added.reduce((n, f) => n + (f?.size || 0), 0) },
+        fold: true,
+      });
     broadcastChanged(null);
     return { ok: true, added, errors };
   });
-  ipcMain.handle('dapps:files-set-pool-cap', async (event, bytes) => {
-    if (Number(bytes) > grants.getPoolCap()) {
+  surface('dapps:files-set-pool-cap', async (event, bytes) => {
+    const from = grants.getPoolCap();
+    if (Number(bytes) > from) {
       const gate = await gateWidening(event.sender, 'Raise total dapp storage');
       if (gate) return refused(null, grants.getPoolCap(), gate);
     }
     grants.setPoolCap(Number(bytes));
+    const to = grants.getPoolCap();
+    if (to !== from) logChange('pool-cap-changed', null, { detail: { from, to } });
     broadcastChanged(null);
-    return grants.getPoolCap();
+    return to;
   });
-  ipcMain.handle('dapps:files-set-allowance', async (event, { key, bytes } = {}) => {
-    if (Number(bytes) > grants.getAllowance(key)) {
+  surface('dapps:files-set-allowance', async (event, { key, bytes } = {}) => {
+    const from = grants.getAllowance(key);
+    if (Number(bytes) > from) {
       const gate = await gateWidening(event.sender, 'Raise the storage allowance');
       if (gate) return refused(key, grants.getAllowance(key), gate);
     }
     grants.setAllowance(key, Number(bytes));
+    const to = grants.getAllowance(key);
+    if (to !== from) logChange('allowance-changed', key, { detail: { from, to, prompt: false } });
     broadcastChanged(key);
-    return grants.getAllowance(key);
+    return to;
   });
 
   // Store changes reach pages and surfaces.
@@ -2515,6 +3100,9 @@ function registerDappsIpc(deps = {}) {
     if (st.exists) identityEpoch++;
     if (!st.locked) {
       unlockEpoch++;
+      // §5.2: what a build check found before the first unlock takes effect
+      // now, before any call that waited on the unlock is answered.
+      applyHeldChecks();
       broker.settleKind('unlock', { outcome: 'unlocked' });
     }
     for (const wc of webContents.getAllWebContents()) {
@@ -2529,6 +3117,8 @@ function registerDappsIpc(deps = {}) {
     settingsStore.onSettingsChanged?.((merged, previous) => {
       if (merged.dappsDeveloperRealm !== previous?.dappsDeveloperRealm) {
         setDeveloperRealm(Boolean(merged.dappsDeveloperRealm));
+        // §6.12: the developer setting turned on or off.
+        logChange('developer-setting', null, { detail: { on: Boolean(merged.dappsDeveloperRealm) } });
         broadcastChanged(null);
       }
     });
@@ -2566,8 +3156,20 @@ const TIER_NOT_GRANTED = {
  * null. With `tier`, the call also needs the row `<provider>:<tier>` from the
  * unified sheet (§6.14): an added dapp's rows come from that sheet alone, so
  * a tier it does not hold is refused here whatever the shipped store says.
+ * While the vault is sealed an added dapp is not connected (§6.11): a call
+ * that needs the connection is refused `locked` unless the chrome has shown
+ * the unlock prompt first (`dapps:await-unseal`). `needsConnection: false`
+ * is for the calls that still answer then (`swarm_unsubscribe`).
  */
-function shippedCallRefusal(origin, provider, tier = null) {
+function shippedCallRefusal(origin, provider, tier = null, { needsConnection = true } = {}) {
+  const refusal = shippedRuleRefusal(origin, provider, tier);
+  if (refusal || !needsConnection) return refusal;
+  if (origin && dappsStore.get(origin) && grants.isAdded(origin) && vaultSealed())
+    return { code: 4100, message: 'The identity vault is locked', data: { reason: 'locked' } };
+  return null;
+}
+
+function shippedRuleRefusal(origin, provider, tier) {
   const key = origin;
   const rec = key ? dappsStore.get(key) : null;
   if (!rec) return null;
@@ -2623,7 +3225,7 @@ function relinquishProvider(origin, provider) {
   const ids = held.filter((id) => id.startsWith(`${provider}:`));
   if (!ids.length) return;
   grants.revoke(key, ids);
-  activity.record(key, { provider: 'core', action: 'relinquished', target: ids.join(', ') });
+  logChange('capability-relinquished', key, { by: 'dapp', detail: { capabilities: ids } });
   emitCapabilitiesChanged(key);
   broadcastChanged(key);
 }
@@ -2633,16 +3235,38 @@ function onSwarmPublished(origin, cid, reference) {
   return filesService.markPublishedByCid(origin, cid, reference);
 }
 
-/** Activity log entry for a shipped provider's write or always-allow action (§6.12). */
-function recordShippedActivity(
-  origin,
-  provider,
-  method,
-  { target = null, size = null, auto = false } = {}
-) {
+/**
+ * A dapp activity entry for a shipped provider's call or a wallet
+ * transaction (§6.12), as the provider's Activity log table fills it.
+ * `guestId` names the tab where the path knows it; without one the entry
+ * joins the dapp's latest open visit, or opens a visit of its own.
+ */
+function recordShippedActivity(origin, provider, action, call = {}) {
   const key = origin;
-  if (!key || !dappsStore.get(key)) return;
-  activity.record(key, { provider, action: method.replace(/^[a-z]+_/, ''), target, size, auto });
+  if (!key || !dappsStore.get(key) || !grants.isAdded(key)) return;
+  const { guestId, ...rest } = call;
+  const guest = guestId === undefined || guestId === null ? null : guestById(guestId);
+  const held = guest && describeGuest(guest)?.key === key ? guest : null;
+  const entry = { provider, action, ...rest };
+  if (entry.via === 'custody' && held) entry.group = custodyGroup(held, key);
+  if (entry.outcome === 'limited') delete entry.via;
+  logCall(held, key, entry);
+}
+
+/**
+ * A shipped provider's failure as the log sees it (§6.12): `failed` once the
+ * call came to act (`4900`, `-32603`, and any reason the provider's table
+ * names in `failedReasons`), `limited` by a quota or a rate limit, or null
+ * for a call rejected for its parameters, a grant or the lock.
+ */
+function shippedFailure(error, failedReasons = []) {
+  const code = error?.code;
+  const reason = error?.data?.reason || null;
+  if (reason && failedReasons.includes(reason)) return { outcome: 'failed', code, reason };
+  if (code === 4300 || code === -32005 || code === 429)
+    return { outcome: 'limited', code, reason: reason || (code === 4300 ? 'quota' : 'rate_limited') };
+  if (code === 4900 || code === -32603) return { outcome: 'failed', code, reason: reason || 'internal' };
+  return null;
 }
 
 module.exports = {
@@ -2653,6 +3277,7 @@ module.exports = {
   relinquishProvider,
   onSwarmPublished,
   recordShippedActivity,
+  shippedFailure,
   removeDapp,
   removeDappWithAnswers,
   resolvePending,
@@ -2679,6 +3304,11 @@ module.exports = {
     /** Tests stand in for the guest's input stream (providers/files.md §8.8). */
     setGestureProbe(fn) {
       lastUserGestureAt = fn;
+    },
+    /** Tests start each case with no visit open and no build check held. */
+    resetLog() {
+      visits.clear();
+      heldChecks.clear();
     },
   },
 };

@@ -9,6 +9,11 @@
   --modal-bg: #1a1a1a;
   --menu-bg: #1a1a1a;
   --danger: #f28b82;
+  /* SPEC.md §10.1: purple means "this dapp is connected" on every dApps surface, in both themes. */
+  --dapp-connected: #8b5cf6;
+  /* SPEC.md §10.2: the session log's rows for changes (beige) and Freedom Agent (blue); the shades are the host's. */
+  --dapp-log-change: #d9c29a;
+  --dapp-log-agent: #6cb6ff;
   --agent-hover-1: rgba(255, 255, 255, 0.1);
   --agent-hover-09: rgba(255, 255, 255, 0.09);
   --agent-hover-075: rgba(255, 255, 255, 0.075);
@@ -110,6 +115,9 @@
   --modal-bg: #ffffff;
   --menu-bg: #ffffff;
   --danger: #d93025;
+  --dapp-connected: #8b5cf6;
+  --dapp-log-change: #8a6a2f;
+  --dapp-log-agent: #1565c0;
   --agent-hover-1: rgba(0, 0, 0, 0.1);
   --agent-hover-09: rgba(0, 0, 0, 0.09);
   --agent-hover-075: rgba(0, 0, 0, 0.075);

@@ -93,7 +93,7 @@ test.describe('window.dapp in the development realm', () => {
       'files:own',
       'files:read',
     ]);
-    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-state', 'blue');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-state', 'connected');
 
     // Pause from the pane: calls reject 4100 disabled; resume restores silently.
     await window
@@ -314,9 +314,9 @@ test.describe('window.dapp in the development realm', () => {
       'window.dapp.files.write({ name: "hello.txt", data: "hello", type: "text/plain", visibility: "private" })'
     );
 
-    // SPEC §10.2: the developer setting lives in a collapsed group; its tag shows outside it.
+    // SPEC §10.2: the developer setting's section starts collapsed; its tag shows on the header.
     await expect(window.locator('[data-test="dapps-dev-on-tag"]')).toBeVisible();
-    await expect(window.locator('[data-test="dapps-dev-group"]')).not.toHaveAttribute('open', '');
+    await expect(window.locator('[data-test="dapps-dev-group"]')).toHaveAttribute('aria-expanded', 'false');
     await expect(window.locator('[data-test="dapps-toggle-dev"]')).toBeChecked();
     await expect(window.locator('[data-test="dapps-store-warning"]')).toBeHidden();
 
@@ -348,8 +348,8 @@ test.describe('window.dapp in the development realm', () => {
     await expect(filesPage.locator('[data-test="files-dev-list"]')).toContainText(`dev:core:${port}`);
     await expect(filesPage.locator('[data-test="files-list"]')).toBeHidden();
     await expect(filesPage.locator('#files-empty')).toBeVisible();
-    await expect(filesPage.locator('[data-test="files-agent-activity"]')).toBeHidden();
-    await expect(filesPage.locator('#agent-activity-empty')).toBeVisible();
+    // SPEC §6.12: the Agent has no log of its own here; its part is in the session log.
+    await expect(filesPage.locator('[data-test="files-open-log"]')).toBeVisible();
     await filesPage.screenshot({ path: testInfo.outputPath('files.png'), fullPage: true });
   });
   test('signed manifests: an ordinary update keeps grants; a signing-key change withdraws them', async ({

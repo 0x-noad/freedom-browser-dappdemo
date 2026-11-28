@@ -388,7 +388,16 @@ test.describe('live window.dapp on bzz://', () => {
       expect(swarm).toMatchObject({ connected: true });
       expect(swarm.feeds.map((f) => f.name)).toContain('spec-check');
       expect(swarm.publishHistory.length).toBeGreaterThan(0);
-      expect(details.activity.some((e) => e.provider === 'swarm')).toBe(true);
+      // SPEC §6.12, providers/swarm.md §9.5: the dapp activity log, by visit;
+      // each write was put to the user on its own prompt, and a publish's
+      // target is the reference it produced.
+      const logged = details.activity.flatMap((v) => v.entries).filter((e) => e.provider === 'swarm');
+      const actions = logged.map((e) => e.action);
+      for (const method of ['swarm_publishData', 'swarm_publishFiles', 'swarm_writeFeedEntry', 'swarm_sendGsoc'])
+        expect(actions).toContain(method);
+      expect(logged.every((e) => e.via === 'prompt' && e.outcome === 'ok')).toBe(true);
+      expect(logged.find((e) => e.action === 'swarm_publishData').target).toMatch(/^[0-9a-f]{64}$/);
+      expect(logged.find((e) => e.action === 'swarm_writeFeedEntry').target).toBe('spec-check');
     }
     expect(byName('dapp_getProviders lists swarm')).toMatchObject({ result: 'pass' });
     expect(byName('swarm_requestAccess resolves at once')).not.toMatchObject({ result: 'fail' });

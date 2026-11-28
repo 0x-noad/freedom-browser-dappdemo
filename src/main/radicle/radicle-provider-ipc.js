@@ -348,6 +348,50 @@ const LOGGED_METHODS = new Set([
   'radicle_commentPatch',
 ]);
 
+const textBytes = (...parts) =>
+  parts.reduce((n, t) => n + (typeof t === 'string' ? Buffer.byteLength(t, 'utf8') : 0), 0);
+const shortText = (v) => (typeof v === 'string' && v ? v.slice(0, 200) : undefined);
+
+/**
+ * What the dapp activity log records of a call (providers/radicle.md §9.4):
+ * its target, its size and what the table adds. Never a title or a body.
+ * Null for a method the log does not record.
+ */
+function activityShape(method, params, result = null) {
+  if (!LOGGED_METHODS.has(method)) return null;
+  const p = params && typeof params === 'object' ? params : {};
+  const rid = shortText(p.rid);
+  const cob = (id) => [rid, shortText(id)].filter(Boolean).join(' ') || undefined;
+  switch (method) {
+    case 'radicle_createIssue': {
+      const id = shortText(result?.id) || shortText(result?.issueId);
+      return {
+        target: rid,
+        size: textBytes(p.title, p.description),
+        ...(id ? { detail: { id } } : {}),
+      };
+    }
+    case 'radicle_commentIssue':
+      return { target: cob(p.issueId), size: textBytes(p.body) };
+    case 'radicle_commentPatch':
+      return { target: cob(p.patchId), size: textBytes(p.body) };
+    case 'radicle_editIssueState':
+      return {
+        target: cob(p.issueId),
+        ...(shortText(p.state) ? { detail: { state: shortText(p.state) } } : {}),
+      };
+    default:
+      return { target: rid };
+  }
+}
+
+/** What answered for the call (SPEC.md §6.12 `via`); `radicle_sync` never prompts, so the grant did. */
+function activityVia(method, meta) {
+  if (!meta?.approval) return 'grant';
+  if (meta.approval === 'auto') return 'always-allow';
+  return isAgentPageId(meta.webContentsId) ? 'custody' : 'prompt';
+}
+
 async function executeRadicleMethod(
   method,
   params = {},
@@ -370,8 +414,9 @@ async function executeRadicleMethod(
   if (tier !== 'none') {
     // A dapp added through window.dapp that is paused, has an update pending
     // or does not hold the row this method needs gets no such call
-    // (providers/radicle.md §10.9). The user's own action from the details
-    // page (undoing a seed) is not the dapp's call.
+    // (providers/radicle.md §10.9), nor any while the vault is sealed (§10.11).
+    // The user's own action from the details page (undoing a seed) is not the
+    // dapp's call.
     const core = dappsCore();
     const refusal = userDriven
       ? null
@@ -520,16 +565,30 @@ function registerRadicleProviderIpc() {
     const onSeedStatus = PUSH_METHODS.has(method)
       ? getSeedStatusBroadcaster(origin)
       : undefined;
+    // Dapp activity log (SPEC.md §6.12): the call done, failed after it was
+    // authorised, or stopped by a limit; nothing for a call that never came to act.
+    const logActivity = (result, failure) => {
+      if (!LOGGED_METHODS.has(method) || (!result && !failure)) return;
+      dappsCore().recordShippedActivity(origin, 'radicle', method, {
+        ...activityShape(method, params, result),
+        via: activityVia(method, meta),
+        guestId: meta?.webContentsId,
+        ...(failure || {}),
+      });
+    };
     try {
       const result = await executeRadicleMethod(method, params, origin, { onSeedStatus });
-      if (LOGGED_METHODS.has(method)) {
-        dappsCore().recordShippedActivity(origin, 'radicle', method, {
-          target: params?.rid || null,
-          auto: meta?.approval === 'auto',
-        });
-      }
+      logActivity(result || {}, null);
       return { result };
     } catch (err) {
+      logActivity(
+        null,
+        // providers/radicle.md §9.4: a COB write that rejects `announce_failed`
+        // was made before announcing it failed, so it is `failed` despite its code.
+        typeof err?.code === 'number'
+          ? dappsCore().shippedFailure(err, ['announce_failed'])
+          : { outcome: 'failed', code: -32603, reason: 'internal' }
+      );
       if (onSeedStatus && !hadBroadcaster) removeSeedStatusBroadcaster(origin);
       if (err && typeof err.code === 'number') {
         return { error: err };
@@ -544,4 +603,5 @@ function registerRadicleProviderIpc() {
 module.exports = {
   executeRadicleMethod,
   registerRadicleProviderIpc,
+  activityShape,
 };

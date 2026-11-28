@@ -1,6 +1,9 @@
-// freedom://dapps: the launcher (SPEC.md §10.3) and, with a key in the
-// fragment, the details page (§10.4). freedomAPI is exposed by
-// webview-preload.js; every decision runs in src/main/dapps/core.js.
+// freedom://dapps: the launcher (SPEC.md §10.3), with a key in the fragment
+// the details page (§10.4), and with `log` the session log's own page
+// (§10.9). Before the first unlock of a session all three show the unlock
+// screen and nothing else (§10.7). freedomAPI is exposed by
+// webview-preload.js; every decision runs in src/main/dapps/core.js. The log
+// is drawn by dapp-log-view.js, as in the dApps pane.
 
 (function () {
   'use strict';
@@ -49,19 +52,43 @@
     return n;
   };
 
+  const logView = () => window.DappLogView;
+  // `log` is never a dapp key: every name carries its suffix and every other
+  // key its scheme (§10.9).
+  const LOG_ROUTE = 'log';
+
+  const show = (view) => {
+    for (const id of ['unlock', 'launcher', 'details', 'log'])
+      $(id).classList.toggle('hidden', id !== view);
+  };
+
   // `#<encodedKey>` is the details page; `#<encodedKey>/remove` is the same
   // page with the §8.4 remove confirm already up (the chrome's key-change
   // warning sends its Remove here). An encoded key never contains a raw '/'.
-  function route() {
+  // `#log` is the session log's page.
+  let routing = 0;
+  async function route() {
+    const turn = ++routing;
     const hash = location.hash.replace(/^#/, '');
     const [encodedKey, intent] = hash.split('/');
-    currentKey = encodedKey ? decodeURIComponent(encodedKey) : null;
-    $('launcher').classList.toggle('hidden', Boolean(currentKey));
-    $('details').classList.toggle('hidden', !currentKey);
+    // §10.7: before the first unlock, the unlock screen and nothing else.
+    const identity = await api().dappsIdentityState().catch(() => null);
+    if (turn !== routing) return;
+    if (identity && identity.exists && identity.sealed) {
+      currentKey = null;
+      details = null;
+      $('remove-confirm').classList.add('hidden');
+      show('unlock');
+      return;
+    }
+    const onLog = encodedKey === LOG_ROUTE;
+    currentKey = encodedKey && !onLog ? decodeURIComponent(encodedKey) : null;
+    show(onLog ? 'log' : currentKey ? 'details' : 'launcher');
     if (currentKey) loadDetails({ openRemove: intent === 'remove' });
     else {
       $('remove-confirm').classList.add('hidden');
-      loadLauncher();
+      if (onLog) loadLog();
+      else loadLauncher();
     }
   }
 
@@ -227,9 +254,9 @@
       pend.className = `notice ${d.pendingModel.kind === 'update' ? '' : 'warn'}`;
       pend.textContent =
         d.pendingModel.kind === 'update'
-          ? `Update pending: v${d.pendingModel.fromVersion} → v${d.pendingModel.toVersion}. Review it in the Dapps pane on the dapp's tab.`
+          ? `Update pending: v${d.pendingModel.fromVersion} → v${d.pendingModel.toVersion}. Review it in the dApps pane on the dapp's tab.`
           : d.pendingModel.kind === 'key-change'
-            ? 'The signing key changed. Re-add or remove the dapp from the Dapps pane.'
+            ? 'The signing key changed. Re-add or remove the dapp from the dApps pane.'
             : 'The current build has no valid manifest; calls are blocked until a valid build is approved.';
       pend.classList.remove('hidden');
     } else pend.classList.add('hidden');
@@ -305,40 +332,104 @@
       );
     }
 
-    const tb = $('d-activity').querySelector('tbody');
-    tb.replaceChildren();
-    if (d.activityLocked) {
-      // SPEC §6.12, §10.7: the log is under the files key, unreadable while sealed.
-      const tr = el('tr');
-      const td = el('td', 'muted', 'The activity log opens after your first unlock. ');
-      const btn = el('button', 'btn small', 'Unlock');
-      btn.type = 'button';
-      btn.dataset.test = 'dapp-activity-unlock';
-      btn.addEventListener('click', async () => {
-        await api().dappsRequestUnlock('Activity log').catch(() => null);
-        loadDetails();
-      });
-      td.appendChild(btn);
-      tr.appendChild(td);
-      tb.appendChild(tr);
-    }
-    for (const e of d.activity) {
-      const tr = el('tr');
-      tr.appendChild(el('td', 'mono', fmtTime(e.t)));
-      tr.appendChild(
-        el('td', null, `${e.provider || ''} ${e.action}${e.auto ? ' (always-allow)' : ''}`)
-      );
-      const what = e.source ? `${e.source} → ${e.target || ''}` : e.target || '';
-      tr.appendChild(el('td', 'mono', e.mark ? `${what} (${e.mark})` : what));
-      tr.appendChild(el('td', null, e.size ? fmtBytes(e.size) : ''));
-      tb.appendChild(tr);
-    }
-    if (!d.activity.length && !d.activityLocked) {
-      const tr = el('tr');
-      tr.appendChild(el('td', 'muted', 'No activity yet'));
-      tb.appendChild(tr);
-    }
+    renderActivity(d);
     if (openRemove) openRemoveConfirm();
+  }
+
+  /**
+   * SPEC §10.4, §6.12: the dapp activity log: the dapp's entries since it was
+   * last added or its list last cleared, newest first and grouped by visit,
+   * with a filter by provider. A visit with no entry is still listed, so the
+   * log shows every time the dapp was used.
+   */
+  function renderActivity(d) {
+    const box = $('d-activity');
+    const select = $('d-activity-provider');
+    const visits = d.activity || [];
+    const providers = [...new Set(visits.flatMap((v) => v.entries.map((e) => e.provider)))].sort();
+    const chosen = providers.includes(select.value) ? select.value : '';
+    select.replaceChildren(el('option', null, 'All'));
+    select.firstChild.value = '';
+    for (const id of providers) {
+      const o = el('option', null, id);
+      o.value = id;
+      select.appendChild(o);
+    }
+    select.value = chosen;
+    box.replaceChildren();
+    const shown = visits.filter((v) => !chosen || v.entries.some((e) => e.provider === chosen));
+    for (const v of shown) {
+      const block = el('div', 'visit');
+      block.dataset.test = 'dapp-visit';
+      const when =
+        v.end === null
+          ? `${fmtTime(v.start)}, open now`
+          : v.end === v.start
+            ? fmtTime(v.start)
+            : `${fmtTime(v.start)} to ${new Date(v.end).toLocaleTimeString()}`;
+      const count = v.entries.reduce((n, e) => n + (e.count || 1), 0);
+      const parts = [v.folded ? `${plural(v.visits, 'more visit')} that day` : 'Visit', when];
+      if (v.version) parts.push(`v${v.version}`);
+      parts.push(plural(count, 'action'));
+      block.appendChild(el('div', 'visit-head', parts.join(' · ')));
+      if (v.entries.length)
+        block.appendChild(logView().entriesTable(v.entries, { newestFirst: true, provider: chosen }));
+      box.appendChild(block);
+    }
+    if (!shown.length) box.appendChild(el('p', 'muted', 'No activity yet'));
+  }
+
+  // ---- freedom://dapps/log (§10.9) -------------------------------------------
+
+  const logFilter = { dapp: '', type: '', provider: '' };
+  const logExpanded = new Set();
+
+  function fillSelect(select, options, value) {
+    const first = select.firstElementChild;
+    select.replaceChildren(first);
+    for (const [v, label] of options) {
+      const o = el('option', null, label);
+      o.value = v;
+      select.appendChild(o);
+    }
+    select.value = options.some(([v]) => v === value) ? value : '';
+    return select.value;
+  }
+
+  /** Every session the store holds, newest first, each drawn as the pane draws it. */
+  async function loadLog() {
+    const sessions = (await api().dappsLogSessions()) || [];
+    if (location.hash.replace(/^#/, '') !== LOG_ROUTE) return;
+    const dapps = new Map();
+    const providers = new Set();
+    for (const s of sessions)
+      for (const r of s.rows) {
+        if (r.dapp?.key) dapps.set(r.dapp.key, r.dapp.name || r.dapp.key);
+        for (const e of r.entries || []) if (e.provider) providers.add(e.provider);
+      }
+    logFilter.dapp = fillSelect(
+      $('log-filter-dapp'),
+      [...dapps].sort((a, b) => a[1].localeCompare(b[1])).map(([k, name]) => [k, `${name} (${k})`]),
+      logFilter.dapp
+    );
+    logFilter.provider = fillSelect(
+      $('log-filter-provider'),
+      [...providers].sort().map((id) => [id, id]),
+      logFilter.provider
+    );
+    const filtering = Boolean(logFilter.dapp || logFilter.type || logFilter.provider);
+    const box = $('log-sessions');
+    box.replaceChildren(
+      ...sessions.map((s) =>
+        logView().sessionElement(s, {
+          filter: filtering ? logFilter : null,
+          expanded: (row) => logExpanded.has(`${s.id}/${row.id}`),
+          onToggle: (row, on) =>
+            on ? logExpanded.add(`${s.id}/${row.id}`) : logExpanded.delete(`${s.id}/${row.id}`),
+        })
+      )
+    );
+    if (!sessions.length) box.appendChild(el('p', 'muted', 'Nothing is logged yet'));
   }
 
   /** SPEC §10.4: a provider's section, in the order main sends them; its own document says what is in it. */
@@ -531,7 +622,7 @@
     return rowOf({
       title: 'Allowance',
       help: [
-        `Covers its files of both marks. Total dapp storage is ${fmtBytes(u.poolCap)}, set in the Dapps pane. Lowering it deletes nothing.`,
+        `Covers its files of both marks. Total dapp storage is ${fmtBytes(u.poolCap)}, set in the dApps pane. Lowering it deletes nothing.`,
       ],
       controls: [select],
       test: 'dapp-storage-row',
@@ -629,6 +720,38 @@
       await api().dappsClearActivity(currentKey);
       loadDetails();
     });
+    $('d-activity-provider').addEventListener('change', () => {
+      if (details) renderActivity(details);
+    });
+    $('unlock-btn').addEventListener('click', async () => {
+      await api().dappsRequestUnlock('Dapps').catch(() => null);
+      route();
+    });
+    $('log-back').addEventListener('click', (e) => {
+      e.preventDefault();
+      location.hash = '';
+    });
+    for (const [id, field] of [
+      ['log-filter-dapp', 'dapp'],
+      ['log-filter-type', 'type'],
+      ['log-filter-provider', 'provider'],
+    ])
+      $(id).addEventListener('change', () => {
+        logFilter[field] = $(id).value;
+        loadLog();
+      });
+    // §10.9: Clear deletes the whole store after a confirm; it is not gated by the lock.
+    $('log-clear').addEventListener('click', async () => {
+      if (
+        !window.confirm(
+          'Clear the whole log? Every session and every dapp’s activity is deleted. This cannot be undone.'
+        )
+      )
+        return;
+      await api().dappsLogClear();
+      logExpanded.clear();
+      loadLog();
+    });
     $('d-remove').addEventListener('click', () => openRemoveConfirm());
     $('rc-cancel').addEventListener('click', () => {
       $('remove-confirm').classList.add('hidden');
@@ -667,9 +790,13 @@
       parts.push(
         `${fmtBytes(held.reduce((n, h) => n + h.used, 0) + files.heldUsed)} held from a previous build`
       );
-    if (d.sections.some((s) => s.previous)) parts.push('what a previous identity left of its safe');
+    const previous = d.sections.find((s) => s.previous)?.previous;
+    if (previous)
+      parts.push(
+        `${fmtBytes(previous.used)} in a safe from a previous identity, which cannot be exported`
+      );
     $('rc-body').textContent =
-      `${d.key} holds ${parts.join(', ')}. Its safe, its private files and anything held from a previous build are deleted, with its grants, wallet connection, record and activity log. This cannot be undone.`;
+      `${d.key} holds ${parts.join(', ')}. Its safe, its private files, anything held from a previous build and any safe a previous identity left are deleted, with its grants, wallet connection and record. This cannot be undone. What it did stays in the session log, under its name and key, until it ages out or you clear the log.`;
     $('rc-shared').checked = false;
     $('rc-shared-label').textContent =
       `Also remove its ${plural(files.sharedCount, 'shared file')} (${fmtBytes(files.sharedUsed)}); other dapps may be reading them`;

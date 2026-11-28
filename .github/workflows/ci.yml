@@ -905,6 +905,7 @@ jobs:
             test-e2e/dapps-identity.spec.js \
             test-e2e/dapps-notice.spec.js \
             test-e2e/dapps-safe.spec.js \
+            test-e2e/dapps-sealed.spec.js \
             test-e2e/dapps-storage.spec.js \
             test-e2e/dapps-store-warning.spec.js \
             test-e2e/dapps-ui.spec.js \

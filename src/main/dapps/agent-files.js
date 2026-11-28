@@ -6,9 +6,12 @@
  * `types_required`) and reads any shared file it names; a private file does
  * not exist for it, and it has no tool that reaches a safe. Reads are
  * undetectable by dapps (no event, no counter); an add is an ordinary change
- * for readers whose subscription names its type. Every read and add is
- * logged for the user under the `agent` key (§6.12). While the vault is
- * sealed every tool fails `locked`.
+ * for readers whose subscription names its type. Every file it read or added
+ * is recorded in the session log, grouped by conversation, with the file's
+ * author, name, type and size, and each listing as one entry with its
+ * patterns and the number of files returned (SPEC.md §6.12); the user sees each
+ * tool call in the Agent's own conversation too. While the vault is sealed
+ * every tool fails `locked`.
  */
 
 const grants = require('./grants-store');
@@ -40,15 +43,20 @@ function requireAdd() {
   return a.add;
 }
 
-function logEntry(action, target, size, conversationId) {
-  activity.record(AGENT_KEY, {
-    provider: 'files',
-    action,
-    target,
-    size: size ?? null,
-    auto: false,
+const groupFor = (conversationId) =>
+  activity.agentGroup('conversation', conversationId || 'none', {
     conversation: conversationId || null,
   });
+
+/** One session-log entry per file, in the group of the conversation it served. */
+function logFiles(event, files, conversationId) {
+  const group = groupFor(conversationId);
+  for (const f of files)
+    activity.recordAgent({
+      event,
+      group,
+      file: { author: f.author, name: f.name, type: f.type, size: f.size },
+    });
 }
 
 /** `files_list` over shared files, by type (§4); the Agent is no dapp and has no "self". */
@@ -62,12 +70,11 @@ function list(params = {}, conversationId = null) {
     .filter((e) => matchesQuery(q, e.name, e.type))
     .map(({ ctime: _ctime, ...pub }) => pub);
   const out = page(items, params);
-  logEntry(
-    'agent_list',
-    `${q.types.join(',')}${q.prefix ? ` ${q.prefix}*` : ''}`,
-    null,
-    conversationId
-  );
+  activity.recordAgent({
+    event: 'listed',
+    group: groupFor(conversationId),
+    listing: { patterns: q.types, files: (out.items || []).length },
+  });
   return out;
 }
 
@@ -87,7 +94,7 @@ async function read({ author, name } = {}, conversationId = null) {
   if (stat.size > MAX_READ_BYTES) throw E.quota('file_too_large', MAX_READ_BYTES, stat.size);
   const found = await filesService.userRead(REALM, author, name);
   if (!found) throw E.invalidParams('not_found');
-  logEntry('agent_read', `${author}/${name}`, found.entry.size, conversationId);
+  logFiles('read', [{ author, name, type: found.entry.type, size: found.entry.size }], conversationId);
   return {
     entry: found.entry,
     bytes: found.bytes,
@@ -105,7 +112,7 @@ async function add({ name, type, data } = {}, conversationId = null) {
   if (!isMimeType(type)) throw E.invalidParams('invalid_type');
   if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
   const entry = await filesService.agentAdd({ name, type, data });
-  logEntry('agent_add', `${AGENT_KEY}/${name}`, data.length, conversationId);
+  logFiles('added', [{ author: AGENT_KEY, name, type, size: data.length }], conversationId);
   return entry;
 }
 

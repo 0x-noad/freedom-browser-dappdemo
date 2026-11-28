@@ -183,6 +183,91 @@ const LOGGED_METHODS = new Set([
   'swarm_sendGsoc',
 ]);
 
+const byteCount = (d) => {
+  if (typeof d === 'string') return Buffer.byteLength(d, 'utf8');
+  const n = d?.byteLength ?? d?.length;
+  return Number.isFinite(n) ? n : null;
+};
+const shortText = (v) => (typeof v === 'string' && v ? v.slice(0, 200) : undefined);
+
+/**
+ * What the dapp activity log records of a call (providers/swarm.md §9.5):
+ * its target, its size and what the table adds. Never a payload. Null for a
+ * method the log does not record.
+ */
+function activityShape(method, params, result = null) {
+  if (!LOGGED_METHODS.has(method)) return null;
+  const p = params && typeof params === 'object' ? params : {};
+  const out = {};
+  const set = (target, size, detail) => {
+    if (target !== undefined) out.target = target;
+    if (size !== null && size !== undefined) out.size = size;
+    if (detail) out.detail = detail;
+    return out;
+  };
+  switch (method) {
+    case 'swarm_publishData':
+      return set(
+        shortText(result?.reference),
+        byteCount(p.data),
+        shortText(p.contentType) ? { contentType: shortText(p.contentType) } : null
+      );
+    case 'swarm_publishFiles': {
+      const files = Array.isArray(p.files) ? p.files : [];
+      return set(
+        shortText(result?.reference),
+        files.reduce((n, f) => n + (byteCount(f?.bytes) || 0), 0),
+        { files: files.length }
+      );
+    }
+    case 'swarm_publishChunk':
+      return set(shortText(result?.reference), byteCount(p.data));
+    case 'swarm_createFeed':
+    case 'swarm_writeFeedEntry':
+      return set(shortText(p.name), byteCount(p.data));
+    case 'swarm_updateFeed':
+      return set(
+        shortText(p.feedId),
+        null,
+        shortText(p.reference) ? { reference: shortText(p.reference) } : null
+      );
+    case 'swarm_writeSingleOwnerChunk':
+      return set(shortText(p.identifier), byteCount(p.data));
+    case 'swarm_sendPss':
+    case 'swarm_sendGsoc':
+      return set(
+        `${method === 'swarm_sendPss' ? 'pss' : 'gsoc'} ${shortText(p.topic) || ''}`.trim(),
+        byteCount(p.data)
+      );
+    default:
+      return out;
+  }
+}
+
+/** What answered for the call (SPEC.md §6.12 `via`): always-allow, a prompt, or the user on a tab Freedom Agent holds. */
+function activityVia(meta) {
+  if (meta?.approval === 'auto') return 'always-allow';
+  return isAgentPageId(meta?.webContentsId) ? 'custody' : 'prompt';
+}
+
+/**
+ * Records the call in the dapp activity log (SPEC.md §6.12): done, failed
+ * after it was authorised, or stopped by a limit. A call rejected for its
+ * parameters, a grant or the lock makes no entry.
+ */
+function logActivity(method, params, origin, meta, outcome) {
+  if (!LOGGED_METHODS.has(method)) return;
+  const core = dappsCore();
+  const failure = outcome?.result ? null : core.shippedFailure(outcome?.error);
+  if (!outcome?.result && !failure) return;
+  core.recordShippedActivity(normalizeOrigin(origin), 'swarm', method, {
+    ...activityShape(method, params, outcome?.result || null),
+    via: activityVia(meta),
+    guestId: meta?.webContentsId,
+    ...(failure || {}),
+  });
+}
+
 const KNOWN_METHODS = [
   'swarm_requestAccess',
   'swarm_getCapabilities',
@@ -474,12 +559,14 @@ async function executeSwarmMethod(method, params, origin, meta) {
 
     // A dapp added through window.dapp (src/main/dapps/core.js) that is paused
     // or has an update notice pending gets no non-public Swarm call
-    // (SPEC.md §5.4, §6.9; providers/swarm.md §10.9).
+    // (SPEC.md §5.4, §6.9; providers/swarm.md §10.9), nor, while the vault is
+    // sealed, any call that needs the connection (providers/swarm.md §10.12).
     if (!PUBLIC_READ_METHODS.has(method)) {
       const refusal = dappsCore().shippedCallRefusal(
         normalizedOrigin,
         'swarm',
-        METHOD_TIER[method] || null
+        METHOD_TIER[method] || null,
+        { needsConnection: method !== 'swarm_unsubscribe' }
       );
       if (refusal) return { error: refusal };
     }
@@ -2306,19 +2393,11 @@ function registerSwarmProviderIpc() {
 
   ipcMain.handle(IPC.SWARM_PROVIDER_EXECUTE, async (event, args) => {
     const { method, params, origin, meta } = args || {};
-    const outcome =
-      agentCustodyRefusal(event?.sender, method, meta) ||
-      unifiedPromptRefusal(method, origin, meta) ||
-      (await executeSwarmMethod(method, params, origin, meta));
-    if (outcome?.result && LOGGED_METHODS.has(method)) {
-      // Dapp activity log (SPEC.md §6.12): every write and every action that
-      // ran under always-allow (the renderer reports `meta.approval`).
-      dappsCore().recordShippedActivity(normalizeOrigin(origin), 'swarm', method, {
-        target: params?.name || params?.feedName || params?.topic || params?.identifier || null,
-        size: typeof params?.data === 'string' ? params.data.length : params?.data?.byteLength || null,
-        auto: meta?.approval === 'auto',
-      });
-    }
+    const refusal =
+      agentCustodyRefusal(event?.sender, method, meta) || unifiedPromptRefusal(method, origin, meta);
+    if (refusal) return refusal;
+    const outcome = await executeSwarmMethod(method, params, origin, meta);
+    logActivity(method, params, origin, meta, outcome);
     return outcome;
   });
 
@@ -2327,6 +2406,7 @@ function registerSwarmProviderIpc() {
 
 module.exports = {
   registerSwarmProviderIpc,
+  activityShape,
   executeSwarmMethod,
   checkSwarmPreFlight,
   checkBeeReachable,

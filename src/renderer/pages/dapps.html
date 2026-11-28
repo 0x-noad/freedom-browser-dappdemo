@@ -16,8 +16,15 @@
     <link rel="stylesheet" href="styles/dapps-pages.css" />
   </head>
   <body>
+    <!-- SPEC.md §6.11, §10.7: before the first unlock of a session the page shows this and nothing else. -->
+    <main id="unlock" class="view unlock-screen hidden" data-test="dapps-page-unlock">
+      <h1>Unlock to use dapps</h1>
+      <p>Dapps wait for your identity to be unlocked. Until then no dapp is connected and nothing here opens.</p>
+      <button type="button" class="btn primary" id="unlock-btn" data-test="dapps-page-unlock-btn">Unlock</button>
+    </main>
+
     <!-- Launcher (SPEC.md §10.3) -->
-    <main id="launcher" class="view">
+    <main id="launcher" class="view hidden">
       <h1>
         <svg
           viewBox="0 0 24 24"
@@ -35,7 +42,10 @@
         </svg>
         Dapps
       </h1>
-      <p class="subtitle">Dapps you have added. Click a tile for its details.</p>
+      <p class="subtitle">
+        Dapps you have added. Click a tile for its details.
+        <a href="#log" class="back-link" data-test="dapps-open-log">Session log</a>
+      </p>
       <section id="tiles" class="tiles" data-test="dapps-tiles"></section>
       <section id="dev-section" class="hidden">
         <h2 class="section-title">Development <span class="tag tag-dev">dev</span></h2>
@@ -98,12 +108,20 @@
               </div>
             </div>
           </div>
-          <h3 class="sub">
-            Activity <button type="button" class="btn small" id="d-clear-activity">Clear</button>
-          </h3>
-          <table class="activity" id="d-activity">
-            <tbody></tbody>
-          </table>
+          <!-- SPEC §10.4, §6.12: the dapp activity log: its entries, newest first and
+               grouped by visit, with a filter by provider. Clear empties this list
+               only; the entries stay in the session log. -->
+          <div class="activity-head">
+            <h3 class="sub">Activity log</h3>
+            <label class="inline"
+              >Provider
+              <select id="d-activity-provider" data-test="dapp-activity-provider">
+                <option value="">All</option>
+              </select></label
+            >
+            <button type="button" class="btn small" id="d-clear-activity" data-test="dapp-activity-clear">Clear</button>
+          </div>
+          <div class="dlog" id="d-activity" data-test="dapp-activity"></div>
         </section>
 
         <div id="d-providers"></div>
@@ -114,6 +132,42 @@
           <button type="button" class="btn danger" id="d-remove">Remove dapp</button>
         </footer>
       </div>
+    </main>
+
+    <!-- The session log's own page (SPEC.md §10.9): freedom://dapps/log. -->
+    <main id="log" class="view hidden" data-test="dapps-log-page">
+      <a href="#" class="back-link" id="log-back">← All dapps</a>
+      <h1>Session log</h1>
+      <p class="subtitle">
+        Everything your dapps did and everything that changed about them, by session. Entries are
+        kept for 90 days.
+      </p>
+      <div class="toolbar">
+        <label class="inline"
+          >Dapp
+          <select id="log-filter-dapp" data-test="log-filter-dapp">
+            <option value="">All</option>
+          </select></label
+        >
+        <label class="inline"
+          >Type
+          <select id="log-filter-type" data-test="log-filter-type">
+            <option value="">All</option>
+            <option value="visit">Dapp activity</option>
+            <option value="change">Changes</option>
+            <option value="agent">Freedom Agent</option>
+            <option value="session">Session</option>
+          </select></label
+        >
+        <label class="inline"
+          >Provider
+          <select id="log-filter-provider" data-test="log-filter-provider">
+            <option value="">All</option>
+          </select></label
+        >
+        <button type="button" class="btn danger" id="log-clear" data-test="log-clear">Clear</button>
+      </div>
+      <div class="log-sessions dlog" id="log-sessions" data-test="log-sessions"></div>
     </main>
 
     <div id="remove-confirm" class="modal hidden" role="dialog" aria-modal="true">
@@ -136,6 +190,7 @@
       </div>
     </div>
 
+    <script src="scripts/dapp-log-view.js"></script>
     <script src="scripts/dapps.js"></script>
   </body>
 </html>

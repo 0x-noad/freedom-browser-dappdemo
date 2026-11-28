@@ -47,9 +47,8 @@ const DEFAULT_SETTINGS = {
   theme: 'system',
   // Dapps (src/main/dapps): the development realm admits http://<label>.localhost
   // pages as `dev:<label>:<port>` dapps (SPEC.md §3.6); off by default, shown
-  // persistently while on. The `d` address-bar indicator (§10.1) can be hidden.
+  // persistently while on.
   dappsDeveloperRealm: false,
-  dappsShowIndicator: true,
   enableAi: false,
   // The Freedom Agent setup step whose start-page banner the user dismissed
   // ('enable', 'connect' or 'resume'; see pages/scripts/ai-invitation-step.js),

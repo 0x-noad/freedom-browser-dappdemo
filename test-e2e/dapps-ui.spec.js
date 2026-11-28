@@ -53,7 +53,7 @@ test('core: indicator states, shipped connect prompt before Add and 4100 after, 
   await window.locator('#swarm-connect-reject').click();
   await expect.poll(() => evalInGuest(window, url, 'window.__a')).toMatch(/^rejected 4001/);
 
-  // The sheet waits: the indicator shows its dot. Add: blue.
+  // The sheet waits: the indicator shows its dot. Add: purple, connected.
   await evalInGuest(
     window,
     url,
@@ -63,7 +63,7 @@ test('core: indicator states, shipped connect prompt before Add and 4100 after, 
   await expect(indicator).toHaveAttribute('data-waiting', 'true');
   await window.locator('#dapp-sheet-approve').click();
   await expect.poll(() => evalInGuest(window, url, 'window.__g')).toBe('ok');
-  await expect(indicator).toHaveAttribute('data-state', 'blue');
+  await expect(indicator).toHaveAttribute('data-state', 'connected');
   await expect(indicator).toHaveAttribute('data-waiting', 'false');
 
   // Added, but the manifest declares no Swarm row: 4100 not_in_manifest, no
@@ -176,8 +176,10 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(allowance).toHaveValue(String(1024 ** 3));
   await allowance.selectOption(String(2 * 1024 ** 3));
   await expect(section).toContainText('Used2.9 KB of 2.0 GB');
-  // The pool cap is set in the Dapps pane's summary (SPEC §10.2); lowering it
+  // The pool cap is set in the dApps pane's Settings (SPEC §10.2); lowering it
   // to 4 GB hides the 8 GB allowance preset.
+  const settingsHeader = window.locator('[data-test="dapps-header-settings"]');
+  if ((await settingsHeader.getAttribute('aria-expanded')) !== 'true') await settingsHeader.click();
   const poolCap = window.locator('[data-test="dapps-pool-cap"]');
   await expect(poolCap).toHaveValue(String(8 * 1024 ** 3));
   expect(await poolCap.locator('option').evaluateAll((o) => o.map((x) => x.textContent))).toEqual([
@@ -217,7 +219,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(privateRow.locator('td').nth(3)).toHaveText('private');
   // providers/files.md §9.3: the cap and the allowance are shown here and set elsewhere.
   await expect(filesPage.locator('[data-test="files-pool-cap"]')).toContainText(
-    '4.0 GB cap · 0 B used · set in the Dapps pane'
+    '4.0 GB cap · 0 B used · set in the dApps pane'
   );
   await expect(filesPage.locator('#allowances')).toContainText('Set on the details page');
   expect(await filesPage.locator('#allowances input').count()).toBe(0);

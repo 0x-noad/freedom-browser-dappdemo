@@ -1,5 +1,5 @@
 /**
- * Dapps pane, consent sheet and the `d` indicator (SPEC.md §6.5, §5.3, §5.7,
+ * dApps pane, consent sheet and the dApp indicator (SPEC.md §6.5, §5.3, §5.7,
  * §10.1, §10.2). Main owns every decision (src/main/dapps/core.js); this
  * module draws what it is sent through `window.dapps` (src/main/preload.js)
  * and reports the user's answer. UI is a plain first pass.
@@ -26,7 +26,6 @@ let currentPrompt = null; // { token, kind, tabWebContentsId, model } from main
 // tab is in front; null once answered or closed.
 let notice = null;
 let lastSiteState = null;
-let settingsCache = {};
 
 const fmtBytes = (n) => (Number.isFinite(n) ? formatBytes(n) : '–');
 
@@ -96,24 +95,45 @@ function openInternal(url) {
 // Indicator (§10.1)
 // ---------------------------------------------------------------------------
 
+/** §6.11: the vault exists and has not been unlocked once this session. */
+const sealedState = (state) => Boolean(state?.identity?.exists && state.identity.sealed);
+
+/** §10.1: connected is purple; anything else is grey, with a dot for what waits on the user. */
+function connectionOf(state) {
+  if (!state || state.kind !== 'dapp') return null;
+  if (state.promptWaiting) return 'waiting';
+  // §10.7: before the first unlock an added dapp waits on it, whatever else is true of it.
+  if (state.added && sealedState(state)) return 'locked';
+  if (state.pending) return 'update';
+  if (!state.added) return 'not-added';
+  if (!state.enabled) return 'paused';
+  return 'connected';
+}
+
+const INDICATOR_WORDS = {
+  connected: 'connected',
+  waiting: 'a request is waiting',
+  update: 'an update is waiting',
+  'not-added': 'not added',
+  paused: 'paused',
+  locked: 'waiting for you to unlock your identity',
+};
+
 function paintIndicator(state) {
   const btn = els.indicator;
   if (!btn) return;
-  const show = settingsCache.dappsShowIndicator !== false && state && state.kind === 'dapp';
-  btn.classList.toggle('hidden', !show);
-  if (!show) return;
-  const connected = state.added && state.enabled && !state.pending && !state.promptWaiting;
-  btn.dataset.state = connected ? 'blue' : 'grey';
-  btn.dataset.waiting = String(Boolean(state.promptWaiting || state.pending));
-  btn.title = connected
-    ? `Dapp ${state.key} is connected`
-    : state.pending
-      ? `Dapp ${state.key}: update waiting`
-      : state.promptWaiting
-        ? `Dapp ${state.key}: a request is waiting`
-        : state.added
-          ? `Dapp ${state.key} is paused`
-          : `Dapp ${state.key} is not added`;
+  // Always shown on a dapp's tab: no setting hides it (§10.1).
+  const conn = connectionOf(state);
+  btn.classList.toggle('hidden', !conn);
+  if (!conn) return;
+  btn.dataset.state = conn === 'connected' ? 'connected' : 'grey';
+  // The dot marks what waits on the user: a request, an update, or (for an
+  // added dapp, before anything else) the first unlock of the session (§10.1).
+  btn.dataset.waiting = String(['waiting', 'update', 'locked'].includes(conn));
+  // Colour alone does not say the state: the accessible name does.
+  const words = `dApp ${state.key}: ${INDICATOR_WORDS[conn]}`;
+  btn.title = words;
+  btn.setAttribute('aria-label', words);
 }
 
 // ---------------------------------------------------------------------------
@@ -242,7 +262,7 @@ function renderBanner(state) {
     bannerActions.appendChild(btn);
     return;
   }
-  bannerDot.dataset.state = state.enabled ? 'blue' : 'grey';
+  bannerDot.dataset.state = state.enabled ? 'connected' : 'grey';
   bannerState.textContent = state.enabled ? 'Connected' : 'Paused';
   const byProvider = new Map();
   for (const c of state.capabilities || []) {
@@ -297,6 +317,17 @@ function poolCapChooser(current) {
   return select;
 }
 
+/**
+ * §6.11, §10.7: before the first unlock of a session the pane shows the
+ * unlock screen and nothing else: no banner, list, figure or control.
+ */
+let paneSealed = false;
+function showUnlockScreen(sealed) {
+  paneSealed = sealed;
+  if (els.unlockScreen) els.unlockScreen.hidden = !sealed;
+  if (els.open) els.open.hidden = sealed;
+}
+
 async function refreshSummary() {
   if (!api() || !els.summaryGrid) return;
   let s;
@@ -306,6 +337,9 @@ async function refreshSummary() {
     pushDebug(`[dapps] summary failed: ${err.message}`);
     return;
   }
+  showUnlockScreen(Boolean(s.sealed));
+  if (s.sealed) return;
+  refreshLog();
   const grid = els.summaryGrid;
   grid.replaceChildren();
   const row = (k, v) => {
@@ -315,10 +349,7 @@ async function refreshSummary() {
   row('Added dapps', String(s.added));
   row('Safes', fmtBytes(s.safeTotal));
   row('Files', `${fmtBytes(s.poolUsed)} of ${fmtBytes(s.poolCap)}`);
-  grid.appendChild(el('dt', null, 'Total dapp storage'));
-  const capCell = el('dd');
-  capCell.appendChild(poolCapChooser(s.poolCap));
-  grid.appendChild(capCell);
+  els.poolCapSlot?.replaceChildren(poolCapChooser(s.poolCap));
   row('Updates pending', String(s.pendingUpdates));
   row('Paused', String(s.paused));
   row(
@@ -334,12 +365,135 @@ async function refreshSummary() {
   if (s.previousIdentity)
     row('Previous identity', `${fmtBytes(s.previousIdentity.used)} of files (see freedom://files)`);
   renderIdentityLine(els.identityLine, s.identity);
+  renderList(s.dapps || []);
   els.toggleDev.checked = Boolean(s.settings.developerRealm);
   els.devOnTag.hidden = !s.settings.developerRealm;
   els.wipeDev.classList.toggle('hidden', !s.settings.developerRealm);
   els.toggleAgentRead.checked = Boolean(s.agent.read.enabled);
   els.toggleAgentAdd.checked = Boolean(s.agent.add.enabled);
-  els.toggleIndicator.checked = s.settings.showIndicator !== false;
+}
+
+/**
+ * §10.2: every added dapp by name, each row opening its details page; a dapp
+ * connected in an open tab is marked in the connected colour, and `dev:`
+ * dapps sit under the Development heading (§10.8).
+ */
+function renderList(dapps) {
+  const list = els.list;
+  if (!list) return;
+  list.replaceChildren();
+  if (!dapps.length) {
+    list.appendChild(el('p', 'dapps-list-empty', 'No dapps added yet'));
+    return;
+  }
+  const row = (d) => {
+    const b = el('button', 'dapps-list-row');
+    b.type = 'button';
+    b.dataset.key = d.key;
+    b.dataset.connected = String(Boolean(d.connected));
+    b.dataset.test = 'dapps-list-row';
+    const icon = el('span', 'dapps-icon');
+    renderIcon(icon, d.icon, d.name);
+    b.append(icon, el('span', 'dapps-list-name', d.name));
+    b.title = d.connected ? `${d.key}: connected in an open tab` : d.key;
+    b.onclick = () => openInternal(dappsPageUrl(d.key));
+    return b;
+  };
+  const web = dapps.filter((d) => d.realm !== 'dev');
+  const dev = dapps.filter((d) => d.realm === 'dev');
+  for (const d of web) list.appendChild(row(d));
+  if (dev.length) {
+    list.appendChild(el('div', 'dapps-list-heading', 'Development'));
+    for (const d of dev) list.appendChild(row(d));
+  }
+}
+
+/**
+ * §10.2: the session log, oldest first with the newest at the bottom and in
+ * view. Rows the user expanded stay expanded across a refresh; the view
+ * follows the newest row unless the user has scrolled up to read.
+ */
+const expandedRows = new Set();
+let logSessionId = null;
+async function refreshLog() {
+  const box = els.log;
+  const view = window.DappLogView;
+  if (!box || !view || !api().logSession) return;
+  let session = null;
+  try {
+    session = await api().logSession();
+  } catch (err) {
+    pushDebug(`[dapps] logSession failed: ${err.message}`);
+  }
+  if (!session) {
+    box.replaceChildren();
+    if (els.logEarlier) els.logEarlier.hidden = true;
+    return;
+  }
+  if (session.id !== logSessionId) {
+    logSessionId = session.id;
+    expandedRows.clear();
+  }
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 24 || !box.childElementCount;
+  if (els.logEarlier) els.logEarlier.hidden = !session.earlier;
+  box.replaceChildren(
+    view.sessionElement(session, {
+      expanded: (row) => expandedRows.has(row.id),
+      onToggle: (row, on) => (on ? expandedRows.add(row.id) : expandedRows.delete(row.id)),
+    })
+  );
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+// §10.2: each header collapses its section; the state is kept per profile
+// (the chrome's storage is the profile's). Summary, Dapps and Session log
+// start open.
+const SECTION_STORE = 'freedom.dappsPane.sections';
+const SECTION_DEFAULTS = { summary: true, dapps: true, log: true, settings: false, developer: false };
+
+function readSections() {
+  try {
+    return { ...SECTION_DEFAULTS, ...JSON.parse(window.localStorage.getItem(SECTION_STORE) || '{}') };
+  } catch {
+    return { ...SECTION_DEFAULTS };
+  }
+}
+
+function initSections() {
+  const open = readSections();
+  for (const section of document.querySelectorAll('#tab-dapps .dapps-section')) {
+    const id = section.dataset.section;
+    const header = section.querySelector('.dapps-section-header');
+    const body = section.querySelector('.dapps-section-body');
+    if (!header || !body) continue;
+    const apply = (on) => {
+      header.setAttribute('aria-expanded', String(on));
+      body.hidden = !on;
+    };
+    apply(Boolean(open[id]));
+    header.addEventListener('click', () => {
+      const on = header.getAttribute('aria-expanded') !== 'true';
+      apply(on);
+      const next = { ...readSections(), [id]: on };
+      try {
+        window.localStorage.setItem(SECTION_STORE, JSON.stringify(next));
+      } catch {
+        /* storage unavailable: the state lasts the window */
+      }
+    });
+  }
+}
+
+/** §6.11, §10.2: the host's unlock prompt, drawn over the dApps pane. */
+async function raiseUnlock(label) {
+  switchToDappsTab();
+  try {
+    await showVaultUnlock(label || 'Freedom');
+  } catch {
+    /* dismissed: the pane stays usable beneath */
+  }
+  refreshSummary();
+  refreshSiteState();
 }
 
 /** The added keys the shipped prompt screens consult before showing (SPEC §10.2). */
@@ -355,8 +509,9 @@ async function refreshAddedKeys() {
 
 /**
  * SPEC §10.2, §6.11: the identity vault's standing in the pane summary.
- * Sealed or locked shows with an Unlock button (the host's unlock prompt);
- * before any vault exists the line offers Create identity.
+ * Locked shows with an Unlock button (the host's unlock prompt); before any
+ * vault exists the line offers Create identity. Before the first unlock of a
+ * session the pane shows the unlock screen instead (§10.7).
  */
 export function renderIdentityLine(target, identity) {
   if (!target) return;
@@ -383,24 +538,12 @@ export function renderIdentityLine(target, identity) {
   }
   target.hidden = false;
   target.appendChild(
-    document.createTextNode(
-      identity.sealed
-        ? 'Identity sealed: dapp files open after your first unlock. '
-        : 'Identity locked: dapp safes stay closed until you unlock. '
-    )
+    document.createTextNode('Identity locked: dapp safes stay closed until you unlock. ')
   );
   const btn = el('button', 'dapps-link-btn', 'Unlock');
   btn.type = 'button';
   btn.dataset.test = 'dapps-unlock';
-  btn.onclick = async () => {
-    try {
-      await showVaultUnlock('Freedom');
-    } catch {
-      /* dismissed */
-    }
-    refreshSummary();
-    refreshSiteState();
-  };
+  btn.onclick = () => raiseUnlock('Freedom');
   target.appendChild(btn);
 }
 
@@ -408,7 +551,6 @@ async function saveSetting(patch) {
   try {
     const current = await window.electronAPI.getSettings();
     await window.electronAPI.saveSettings({ ...current, ...patch });
-    settingsCache = { ...settingsCache, ...patch };
   } catch (err) {
     pushDebug(`[dapps] saveSettings failed: ${err.message}`);
   }
@@ -736,6 +878,11 @@ function showCustodyWrite(prompt) {
     const pre = el('pre', 'dapps-custody-content', write.content);
     pre.dataset.test = 'dapp-custody-content';
     els.rows.appendChild(pre);
+    if (write.cut) {
+      const cut = el('p', 'dapps-help', 'Shown cut: the content goes on past this point.');
+      cut.dataset.test = 'dapp-custody-cut';
+      els.rows.appendChild(cut);
+    }
   }
   els.notes.replaceChildren();
   fillCustodyVerbs();
@@ -842,7 +989,21 @@ async function showPendingNotice(key) {
     els.approve.textContent = 'Re-add';
     els.reject.textContent = 'Remove';
     els.approve.onclick = async () => {
-      await api().resolvePending(key, 'readd');
+      const r = await api()
+        .resolvePending(key, 'readd')
+        .catch(() => ({ ok: false, refused: 'io_error' }));
+      if (r?.refused) {
+        // §5.7: a re-add that cannot set the previous build's data aside does
+        // not happen; the warning stays and says why.
+        const why = el(
+          'p',
+          'dapps-note-warning',
+          "Freedom could not set the previous build's data aside (the disk may be full, or a write failed), so the dapp was not re-added. Free some space and try again."
+        );
+        why.dataset.test = 'dapp-readd-refused';
+        els.notes.replaceChildren(warn, why);
+        return;
+      }
       hideSheet();
       const id = activeTabWebContentsId();
       if (id !== null)
@@ -985,7 +1146,14 @@ export function initDappsUi() {
     wipeDev: document.getElementById('dapps-wipe-dev'),
     toggleAgentRead: document.getElementById('dapps-toggle-agent-read'),
     toggleAgentAdd: document.getElementById('dapps-toggle-agent-add'),
-    toggleIndicator: document.getElementById('dapps-toggle-indicator'),
+    poolCapSlot: document.getElementById('dapps-pool-cap-slot'),
+    list: document.getElementById('dapps-list'),
+    unlockScreen: document.getElementById('dapps-unlock-screen'),
+    unlockScreenBtn: document.getElementById('dapps-unlock-screen-btn'),
+    open: document.getElementById('dapps-open'),
+    openLog: document.getElementById('dapps-open-log'),
+    log: document.getElementById('dapps-log'),
+    logEarlier: document.getElementById('dapps-log-earlier'),
     sheet: document.getElementById('sidebar-dapp-sheet'),
     title: document.getElementById('dapp-sheet-title'),
     key: document.getElementById('dapp-sheet-key'),
@@ -1052,11 +1220,15 @@ export function initDappsUi() {
     switchToDappsTab();
     openSidebarForConsent();
     if (currentPrompt && currentPrompt.token && lastSiteState?.promptWaiting) showCurrentSheet();
-    else if (lastSiteState?.pending) showPendingNotice(lastSiteState.key);
+    // §10.7: before the first unlock the indicator opens the pane on its unlock screen.
+    else if (lastSiteState?.pending && !paneSealed) showPendingNotice(lastSiteState.key);
   });
 
   els.openLauncher.addEventListener('click', () => openInternal('freedom://dapps'));
   els.openFiles.addEventListener('click', () => openInternal('freedom://files'));
+  els.openLog?.addEventListener('click', () => openInternal('freedom://dapps/log'));
+  els.logEarlier?.addEventListener('click', () => openInternal('freedom://dapps/log'));
+  els.unlockScreenBtn?.addEventListener('click', () => raiseUnlock('Freedom'));
   els.toggleDev.addEventListener('change', async () => {
     // SPEC §6.11: turning the developer setting on widens; it prompts for unlock.
     if (els.toggleDev.checked) {
@@ -1087,12 +1259,13 @@ export function initDappsUi() {
     await api().setAgentAccess({ add: { enabled: els.toggleAgentAdd.checked } });
     refreshSummary();
   });
-  els.toggleIndicator.addEventListener('change', async () => {
-    await saveSetting({ dappsShowIndicator: els.toggleIndicator.checked });
-    paintIndicator(lastSiteState);
-  });
+  initSections();
 
-  document.addEventListener('navigation-completed', () => refreshSiteState());
+  // The list marks dapps connected in an open tab: it follows navigation.
+  document.addEventListener('navigation-completed', () => {
+    refreshSiteState();
+    if (isSidebarVisible()) refreshSummary();
+  });
   document.addEventListener('active-tab-changed', () => {
     // §6.7: switching tabs hides a sheet bound to another tab (the request
     // keeps waiting) and brings back the one bound to the tab switched to.
@@ -1121,18 +1294,6 @@ export function initDappsUi() {
     )
       answer({ outcome: 'decline' });
   });
-  window.addEventListener('settings:updated', (e) => {
-    settingsCache = e.detail || settingsCache;
-    paintIndicator(lastSiteState);
-  });
-  window.electronAPI
-    ?.getSettings?.()
-    .then((s) => {
-      settingsCache = s || {};
-      paintIndicator(lastSiteState);
-    })
-    .catch(() => {});
-
   refreshSiteState();
   refreshSummary();
   pushDebug('[dapps] UI ready');

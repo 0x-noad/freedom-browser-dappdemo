@@ -13,8 +13,10 @@ jest.mock('./tabs.js', () => ({
 }));
 
 const mockIsAddedDapp = jest.fn(() => false);
+const mockActivateDappsTabFor = jest.fn();
 jest.mock('./dapps-tab.js', () => ({
   isAddedDapp: (...args) => mockIsAddedDapp(...args),
+  activateDappsTabFor: (...args) => mockActivateDappsTabFor(...args),
 }));
 
 jest.mock('./wallet-ui.js', () => ({
@@ -554,6 +556,57 @@ describe('feed writes with a locked vault', () => {
       expect(error).toMatchObject({ code: 4001 });
       expect(window.swarmProvider.execute).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('sealed: an added dapp waits on the session unlock first (SPEC §6.11)', () => {
+  let setupSwarmProvider;
+  let showSwarmPublishApproval;
+
+  beforeAll(async () => {
+    ({ setupSwarmProvider } = require('./swarm-provider.js'));
+    ({ showSwarmPublishApproval } = require('./wallet-ui.js'));
+    await flush();
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.swarmManifest.check.mockResolvedValue({ kind: 'fresh' });
+    window.swarmPermissions.getPermission.mockResolvedValue({ origin: 'app.eth', autoApprove: { publish: true } });
+    window.swarmProvider.execute.mockResolvedValue({ result: { ok: true } });
+  });
+
+  afterAll(() => {
+    delete window.dapps;
+    mockIsAddedDapp.mockImplementation(() => false);
+  });
+
+  const send = async (method, params = {}) => {
+    const webview = setUp(setupSwarmProvider);
+    sendRequest(webview, { id: 1, method, params });
+    for (let i = 0; i < 6; i += 1) await flush();
+    return responsesSentTo(webview).map(([, payload]) => payload);
+  };
+
+  test('a dismissed unlock is the call answered 4100 locked: nothing is shown or forwarded', async () => {
+    mockIsAddedDapp.mockImplementation(() => true);
+    const locked = { code: 4100, message: 'The identity vault is locked', data: { reason: 'locked' } };
+    window.dapps = { ...detailsWith(['swarm:publish']), awaitUnseal: jest.fn().mockResolvedValue({ error: locked }) };
+    const [{ error }] = await send('swarm_publishData', { data: 'x' });
+    expect(error).toMatchObject({ code: 4100, data: { reason: 'locked' } });
+    expect(window.dapps.awaitUnseal).toHaveBeenCalledTimes(1);
+    expect(showSwarmPublishApproval).not.toHaveBeenCalled();
+    expect(window.swarmProvider.execute).not.toHaveBeenCalled();
+  });
+
+  test('a public read never asks; a site without a record never asks', async () => {
+    mockIsAddedDapp.mockImplementation(() => true);
+    window.dapps = { ...detailsWith(['swarm:publish']), awaitUnseal: jest.fn().mockResolvedValue({}) };
+    await send('swarm_readData', { reference: 'a'.repeat(64) });
+    expect(window.dapps.awaitUnseal).not.toHaveBeenCalled();
+    mockIsAddedDapp.mockImplementation(() => false);
+    await send('swarm_publishData', { data: 'x' });
+    expect(window.dapps.awaitUnseal).not.toHaveBeenCalled();
   });
 });
 
