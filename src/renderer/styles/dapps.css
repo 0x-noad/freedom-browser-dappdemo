@@ -67,6 +67,16 @@
   flex-direction: column;
 }
 
+/* The pane is a sibling of #sidebar-identity (it has to work before a vault
+   exists), and that container asks for the sidebar's whole height. Once a
+   vault exists both are on screen, and the pane would be left a strip as
+   tall as its padding. While the pane shows, the identity container, whose
+   own panels are all hidden then, takes no room. */
+.sidebar-content:has(#tab-dapps:not(.hidden)) #sidebar-identity {
+  flex: none;
+  height: auto;
+}
+
 .dapps-open[hidden] {
   display: none;
 }

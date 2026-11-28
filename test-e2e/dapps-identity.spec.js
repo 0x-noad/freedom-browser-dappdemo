@@ -137,6 +137,14 @@ test.describe('with an identity vault', () => {
     await expect(window.locator('[data-test="dapps-unlock-screen"]')).toHaveJSProperty('hidden', false);
     await expect(window.locator('#dapps-open')).toHaveJSProperty('hidden', true);
     await expect(window.locator('[data-test="dapps-identity-screen"]')).toHaveJSProperty('hidden', true);
+    // With a vault the wallet's identity container is on screen beside the
+    // pane: the pane still gets the sidebar's height, not a strip of it.
+    await window.locator('#dapp-indicator').click();
+    await expect(window.locator('.sidebar-tab[data-tab="dapps"]')).toHaveClass(/active/);
+    await expect(window.locator('[data-test="dapps-unlock-screen-btn"]')).toBeVisible();
+    const paneBox = await window.locator('#tab-dapps').boundingBox();
+    const sidebarBox = await window.locator('.sidebar-content').boundingBox();
+    expect(paneBox.height).toBeGreaterThan(sidebarBox.height * 0.9);
 
     // A site without a record still gets the sheet, drawn over that screen;
     // the unlock prompt is part of its Add (§6.4, §6.11): the grant follows the unlock.
