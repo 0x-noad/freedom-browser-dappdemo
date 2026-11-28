@@ -40,7 +40,7 @@
     <h2>Manual checks</h2>
     <ol class="manual">
       <li>The consent sheet showed one Safe row with its string verbatim and no always-allow toggle.</li>
-      <li>The details page has a <b>Safe</b> section showing usage of 64 MB and the key count, the list of keys with kind, size and date, <b>Delete</b> per key, <b>Delete all</b>, <b>Export</b>, and the capability row with enabled and revoke. No value is displayed.</li>
+      <li>The details page has a <b>Safe</b> tile showing the bytes used and the key count (of 64 MB and 1000 keys on hover) and <b>Export</b>; under <b>Keys</b>, the list of keys with kind and size (the date on hover), <b>Delete</b> per key and <b>Delete all</b>; under <b>Permissions</b>, its row with a switch. No value is displayed.</li>
       <li>With the identity vault locked, the Safe section shows usage and <b>Unlock</b> in place of the key list and of Export; pressing <b>Run</b> here shows the unlock prompt on the first safe call and the run completes after unlock. Dismissing the prompt makes the call fail with <code>4100 locked</code>, and a second call fails at once without a prompt.</li>
       <li>This page polls <code>safe_getQuota</code> every 20 s (the line under the buttons); left idle, the vault still locks on schedule: the page’s calls never postpone it.</li>
       <li>After a run, with one key under <code>check/</code> written again from the console (<code>dapp.safe.set({ key: 'check/x', value: 1 })</code>), deleting it on the details page shows <code>safe:changed: deleted</code> under the buttons (the run leaves one subscription live).</li>

@@ -103,7 +103,11 @@ async function approveWrite(webview, permissionKey, method, params, show) {
     // dapp activity log; main names the dapp and the target (never a body).
     // A prompt that was busy, or withdrawn with its document, was not answered.
     const refused = err?.code === 4001 && !err.busy && !err.unanswered;
-    if (refused && isAddedDapp(permissionKey) && window.dapps?.noteRefused) {
+    // The details page's Allow Freedom Agent control is off for this dapp:
+    // main refused the prompt without drawing it (4100 agent_custody). It is
+    // recorded as a declined custody prompt is.
+    const refusedBySetting = err?.code === 4100 && err?.data?.reason === 'agent_custody';
+    if ((refused || refusedBySetting) && isAddedDapp(permissionKey) && window.dapps?.noteRefused) {
       const names = {};
       for (const k of ['rid', 'issueId', 'patchId'])
         if (typeof params?.[k] === 'string') names[k] = params[k];

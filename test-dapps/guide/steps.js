@@ -53,6 +53,8 @@
     'pane.sealed': 'the unlock screen alone, until the first unlock',
     'pane.log': 'the Session log section',
     'log.page': 'freedom://dapps/log',
+    'log.filters': 'the log page’s search, Type and Provider dropdowns',
+    'log.export': 'the log page’s Export, as JSON lines',
     'pane.list': 'the dApps list: a state dot over each icon, DEV tags',
     'pane.cap': 'Total dApp storage',
     'pane.locked': 'locked after the first unlock: the pane stays open',
@@ -93,38 +95,40 @@
     'notice.missing': 'Error reading this dApp: no manifest',
     'notice.invalid': 'Error reading this dApp: an invalid manifest',
     'launcher.empty': 'No dApps yet',
-    'launcher.tiles': 'tiles, and the Development heading',
-    'launcher.badges': 'one badge at most per tile',
-    'details.title': 'title bar and Launch',
-    'details.dapp': 'the Dapp section',
+    'launcher.tiles': 'tiles: the icon with its state dot, then name, key and version; DEV tags, no heading',
+    'launcher.search': 'the launcher’s search, Log and Files',
+    'launcher.dots': 'the state dot on a tile’s icon, and no badge',
+    'details.title': 'the title band: state dot, signed tag, key with a copy button, Pause, Launch',
+    'details.dapp': 'the About tile',
     'details.links': 'homepage, source and author links',
-    'details.rows': 'capability rows: enabled, always allow, Revoke',
-    'details.pause': 'Enabled, for the whole dapp',
-    'details.activity': 'the activity log by visit, its filter and Clear',
+    'details.rows': 'Permissions: a switch per row, Auto-approve where eligible',
+    'details.pause': 'Pause and Resume, for the whole dApp',
+    'details.activity': 'the Activity log: the latest visits, and Session log ↗',
     'details.pending': 'the pending line',
-    'details.safe': 'the Safe section',
-    'details.safe-locked': 'the Safe section while locked',
-    'details.files': 'the Files section and the allowance',
-    'details.swarm': 'the Swarm section',
-    'details.radicle': 'the Radicle section',
-    'details.unknown-provider': 'a section for a provider this browser lacks',
-    'details.wallet': 'the Wallet section',
+    'details.safe': 'the Safe tile',
+    'details.safe-locked': 'the Safe tile while locked',
+    'details.files': 'the Files tile and the allowance',
+    'details.swarm': 'the Swarm tile',
+    'details.radicle': 'the Radicle tile',
+    'details.unknown-provider': 'a provider this browser lacks: no tile and no row',
+    'details.wallet': 'the Wallet tile',
     'details.previous-build': 'data held from a previous build',
     'details.previous-identity': 'data of a previous identity',
-    'details.remove': 'Remove dApp and Export its data on the details page',
+    'details.settings': 'Settings on the details page: Allow Freedom Agent control, Export, Remove',
+    'details.agent-control': 'Allow Freedom Agent control off: refused on a tab the Agent holds',
+    'details.remove': 'Remove this dApp and Export this dApp’s data, in Settings',
     'details.not-found': 'No such dapp',
     'explorer.empty': 'No files yet',
-    'explorer.list': 'the list, sort and filters',
-    'explorer.inspector': 'the inspector',
-    'explorer.mark': 'Share and Make private',
-    'explorer.export': 'Export',
+    'explorer.list': 'one table: search, Author and Visibility, a heading sorts',
+    'explorer.inspector': 'a file’s facts on its name',
+    'explorer.mark': 'Make private and Make shared, for the ticked rows',
+    'explorer.export': 'Export: the ticked files, or a choice when none is',
     'explorer.delete': 'Delete and its confirm',
-    'explorer.add': 'Add files',
+    'explorer.add': 'Add',
     'explorer.location': 'local, Swarm, dApp-reported',
-    'explorer.dev': 'the Development heading',
-    'explorer.storage': 'the cap and the allowances',
-    'explorer.agent': 'the Agent switches',
-    'explorer.sealed': 'the unlock screen alone while sealed',
+    'explorer.dev': 'DEV tags on a dev author, and the development pool’s usage',
+    'explorer.storage': 'the pool’s usage line',
+    'explorer.sealed': 'the locked screen alone while sealed',
     'explorer.previous-build': 'Previous build rows',
     'explorer.previous-identity': 'the previous identity entry',
     'shipped.swarm-manage': 'Managed in dApps',
@@ -172,7 +176,7 @@
           ],
           do: ['On one of them press **Create identity**, then close the setup.'],
           see: [
-            'Each shows **Identity needed**, “Create an identity to use dApps” and **Create identity**, and nothing else: no list, no figure, no control.',
+            'Each shows a key, **Identity needed**, “Create an identity to use dApps” and **Create identity**, centred, and nothing else: no page title, no list, no figure, no control.',
             'The button opens the same identity setup; closed unfinished, the page keeps its screen.',
           ],
         },
@@ -227,8 +231,8 @@
           ],
           do: ['Look at both, then go back to the Prompt lab’s tab.'],
           see: [
-            'dApps: “No dApps yet”.',
-            'Files: “No files yet”, with **Add files…** on.',
+            'dApps: “0 dApps”, a search field, **Log** and **Files**, and “No dApps yet”.',
+            'Files: “0 files · 0 B of 8 GB”, and “No files yet”, with **Add** and **Export** on the right.',
             'Back on the Prompt lab’s tab the sheet is still open.',
           ],
         },
@@ -547,16 +551,19 @@
         {
           id: 'log-page',
           title: 'The log page',
-          covers: ['log.page'],
+          covers: ['log.page', 'log.filters', 'log.export'],
           open: [{ label: 'freedom://dapps/log', url: 'freedom://dapps/log' }],
           do: [
-            'Filter by a dapp, by type and by provider, then set the filters back to All.',
-            'Press **Clear** and confirm.',
+            'Type a dApp’s name in the search, then part of its key, then a method name such as `files_write`; empty it.',
+            'Open **Type** and pick each in turn; open **Provider** and pick Files; set both back to All.',
+            'Press **Export** and choose where to save. Press **Clear all** and confirm.',
           ],
           see: [
-            'Every session, newest first, each under its **new session** line and drawn as in the pane.',
-            'The filters narrow the rows; a removed dapp’s rows stay, tagged “removed”.',
-            'Clear asks first, then leaves one “log cleared” row under the current session. It never asks for an unlock.',
+            '“← All dApps”, **Session log**, “Kept 90 days”. Every session, newest first, each in its own box under its **new session** line and drawn as in the pane.',
+            'Type lists All, dApp, Change, Agent and Session, each with its colour dot; Provider lists All, Safe, Files, Swarm and Radicle, each with its icon. There is no dApp filter: the search finds a dApp by its name or its key, and a row by its text.',
+            'The filters narrow the rows, and a session with nothing left is not shown; a removed dApp’s rows stay, tagged “removed”.',
+            'Export writes a `.jsonl` file: one JSON object a line, each session’s line, then its visits and entries, oldest first. The log then has a “session log exported” row.',
+            'Clear all asks first, then leaves one “log cleared” row under the current session. Neither Export nor Clear all asks for an unlock.',
           ],
         },
         {
@@ -602,69 +609,82 @@
         {
           id: 'launcher',
           title: 'The launcher',
-          covers: ['launcher.tiles', 'explorer.dev'],
+          covers: ['launcher.tiles', 'launcher.search', 'launcher.dots'],
           open: [{ label: 'freedom://dapps', url: 'freedom://dapps' }],
+          do: [
+            'Type part of a name, then part of a key, in **Search dApps…**; empty it.',
+            'Press **Log**, come back with “← All dApps”, press **Files**.',
+          ],
           see: [
-            'One tile per dapp with icon, name, key and version; the Prompt lab has a letter for an icon.',
-            'Test dapps sit under **Development**; the Swarm and IPFS ones above it.',
+            'The number of dApps under the title. One tile per dApp, four across on a wide window: a large icon on the left, then its name, its key and its version, a line each; the Prompt lab has a letter for an icon.',
+            'A dApp open in a tab has a purple dot on its icon; one open in no tab has none. No badge and no provider icons on a tile.',
+            'Test dApps carry a yellow **DEV** tag beside the version and come after the Swarm and IPFS ones, with no heading.',
+            'The search narrows the tiles; with none left it says “No dApp matches”.',
+            '**Log** opens the session log in this tab; **Files** opens freedom://files in a new one.',
             'A tile opens the details page and does nothing else.',
           ],
         },
         {
           id: 'details-dapp',
-          title: 'Title bar and Dapp section',
-          covers: ['details.title', 'details.dapp', 'details.links'],
+          title: 'Title band and About',
+          covers: ['details.title', 'details.dapp', 'details.links', 'details.settings'],
           open: [
             { label: 'Details of Changing dapp', details: 'changing' },
             { label: 'Details of Signed check', details: 'signed' },
           ],
-          do: ['Press **Launch**.', 'Click the homepage, the source and the author’s address.'],
+          do: [
+            'Press the copy button beside the key and paste somewhere.',
+            'Press **Launch**.',
+            'Click the homepage, the source and the author’s address.',
+          ],
           see: [
-            'Icon, name, key, the description as the dapp’s own words.',
-            'Version, root reference, signing key or the unsigned warning, when it was added.',
-            'Links are shown in full and open a new tab only when clicked. The `rad:` source opens Freedom’s repository page.',
-            'The sections come in the order Dapp, Safe, Files, Swarm, Radicle, Remove.',
+            'One screen, no tabs. “← All dApps”, then the band: the icon with its state dot, the name with a green **signed** or a red **unsigned** tag (and **DEV**), the key with a copy button; on the right **Pause** and **Launch**. No Remove in the band.',
+            'Left, a column of tiles, each headed by a tag: **About** first (Description as the dApp’s own words, Version, and where known Build and Signed by with copy buttons, Homepage ↗, Source ↗, Author), then a tile for each provider the dApp holds something under, and **Wallet** last while one is connected.',
+            'Right: **Permissions**, **Activity log** and **Settings**, each under a small grey heading. Settings has three rows: **Allow Freedom Agent control**, **Export this dApp’s data** and **Remove this dApp**.',
+            'Links are cut short on the page, show whole on hover, and open a new tab only when clicked. The `rad:` source opens Freedom’s repository page.',
           ],
         },
         {
           id: 'details-rows',
-          title: 'Capability rows',
+          title: 'Permissions',
           covers: ['details.rows'],
           open: [
             { label: 'Details of Prompt lab', details: 'prompts' },
             { label: 'Prompt lab', dapp: 'prompts' },
           ],
           do: [
-            'Untick **enabled** on `files:own` and write from the page; tick it again.',
-            'Tick and untick **always allow** on a Swarm row.',
-            '**Revoke** `files:read`.',
+            'Press the (i) on “Store files on this device”.',
+            'Switch “Store files on this device” off and write from the Prompt lab; switch it on again and write.',
+            'Tick and untick **Auto-approve** on a Swarm row. Switch that row off and look at its checkbox.',
           ],
           see: [
-            'Off: the write fails with `4100 disabled`. On: it works without a sheet.',
-            'The Safe and Files rows have no always allow.',
-            'A revoked row stays listed as “Not granted.”',
+            'One row per permission the dApp holds: the provider’s tag, the permission in words (with an (i) where it has more to say, opening a blue note under the row), and a switch. Every Swarm and Radicle row has a muted **Auto-approve** checkbox just left of its switch; the Safe and Files rows have none.',
+            'Off: the row stays, muted, the grant is gone and the write fails with `4100 unauthorized`. On: it is granted again at once, with no sheet, and the write works.',
+            'A row switched off has its Auto-approve unticked, dimmed and inert; switched on again it starts unticked.',
+            'A permission the manifest declares and you never granted is not listed.',
           ],
         },
         {
           id: 'details-unknown',
-          title: 'A section for a missing provider',
+          title: 'A provider this browser lacks',
           covers: ['details.unknown-provider'],
           open: [{ label: 'Details of Prompt lab', details: 'prompts' }],
           see: [
-            'A `camera` section after the known ones: “This browser does not have this provider.”',
+            'The Prompt lab’s manifest names a `camera` provider. The page has no tile and no Permissions row for it: nothing is held under it. (The consent sheet is where it shows, tagged Other.)',
           ],
         },
         {
           id: 'details-pause',
-          title: 'Enabled, for the whole dapp',
-          covers: ['details.pause', 'launcher.badges'],
+          title: 'Pause, for the whole dApp',
+          covers: ['details.pause', 'launcher.dots'],
           open: [
             { label: 'Details of Files check', details: 'files' },
             { label: 'freedom://dapps', url: 'freedom://dapps' },
           ],
-          do: ['Untick **enabled** in the Dapp section, look at the launcher, tick it again.'],
+          do: ['Press **Pause** in the band, look at the launcher, press **Resume**.'],
           see: [
-            'A **paused** tag on the page, a “paused” badge on the tile, a grey **dApp** label on the dapp’s tab.',
+            'The button reads **Resume**; the dot on the icon, in the band and on the tile, is yellow and says “Paused” on hover; the **dApp** label on the dApp’s tab is yellow.',
+            'Resumed, the dot is purple again while the dApp is open in a tab.',
           ],
         },
         {
@@ -673,12 +693,12 @@
           covers: ['details.activity'],
           open: [{ label: 'Details of Prompt lab', details: 'prompts' }],
           do: [
-            'Write a file and set a safe value from the Prompt lab, look, choose a provider in the filter, then press **Clear**.',
+            'Write a file and set a safe value from the Prompt lab, look, click a visit’s line, then press **Session log ↗**.',
           ],
           see: [
-            'The entries are grouped by visit, newest first. File writes name the file, its mark and size. Safe writes never name a key.',
-            'Each line says how it was answered: by its grant, always allow, you approved, you refused.',
-            'Clear empties this list and nothing else: the same entries are still in the session log.',
+            'The latest visits, newest first, in a terminal box as the session log draws them: the time, **dapp**, “visit”, the number of calls and when (“today, 14:02 to now”). The latest is open; a line opens to its calls.',
+            'File writes name the file, its mark and size. Safe writes never name a key. Each call says how it was answered where that was not simply its grant: always allow, you approved, refused.',
+            'There is no filter and no Clear here: **Session log ↗** opens freedom://dapps/log in a new tab, where the whole history is.',
           ],
         },
         {
@@ -696,7 +716,7 @@
       steps: [
         {
           id: 'safe-section',
-          title: 'The Safe section',
+          title: 'The Safe tile',
           covers: ['details.safe'],
           open: [
             { label: 'Safe check', dapp: 'safe' },
@@ -707,8 +727,8 @@
             'In its console or from the Prompt lab set a few values, then open the details page of each.',
           ],
           see: [
-            'Usage of 64 MB and of 1000 keys.',
-            'Keys with kind, size and date; no value anywhere.',
+            'A **Safe** tile: the bytes used and the number of keys, with **Export** on the right.',
+            '**Keys** opens the list: each key with its kind and size (its date on hover) and **Delete**, then **Delete all**; no value anywhere.',
             'No Safe entry in freedom://files.',
           ],
         },
@@ -722,8 +742,8 @@
           ],
           do: [
             'Press **Set a value** and **Set bytes** on the page.',
-            '**Export** to a folder of yours, open it.',
-            '**Delete** one key, then **Delete all**.',
+            '**Export** in the Safe tile to a folder of yours, open it.',
+            'Open **Keys**, **Delete** one key, then **Delete all**.',
           ],
           see: ['The folder holds one file per key and an `index.json`.', 'Delete all asks first.'],
         },
@@ -743,16 +763,17 @@
           ],
           do: [
             'Press **Seed sample files** on Files check.',
-            'Try every sort, the author filter and the mark filter.',
+            'Click each column heading, twice. Type in **Search files…**. Open **Author** and **Visibility** and pick one of each, then All.',
           ],
           see: [
-            'Author, visibility, type, size, date and location for every file, private ones included.',
-            'Files of test dapps sit under **Development**.',
+            'One table across the page: a tick box, Name, Author (a small icon and the dApp’s name), Visibility (a padlock and “private”, or “shared”), Location, Added and Size, for every file, private ones included, newest first.',
+            'Under the title, the pool’s usage (“n files · used of 8 GB”) and beside it, after a **DEV** tag, the development pool’s. Files of test dApps are in the same table, each with **DEV** beside its author.',
+            'A heading sorts by its column and shows an arrow; clicking it again turns the order. The search matches a file’s name and its author. No inspector, no Storage and no Freedom Agent section on the page.',
           ],
         },
         {
           id: 'files-inspector',
-          title: 'The inspector and the location',
+          title: 'A file’s facts and its location',
           covers: ['explorer.inspector', 'explorer.location'],
           open: [
             { label: 'Prompt lab', dapp: 'prompts' },
@@ -760,16 +781,16 @@
           ],
           do: [
             'Press **Write a picture** and **Record a publication** on the Prompt lab.',
-            'Click `picture.png` in the explorer.',
+            'Rest the pointer on `picture.png` in the explorer.',
           ],
           see: [
-            'Location “Swarm (dApp-reported)”.',
-            'The inspector shows the file’s facts and a Swarm group with the reference and a link that opens only when clicked.',
+            'Location “Swarm · dApp-reported”.',
+            'The name’s tooltip has the file’s type, its CID, its dates and the Swarm reference, marked dApp-reported.',
           ],
         },
         {
           id: 'files-mark',
-          title: 'Share and make private',
+          title: 'Make private and make shared',
           covers: ['explorer.mark'],
           open: [
             { label: 'Files check', dapp: 'files' },
@@ -778,11 +799,14 @@
           ],
           do: [
             'Add the Shared reader, press **Watch for changes** and **List**.',
-            'In the explorer press **Make private** on a shared file, list again, then **Share** it.',
+            'In the explorer tick a shared file of Files check and press **Make private**; list again; tick it and press **Make shared**.',
+            'Tick a file you added yourself alone and look at the two buttons.',
           ],
           see: [
+            'While a row is ticked the toolbar shows “n selected”, a red **Delete**, **Make private** and **Make shared**, then a divider before **Add** and **Export**. With nothing ticked they are gone.',
             'The reader sees shared files only, with the author’s key.',
             'A file made private disappears for the reader, with a `deleted` event; shared again it returns.',
+            'Files you or Freedom Agent added are always shared: with only such files ticked both buttons are off.',
           ],
         },
         {
@@ -791,10 +815,11 @@
           covers: ['explorer.export', 'explorer.delete'],
           open: [{ label: 'freedom://files', url: 'freedom://files' }],
           do: [
-            'Export one file from its row. Tick three and press **Export**.',
+            'With nothing ticked press **Export** and pick “All n files”. Tick three and press **Export**.',
             'Tick two, one of them shared, and press **Delete**.',
           ],
           see: [
+            'With nothing ticked Export asks which: all the files, or the ones shown when a filter or the search is on. With rows ticked it exports those.',
             'The export folder has the files and an `index.json` naming author, mark, type and CID.',
             'The confirm says dapps reading a shared file will see it go.',
           ],
@@ -804,9 +829,9 @@
           title: 'Add files',
           covers: ['explorer.add'],
           open: [{ label: 'freedom://files', url: 'freedom://files' }],
-          do: ['Press **Add files…** and pick a text file and a picture of yours.'],
+          do: ['Press **Add** and pick a text file and a picture of yours.'],
           see: [
-            'They are listed above **Development** with author `user`, shared, and no mark button.',
+            'They are listed with author “You”, shared, without a **DEV** tag, and count in the pool’s usage line.',
           ],
         },
         {
@@ -818,11 +843,11 @@
             { label: 'Details of Files check', details: 'files' },
           ],
           do: [
-            'Follow **Set on the details page** for a dapp, change its allowance to 2 GB and back.',
+            'On the details page look at the **Files** tile, follow its “n files ↗”, come back and change **Allowance** to 2 GB and back.',
           ],
           see: [
-            'The cap says where it is set. Each dapp shows its use of its allowance.',
-            'The details page splits use into shared and private; the choices are 1, 2, 4 and 8 GB.',
+            'The explorer’s line under the title has the pool’s use of the cap; the cap is set in the dApps pane.',
+            'The tile shows what the dApp uses of its allowance with a meter, the number of files (a link into the explorer, filtered to this dApp) and the split into shared and private; the allowance’s choices are 1, 2, 4 and 8 GB.',
           ],
         },
       ],
@@ -958,9 +983,9 @@
           covers: ['details.safe-locked'],
           open: [{ label: 'Details of Prompt lab', details: 'prompts' }],
           act: [{ label: 'Lock the identity', action: 'lock' }],
-          do: ['Press the action and look. Press **Unlock** in the Safe section.'],
+          do: ['Press the action and look. Press **Unlock** in the Safe tile.'],
           see: [
-            'Safe: usage, **Unlock** and **Delete all**, no keys and no Export. Files and Activity are unaffected.',
+            'Safe: usage and **Unlock** in place of Export; **Keys** has **Delete all** and no key. Files and the Activity log are unaffected.',
           ],
         },
         {
@@ -974,8 +999,8 @@
           ],
           act: [{ label: 'Lock the identity', action: 'lock' }],
           do: [
-            'Lock before each: always allow on; **Resume** after a pause; an Agent switch on; a higher allowance; a higher cap; **Share** on a private file; **Add** on a sheet with a new row.',
-            'While locked: always allow off, revoke, pause, make private, delete, Remove dApp.',
+            'Lock before each: Auto-approve on; a permission’s switch on; **Allow Freedom Agent control** on; **Resume** after a pause; an Agent switch on; a higher allowance; a higher cap; **Make shared** on a private file; **Add** on a sheet with a new row.',
+            'While locked: Auto-approve off, a permission’s switch off, Allow Freedom Agent control off, pause, make private, delete, Remove this dApp.',
           ],
           see: [
             'Each of the first list shows the unlock prompt, and dismissing it changes nothing.',
@@ -998,7 +1023,7 @@
           ],
           see: [
             'Before the unlock: the **dApp** label is orange (“Locked”), and the pane shows the unlock screen and nothing else: a padlock, **Locked**, “Unlock your identity to use dApps” and **Unlock**; no banner, no list, no settings.',
-            'Files and the details page show the same unlock screen and nothing else: no figures.',
+            'Files and the details page show the same screen, centred and with no page title, and nothing else: no figures.',
             'The unlock prompt shows over the pane’s unlock screen; dismissed, the write fails with `4100 locked` and the unlock screen is still there.',
             'Unlocked, the write completes, the label turns purple, every surface opens, and the session log starts with **new session**.',
           ],
@@ -1018,7 +1043,7 @@
             'notice.references',
             'banner.update',
             'indicator.orange',
-            'launcher.badges',
+            'launcher.dots',
             'details.pending',
           ],
           open: [
@@ -1090,7 +1115,7 @@
         {
           id: 'update-newer',
           title: 'An update for a newer Freedom',
-          covers: ['launcher.badges', 'details.dapp', 'banner.needs-newer'],
+          covers: ['launcher.dots', 'details.dapp', 'banner.needs-newer'],
           open: [
             { label: 'Changing dapp', dapp: 'changing' },
             { label: 'freedom://dapps', url: 'freedom://dapps' },
@@ -1105,14 +1130,14 @@
           ],
           do: ['Reload, **Review**, **OK**.'],
           see: [
-            'The notice carries the tag, the tile the badge, the details page “9 or newer” with a mark.',
+            'The notice carries the tag, the tile a red dot, the details page’s About tile “Needs spec 9 or newer” with a mark.',
             'Once approved the banner and the label are red: “Update Freedom”, “Requires Freedom BrowserSpec v9.”.',
           ],
         },
         {
           id: 'update-missing',
           title: 'The manifest goes missing',
-          covers: ['notice.missing', 'banner.error-reading', 'indicator.red', 'launcher.badges', 'details.pending'],
+          covers: ['notice.missing', 'banner.error-reading', 'indicator.red', 'launcher.dots', 'details.pending'],
           open: [
             { label: 'Changing dapp', dapp: 'changing' },
             { label: 'freedom://dapps', url: 'freedom://dapps' },
@@ -1131,14 +1156,14 @@
           see: [
             'The banner and the label are red: “Error reading this dApp”, with no other line and no arrow button; its three icon buttons still work.',
             'The label opens the notice, titled “Error reading this dApp”, “can’t be read” under the name: a red box “Its new build has no manifest. Nothing runs until a valid build arrives.”, then Permissions “kept, unused” and Auto-approve “turned off”.',
-            '**Settings ↗** opens the dApp’s details page in a new tab; **Dismiss** closes the notice. The tile says “manifest missing”.',
+            '**Settings ↗** opens the dApp’s details page in a new tab, which says above Permissions that the current build has no valid manifest; **Dismiss** closes the notice. The tile’s dot is red, “Error reading this dApp”.',
             'Calls fail with `4100 no_manifest`.',
           ],
         },
         {
           id: 'update-invalid',
           title: 'The manifest is invalid',
-          covers: ['notice.invalid', 'banner.error-reading', 'launcher.badges'],
+          covers: ['notice.invalid', 'banner.error-reading', 'launcher.dots'],
           open: [
             { label: 'Changing dapp', dapp: 'changing' },
             { label: 'freedom://dapps', url: 'freedom://dapps' },
@@ -1201,7 +1226,7 @@
         {
           id: 'key-change',
           title: 'Another key',
-          covers: ['notice.key-change', 'banner.key-change', 'indicator.red', 'launcher.badges', 'prompt.remove'],
+          covers: ['notice.key-change', 'banner.key-change', 'indicator.red', 'launcher.dots', 'prompt.remove'],
           open: [
             { label: 'Signed check', dapp: 'signed' },
             { label: 'freedom://dapps', url: 'freedom://dapps' },
@@ -1239,7 +1264,7 @@
           ],
           see: [
             'The new build cannot read the old safe or the private file.',
-            'A “Previous build” row with **Export** and **Delete** only, in the Safe section and in the explorer.',
+            'A “Previous build” row with **Export** and **Delete** only, in the Safe tile and, under its own heading beneath the table, in the explorer.',
             'The shared file is still in the explorer, now with author `user`.',
           ],
         },
@@ -1300,7 +1325,7 @@
             { label: 'Details of Prompt lab', details: 'prompts' },
           ],
           do: [
-            'Give it the four Swarm rows through **Request everything**, with always allow off on the details page.',
+            'Give it the four Swarm rows through **Request everything**, with Auto-approve unticked on the details page.',
             'Press **Publish**, **Create a feed**, **Write to the feed**, **Sign a chunk**, **Send a message**. Reject one of them. Press the (i) of the publish prompt’s Action.',
           ],
           see: [
@@ -1321,19 +1346,19 @@
           act: [{ label: 'Lock the identity', action: 'lock' }],
           do: [
             'Press **Publish**, switch **Auto-approve** on in the prompt, press its (i), then **Allow**. Publish again.',
-            'On the details page turn always allow on for feeds too, and write to the feed.',
+            'On the details page tick **Auto-approve** on “Create and update Feeds” too, and write to the feed.',
             'Lock and write to the feed.',
           ],
           see: [
             'The (i) says the dApp then publishes without asking, and where to turn it off.',
-            'The second publish asks nothing; the details page shows always allow on for publish, and the session log has the change.',
+            'The second publish asks nothing; the details page shows Auto-approve ticked on “Publish from your node”, and the session log has the change.',
             'No prompt for the feed either, and the activity log says “always allow”.',
             'Locked: the unlock prompt only.',
           ],
         },
         {
           id: 'swarm-details',
-          title: 'The Swarm section and a verified publication',
+          title: 'The Swarm tile and a verified publication',
           needs: 'swarm',
           covers: ['details.swarm', 'explorer.location', 'explorer.inspector'],
           open: [
@@ -1345,8 +1370,8 @@
             'On Swarm check press **Request capabilities**, **Add**, then **Run**, approving each prompt.',
           ],
           see: [
-            'The section lists the publisher identity, the feed and the publish history, with links.',
-            'The published file’s location is “Swarm”, verified by Freedom in the inspector.',
+            'The tile has three rows: **Published** (the number of its files with a Swarm record, a link into freedom://files), **Postage used** (the bytes it published) and **Feed identity** with a copy button. Under them a fold opens to the feed and the publish history, with links.',
+            'The published file’s location is “Swarm”, and its name’s tooltip says “verified by Freedom”.',
           ],
         },
         {
@@ -1369,7 +1394,7 @@
             { label: 'Swarm check', dapp: 'swarm' },
             { label: 'Details of Swarm check', details: 'swarm' },
           ],
-          do: ['Revoke the four Swarm rows, press **swarm_requestAccess** on the page.'],
+          do: ['Switch the four Swarm rows off on the details page, press **swarm_requestAccess** on the page.'],
           see: ['The Dapps sheet with the Swarm rows, never the wallet’s connect prompt.'],
         },
         {
@@ -1416,7 +1441,7 @@
           act: [{ label: 'Restart Freedom', action: 'restart' }],
           open: [{ label: 'Radicle check', dapp: 'radicle' }],
           do: [
-            '**Request capabilities**, **Add** with always allow off.',
+            '**Request capabilities**, **Add**; leave Auto-approve unticked on the details page.',
             'Press **Run**, answering each prompt, then **Write one issue**.',
           ],
           see: [
@@ -1438,12 +1463,12 @@
             'Press **Run** on Radicle check.',
           ],
           see: [
-            'The unseed prompt has no Auto-approve row, and its Action’s (i) says you seeded this repository yourself, so stopping it always asks. It asks even with always allow on.',
+            'The unseed prompt has no Auto-approve row, and its Action’s (i) says you seeded this repository yourself, so stopping it always asks. It asks even with Auto-approve ticked.',
           ],
         },
         {
           id: 'radicle-details',
-          title: 'The Radicle section',
+          title: 'The Radicle tile',
           needs: 'radicle',
           covers: ['details.radicle', 'prompt.remove'],
           open: [
@@ -1452,10 +1477,10 @@
           ],
           do: [
             'After the run the repository is unseeded. Press **Seed the test repository** on the Prompt lab, or run again up to the unseed prompt and reject it.',
-            'Look at that dapp’s details page and press **Remove dApp**, then **Cancel**.',
+            'Look at that dapp’s details page and press **Remove** in its Settings, then **Cancel**.',
           ],
           see: [
-            'The repository this dapp seeded, with **Unseed**.',
+            'A **Radicle** tile: “Seeded 1”, and the repository this dApp seeded, with **Unseed**.',
             'The Remove dApp sheet, in the pane, has a Radicle row “1 seeded repo”, unticked: ticked, the repository stops being seeded.',
           ],
         },
@@ -1468,7 +1493,7 @@
             { label: 'Radicle check', dapp: 'radicle' },
             { label: 'Details of Radicle check', details: 'radicle' },
           ],
-          do: ['Revoke both rows, press **radicle_requestAccess**.'],
+          do: ['Switch both Radicle rows off, press **radicle_requestAccess**.'],
           see: ['The Dapps sheet, never Radicle’s own connect prompt.'],
         },
       ],
@@ -1492,7 +1517,7 @@
           ],
           see: [
             'The wallet’s prompts are unchanged and stay on the Wallet tab.',
-            'A **Wallet** section with the account and the chain, gone after Disconnect.',
+            'A **Wallet** tile, last in the left column: the account in a pill with the chain’s icon and a copy button, and a red **Disconnect**. The tile is gone after Disconnect.',
           ],
         },
       ],
@@ -1506,23 +1531,23 @@
         {
           id: 'agent-switches',
           title: 'The switches',
-          covers: ['pane.agent-switches', 'explorer.agent'],
+          covers: ['pane.agent-switches'],
           open: [{ label: 'freedom://files', url: 'freedom://files' }],
           act: [{ label: 'Connect the scripted Agent', action: 'model' }],
-          do: ['Press the action.', 'Turn both Agent switches on in the pane.'],
-          see: ['The explorer shows the same switches on, and the summary says “read + add”.'],
+          do: ['Press the action.', 'Turn both Agent switches on in the pane’s **Settings**.'],
+          see: ['The switches are in the pane only: freedom://files has none. The session log has a row for each.'],
         },
         {
           id: 'agent-read',
           title: 'List and read',
-          covers: ['agent.tools', 'explorer.agent'],
+          covers: ['agent.tools'],
           open: [{ label: 'freedom://files', url: 'freedom://files' }],
           do: [
-            'Make sure a shared text exists outside Development (Add files).',
+            'Make sure a shared text exists that is not a test dApp’s (Add).',
             'Open the Agent, start a new chat and say “list files”, then “read a file”.',
           ],
           see: [
-            'Shared files only, none from Development.',
+            'Shared files only, none with a **DEV** tag.',
             'The session log in the pane has a blue **Agent** row for the conversation; it opens to each file listed and read, with its author, name, type and size.',
           ],
         },
@@ -1579,12 +1604,31 @@
           covers: ['prompt.per-call-swarm', 'prompt.per-call-radicle', 'prompt.per-call-auto'],
           open: [{ label: 'Details of Prompt lab', details: 'prompts' }],
           do: [
-            'Turn always allow on for publish, then **Publish** in the held tab and reject it.',
+            'Tick **Auto-approve** on “Publish from your node”, then **Publish** in the held tab and reject it.',
             'Open an issue from the held tab.',
           ],
           see: [
-            'It asks in spite of always allow, with the “Agent in control” tag and no Auto-approve row; refusing it is `4100 agent_custody`.',
+            'It asks in spite of Auto-approve, with the “Agent in control” tag and no Auto-approve row; refusing it is `4100 agent_custody`.',
             'The issue prompt shows the issue’s text.',
+          ],
+        },
+        {
+          id: 'agent-control-off',
+          title: 'Allow Freedom Agent control, off',
+          covers: ['details.agent-control', 'details.settings'],
+          open: [
+            { label: 'Details of Prompt lab', details: 'prompts' },
+            { label: 'Prompt lab', dapp: 'prompts' },
+          ],
+          do: [
+            'On the details page, under **Settings**, switch **Allow Freedom Agent control** off.',
+            'In the tab the Agent holds press **Set a value**, **Read the value** and a Files write button.',
+            'In a tab of your own press the same buttons. Then switch the setting on again.',
+          ],
+          see: [
+            'The row reads “Lets Freedom Agent use this dApp on tabs it holds.” and is on until you switch it off.',
+            'Off, in the held tab: each of them fails at once with `4100 agent_custody` and no prompt is drawn. The session log has them as refused (Agent tab), and one line saying safe reads are refused because Freedom Agent control is off for this dApp.',
+            'In your own tab everything works as before. On again, the held tab asks as it did.',
           ],
         },
         {
@@ -1659,8 +1703,8 @@
             { label: 'freedom://files', url: 'freedom://files' },
           ],
           do: [
-            'Press **Export its data…** and choose a folder.',
-            'Press **Remove dApp**, look at the sheet in the pane, then **Remove** with the shared files kept.',
+            'Under **Settings**, press **Export** on “Export this dApp’s data” and choose a folder.',
+            'Press the red **Remove** on “Remove this dApp”, look at the sheet in the pane, then **Remove** with the shared files kept.',
           ],
           see: [
             'The sheet is titled “Remove dApp” and names the dApp. One table: Action “Delete dApp & data”, then a row per thing deleted, each with its provider’s tag, its figures and a checkbox: Safe keys and private files ticked and locked, its shared files unticked.',
@@ -1695,7 +1739,7 @@
           ],
           see: [
             'Without an identity: the pane and every page are the create identity screen, with nothing listed; calls fail with `4100 no_identity`.',
-            'With the new one: the dapps are listed again; “From a previous identity” in the Safe section and in the explorer, size and **Delete** only.',
+            'With the new one: the dapps are listed again; “From a previous identity” in the Safe tile and, in an amber line above the table, in the explorer, size and **Delete** only.',
             'With the first one back everything is readable again.',
           ],
         },

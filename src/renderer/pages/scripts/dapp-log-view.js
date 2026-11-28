@@ -134,16 +134,20 @@
     return line;
   }
 
+  /** The answer about safe reads on a tab the Agent held: the user's, or the dapp's Agent control being off. */
+  const safeReadText = (e) =>
+    e.outcome === 'allowed'
+      ? 'you allowed safe reads on this tab'
+      : e.detail?.setting
+        ? 'safe reads refused on this tab: Freedom Agent control is off for this dApp'
+        : 'you refused safe reads on this tab';
+
   /** What Freedom Agent did with a shared file, or the answer about safe reads on a tab it held. */
   function agentEntryRow(e) {
     let line;
     if (e.event === 'safe-read') {
       line = entryLine('safe', 1, [], '');
-      line.appendChild(
-        document.createTextNode(
-          e.outcome === 'allowed' ? ' you allowed safe reads on this tab' : ' you refused safe reads on this tab'
-        )
-      );
+      line.appendChild(document.createTextNode(` ${safeReadText(e)}`));
     } else if (e.detail && Array.isArray(e.detail.patterns)) {
       // A listing is one entry: the patterns asked for and the number of files returned.
       line = entryLine(
@@ -189,6 +193,7 @@
     safe: 'safe exported',
     'held-safe': 'safe of a previous build exported',
     files: 'files exported',
+    log: 'session log exported',
   };
   const NOTICE_RAISED = {
     update: 'update waiting',
@@ -262,6 +267,8 @@
         return `development realm turned ${d.on ? 'on' : 'off'}`;
       case 'dev-wiped':
         return 'development data wiped';
+      case 'agent-control':
+        return `Freedom Agent control turned ${d.on ? 'on' : 'off'}`;
       case 'activity-cleared':
         return 'activity list cleared on its details page';
       case 'log-cleared':
@@ -291,12 +298,27 @@
     return { mark: '', text: row.event };
   }
 
-  /** A visit in words: its calls, and how long it ran ("to now" while it is open). */
-  function visitParts(row) {
+  /** The day of a visit as a details page names it: today, yesterday, or "26 Nov". */
+  function dayWord(t) {
+    const d = new Date(t);
+    const midnight = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((midnight(new Date()) - midnight(d)) / 86400000);
+    if (days === 0) return 'today';
+    if (days === 1) return 'yesterday';
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  }
+
+  /**
+   * A visit in words: its calls, and how long it ran ("to now" while it is
+   * open). `withDay` names the day and the start too ("today, 14:02 to now"),
+   * for a list that is not under a session's own date line.
+   */
+  function visitParts(row, { withDay = false } = {}) {
     const span =
       row.end === null ? 'to now' : row.end === row.time ? '' : `to ${fmtClock(row.end)}`;
     const visits = row.folded ? `${plural(row.visits, 'more visit')} · ` : '';
-    return { text: `${visits}${plural(row.actions, 'call')}`, dim: span };
+    const when = withDay ? `${dayWord(row.time)}, ${fmtClock(row.time)}${span ? ` ${span}` : ''}` : span;
+    return { text: `${visits}${plural(row.actions, 'call')}`, dim: when };
   }
 
   const MARK_CLOSED = '▸';
@@ -310,6 +332,7 @@
     li.dataset.kind = row.kind;
     li.dataset.test = 'dlog-row';
     if (row.dapp?.key) li.dataset.dapp = row.dapp.key;
+    if (row.kind === 'visit') li.dataset.visit = row.id;
     const expandable = row.kind === 'visit' || row.kind === 'agent-conversation' || row.kind === 'agent-custody';
     const head = el(expandable ? 'button' : 'div', 'dlog-row-head');
     head.appendChild(el('span', 'dlog-time', fmtClock(row.time)));
@@ -325,21 +348,23 @@
       markText = parts.mark;
       text = parts.text;
       dim = parts.by ? `· ${parts.by}` : '';
-    } else if (row.kind === 'visit') ({ text, dim } = visitParts(row));
+    } else if (row.kind === 'visit') ({ text, dim } = visitParts(row, opts));
     else if (type === 'change') {
       text = changeText(row);
       dim = `· ${BY[row.by] || row.by}`;
     } else if (type === 'session') text = row.event === 'locked' ? 'identity locked' : 'identity unlocked';
-    if (row.dapp && type !== 'agent') markText = row.dapp.name || row.dapp.key;
+    // A dApp's own activity log names no dApp: each of its rows is marked "visit".
+    const named = Boolean(row.dapp) && type !== 'agent' && !(opts.visitWord && row.kind === 'visit');
+    if (named) markText = row.dapp.name || row.dapp.key;
+    else if (row.kind === 'visit') markText = opts.visitWord || '';
     if (marker || markText) {
       // The marked part takes the type's colour: the dapp's name, or what the Agent held.
       const mark = el('span', 'dlog-dapp');
       if (marker) mark.append(marker, document.createTextNode(' '));
       mark.appendChild(document.createTextNode(markText));
-      if (row.dapp && type !== 'agent')
-        mark.title = row.dapp.added === false ? `${row.dapp.key} (removed)` : row.dapp.key;
+      if (named) mark.title = row.dapp.added === false ? `${row.dapp.key} (removed)` : row.dapp.key;
       what.appendChild(mark);
-      if (row.dapp && type !== 'agent') {
+      if (named) {
         // §10.8: a `dev:` dapp carries the DEV tag wherever it is shown.
         if (row.dapp.realm === 'dev') what.appendChild(el('span', 'dapps-dev-tag dlog-tag', 'DEV'));
         if (row.dapp.added === false) what.appendChild(el('span', 'dlog-dim dlog-tag', 'removed'));
@@ -364,7 +389,12 @@
       marker.textContent = on ? MARK_OPEN : MARK_CLOSED;
       detail.hidden = !on;
       if (on && !detail.childElementCount)
-        detail.appendChild(entriesTable(row.entries, { provider: opts.provider || '' }));
+        detail.appendChild(
+          entriesTable(row.entries, {
+            provider: opts.provider || '',
+            newestFirst: Boolean(opts.newestFirst),
+          })
+        );
       if (opts.onToggle) opts.onToggle(row, on);
     });
     if (opts.expanded?.(row)) head.click();
@@ -372,13 +402,62 @@
     return li;
   }
 
-  /** True when the row passes the log page's filters: by dapp, by type, by provider (§10.9). */
+  /** An entry of a visit or of an Agent group as the search reads it. */
+  function entrySearchText(e) {
+    if (e.type === 'agent')
+      return [
+        e.event,
+        e.event === 'safe-read' ? safeReadText(e) : '',
+        e.author,
+        e.name,
+        e.fileType,
+        list(e.detail?.patterns),
+      ]
+        .filter(Boolean)
+        .join(' ');
+    return [e.action, e.target, detailText(e), e.outcome === 'ok' ? VIA[e.via] : '', badOutcome(e)]
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  /**
+   * Everything a row says, for the log page's search (§10.9): its type word,
+   * its dApp's name and key, the row's own text and its entries' lines.
+   */
+  function rowSearchText(row) {
+    const type = typeOf(row);
+    const parts = [TYPE_WORD[type] || type];
+    if (row.dapp) parts.push(row.dapp.name, row.dapp.key);
+    if (type === 'agent') {
+      const a = agentParts(row);
+      parts.push(a.mark, a.text, a.by);
+    } else if (row.kind === 'visit') {
+      const v = visitParts(row);
+      parts.push(v.text, v.dim);
+    } else if (type === 'change') parts.push(changeText(row), BY[row.by] || row.by);
+    else if (type === 'session') parts.push(row.event === 'locked' ? 'identity locked' : 'identity unlocked');
+    for (const e of row.entries || []) parts.push(entrySearchText(e));
+    return parts.filter(Boolean).join(' ').toLowerCase();
+  }
+
+  /**
+   * True when the row passes the log page's filters (§10.9): by type, by
+   * provider, and a search over the dApp's name and key and the row's text,
+   * every word of it. (`dapp` narrows to one key, for callers that have one.)
+   */
   function rowMatches(row, filter) {
-    const { dapp = '', type = '', provider = '' } = filter || {};
+    const { dapp = '', type = '', provider = '', search = '' } = filter || {};
     if (type && typeOf(row) !== type) return false;
     if (dapp && row.dapp?.key !== dapp) return false;
-    if (provider) return Array.isArray(row.entries) && row.entries.some((e) => e.provider === provider);
-    return true;
+    if (provider && !(Array.isArray(row.entries) && row.entries.some((e) => e.provider === provider)))
+      return false;
+    const words = String(search || '')
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!words.length) return true;
+    const text = rowSearchText(row);
+    return words.every((w) => text.includes(w));
   }
 
   /**
@@ -407,7 +486,17 @@
     return box;
   }
 
-  const api = { sessionElement, rowElement, rowMatches, entriesTable, changeText, fmtBytes, fmtClock, fmtDateTime };
+  const api = {
+    sessionElement,
+    rowElement,
+    rowMatches,
+    rowSearchText,
+    entriesTable,
+    changeText,
+    fmtBytes,
+    fmtClock,
+    fmtDateTime,
+  };
   if (typeof window !== 'undefined') window.DappLogView = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

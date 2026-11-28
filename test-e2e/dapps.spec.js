@@ -391,32 +391,43 @@ test.describe('window.dapp in the development realm', () => {
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
     await expect(dappsPage.locator('[data-test="dapp-tile"]')).toHaveCount(1);
     await dappsPage.screenshot({ path: testInfo.outputPath('launcher.png'), fullPage: true });
-    await expect(dappsPage.locator('[data-test="dapp-tile"] .key')).toHaveText(`dev:core:${port}`);
+    await expect(dappsPage.locator('[data-test="dapp-tile"] .dp-tile-key')).toHaveText(`dev:core:${port}`);
     await dappsPage.locator('[data-test="dapp-tile"]').click();
     await expect(dappsPage.locator('[data-test="dapp-details"]')).toBeVisible();
     await expect(dappsPage.locator('#d-key')).toHaveText(`dev:core:${port}`);
     await expect(dappsPage.locator('[data-test="cap-row-files:own"]')).toBeVisible();
-    // SPEC §10.4: Dapp, then one section per provider in registry order.
-    await expect(dappsPage.locator('[data-test="dapp-section-files"]')).toContainText(
-      '5 B · 1 file'
+    // The details page's left column: About, then a tile per provider the dApp
+    // holds something under. The manifest declares a Radicle row too, but
+    // nothing is granted or stored under it: no tile, and no permission row.
+    await expect(dappsPage.locator('[data-test="dapp-section-files"] [data-test="files-usage"]')).toHaveText(
+      '5 B of 1 GB'
     );
-    await expect(dappsPage.locator('#d-providers > section')).toHaveCount(2);
-    await expect(dappsPage.locator('#d-providers > section').nth(1)).toHaveAttribute(
-      'data-test',
-      'dapp-section-radicle'
+    await expect(dappsPage.locator('[data-test="dapp-section-files"] [data-test="files-split"]')).toHaveText(
+      '0 shared 0 B · 1 private 5 B'
     );
-    await expect(dappsPage.locator('[data-test="dapp-section-wallet"]')).toBeHidden();
+    await expect(dappsPage.locator('[data-test="dapp-tiles"] .dp-card-h .dp-ptag')).toHaveText([
+      'About',
+      'Files',
+    ]);
+    await expect(dappsPage.locator('[data-test="dapp-section-radicle"]')).toHaveCount(0);
+    await expect(dappsPage.locator('[data-test="cap-row-radicle:node"]')).toHaveCount(0);
+    await expect(dappsPage.locator('[data-test="dapp-section-wallet"]')).toHaveCount(0);
     await dappsPage.screenshot({ path: testInfo.outputPath('details.png'), fullPage: true });
 
     await navigate(window, 'freedom://files');
     const filesPage = await pageFor(electronApp, '/pages/files.html');
-    // SPEC §3.6, §10.8: a dev file sits under the Development heading, not among the web ones.
-    await expect(filesPage.locator('[data-test="files-dev-list"]')).toContainText('hello.txt');
-    await expect(filesPage.locator('[data-test="files-dev-list"]')).toContainText(`dev:core:${port}`);
-    await expect(filesPage.locator('[data-test="files-list"]')).toBeHidden();
-    await expect(filesPage.locator('#files-empty')).toBeVisible();
-    // SPEC §6.12: the Agent has no log of its own here; its part is in the session log.
-    await expect(filesPage.locator('[data-test="files-open-log"]')).toBeVisible();
+    // SPEC §10.8: a dev file sits among the rest in the one table, its author
+    // tagged DEV; the development pool's usage is beside the pool's, not in it.
+    const fileRow = filesPage.locator('[data-test="files-row"]');
+    await expect(fileRow).toHaveCount(1);
+    await expect(fileRow).toContainText('hello.txt');
+    await expect(fileRow).toHaveAttribute('data-author', `dev:core:${port}`);
+    await expect(fileRow.locator('.dp-who')).toHaveText('Core checkDEV');
+    await expect(fileRow.locator('.dp-who')).toHaveAttribute('title', `dev:core:${port}`);
+    await expect(filesPage.locator('#explorer h2')).toHaveCount(0);
+    await expect(filesPage.locator('#files-empty')).toBeHidden();
+    await expect(filesPage.locator('[data-test="files-usage"]')).toHaveText('0 files · 0 B of 8 GB');
+    await expect(filesPage.locator('[data-test="files-dev-usage"]')).toHaveText('DEV1 file · 5 B');
     await filesPage.screenshot({ path: testInfo.outputPath('files.png'), fullPage: true });
   });
   test('signed manifests: an ordinary update keeps grants; a signing-key change withdraws them', async ({
@@ -611,14 +622,20 @@ test.describe('window.dapp in the development realm', () => {
       ).toBe(0);
       await navigate(window, 'freedom://files');
       const filesPage = await pageFor(electronApp, '/pages/files.html');
-      const heldRow = filesPage.locator('#dev-held-rows [data-test="files-held-row"]');
+      // Listed apart, under "Previous build", with Export and Delete only.
+      await expect(filesPage.locator('[data-test="files-held"] .dp-sh')).toHaveText('Previous build');
+      const heldRow = filesPage.locator('[data-test="files-held"] [data-test="files-held-row"]');
       await expect(heldRow).toHaveCount(1);
       await expect(heldRow).toContainText('p.txt');
       await expect(heldRow.locator('button')).toHaveText(['Export', 'Delete']);
-      const moved = filesPage.locator('[data-test="files-dev-list"] tbody tr');
+      const moved = filesPage.locator('[data-test="files-row"]');
       await expect(moved).toHaveCount(1);
       await expect(moved).toContainText('s.txt');
-      await expect(moved.locator('td').nth(2)).toHaveText('user');
+      await expect(moved).toHaveAttribute('data-author', 'user');
+      // The user's now: "You", with a letter for an icon; still in the development pool.
+      await expect(moved.locator('.dp-who .dp-mini')).toHaveText('Y');
+      await expect(moved.locator('.dp-who')).toContainText('You');
+      await expect(moved.locator('.dp-who .dapps-dev-tag')).toHaveText('DEV');
       await filesPage.evaluate(() => {
         window.confirm = () => true;
       });
@@ -872,7 +889,7 @@ test.describe('window.dapp in the development realm', () => {
     await expect(sheet).toBeHidden();
   });
 
-  test('details page: per-capability pause and revoke, then Remove dapp', async ({
+  test('details page: a permission switched off and on again, then Remove dApp', async ({
     electronApp,
     window,
   }) => {
@@ -902,11 +919,11 @@ test.describe('window.dapp in the development realm', () => {
     await navigate(window, `freedom://dapps/${encodeURIComponent(`dev:files:${port}`)}`);
     const page = await pageFor(electronApp, '/pages/dapps.html');
     await expect(page.locator('#d-key')).toHaveText(`dev:files:${port}`);
-    // Pause one capability: the matching call fails 4100 disabled; the other still works.
-    await page
-      .locator('[data-test="cap-row-files:own"] input[type="checkbox"]')
-      .first()
-      .uncheck();
+    // A permission's switch, off: the grant is revoked now, the row stays, and
+    // the matching call fails 4100 unauthorized; the other still works.
+    const ownRow = page.locator('[data-test="cap-row-files:own"]');
+    await ownRow.locator('[data-test="cap-switch"]').uncheck({ force: true });
+    await expect(ownRow).toHaveAttribute('data-on', 'false');
     await expect
       .poll(() =>
         evalInGuest(
@@ -915,7 +932,7 @@ test.describe('window.dapp in the development realm', () => {
           'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
         )
       )
-      .toBe('4100 disabled');
+      .toBe('4100 unauthorized');
     expect(
       await evalInGuest(
         window,
@@ -923,10 +940,10 @@ test.describe('window.dapp in the development realm', () => {
         'window.dapp.files.list({ types: ["text/plain"] }).then((l) => l.items.map((i) => i.name).join())'
       )
     ).toBe('s.txt');
-    await page
-      .locator('[data-test="cap-row-files:own"] input[type="checkbox"]')
-      .first()
-      .check();
+    // On: granted again directly, with no sheet.
+    await ownRow.locator('[data-test="cap-switch"]').check({ force: true });
+    await expect(ownRow).toHaveAttribute('data-on', 'true');
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
     await expect
       .poll(() =>
         evalInGuest(
@@ -936,18 +953,19 @@ test.describe('window.dapp in the development realm', () => {
         )
       )
       .toBe('resolved');
-    // Revoke files:read: unauthorized, the event reaches the page.
+    // files:read switched off: unauthorized, the event reaches the page, the row stays, off.
     await evalInGuest(
       window,
       url,
       'window.__ev = new Promise((r) => window.dapp.on("capabilitiesChanged", r)); "armed"'
     );
-    await page
-      .locator('[data-test="cap-row-files:read"] button', { hasText: 'Revoke' })
-      .click();
+    const readRow = page.locator('[data-test="cap-row-files:read"]');
+    await readRow.locator('[data-test="cap-switch"]').uncheck({ force: true });
     expect((await evalInGuest(window, url, 'window.__ev')).capabilities.map((c) => c.id)).toEqual([
       'files:own',
     ]);
+    await expect(readRow).toHaveAttribute('data-on', 'false');
+    await expect(readRow.locator('[data-test="cap-switch"]')).not.toBeChecked();
     expect(
       await evalInGuest(
         window,
@@ -958,7 +976,7 @@ test.describe('window.dapp in the development realm', () => {
 
     // Remove: asked in the dApps pane. The sheet names what goes, under each
     // provider, and keeps shared files by default.
-    await page.locator('#d-remove').click();
+    await page.locator('[data-test="dapp-remove"]').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Remove dApp');
     await expect(window.locator('[data-test="dapp-remove-table"] .dapps-kv-row')).toHaveText([
@@ -984,8 +1002,8 @@ test.describe('window.dapp in the development realm', () => {
     );
     await navigate(window, 'freedom://files');
     const filesPage = await pageFor(electronApp, '/pages/files.html');
-    await expect(filesPage.locator('[data-test="files-dev-list"] tbody tr')).toHaveCount(1);
-    await expect(filesPage.locator('[data-test="files-dev-list"] tbody')).toContainText('s.txt');
+    await expect(filesPage.locator('[data-test="files-row"]')).toHaveCount(1);
+    await expect(filesPage.locator('[data-test="files-row"]')).toContainText('s.txt');
   });
 });
 
@@ -1058,7 +1076,7 @@ test.describe('the consent sheet is bound to its tab', () => {
     await expect(sheet).toBeHidden();
     await expect(page.locator('#d-key')).toHaveText(`dev:files:${port}`);
     // Asked once: the page's own Remove dApp button asks again.
-    await page.locator('#d-remove').click();
+    await page.locator('[data-test="dapp-remove"]').click();
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Remove dApp');
     await window.locator('#dapp-sheet-reject').click();
     await expect(sheet).toBeHidden();

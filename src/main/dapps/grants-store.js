@@ -13,11 +13,15 @@
  * Shape:
  * { version: 1,
  *   grants: { [key]: { enabled, providers: { [provider]: { [name]: Row } },
- *                      allowanceBytes? } },
+ *                      allowanceBytes?, off?: { [id]: { scope?, at } } } },
  *   pool: { capBytes },
  *   agent: { read: { enabled }, add: { enabled } } }
  *
  * Row: { scope?, alwaysAllow, enabled, grantedAt }
+ *
+ * `off` holds the capabilities the user switched off on the details page:
+ * the grant is gone, and the row stays listed there so it can be switched
+ * back on. Granting the capability again, by any path, drops its entry.
  */
 
 const { createJsonStore } = require('./json-store');
@@ -129,6 +133,10 @@ function setCapabilities(key, rows) {
       };
       if (r.scope) row.scope = r.scope;
       entry.providers[provider][name] = row;
+      if (entry.off) {
+        delete entry.off[r.id];
+        if (Object.keys(entry.off).length === 0) delete entry.off;
+      }
     }
     data.grants[key] = entry;
   });
@@ -148,6 +156,35 @@ function revoke(key, ids) {
     }
   });
   notify(key, 'revoke');
+}
+
+/**
+ * The details page's switch, off: the grant goes exactly as `revoke` takes
+ * it, and the capability is remembered with the scope it had, so the page
+ * keeps its row and can grant it again. Nothing is recorded for a capability
+ * that is not held.
+ */
+function switchOff(key, id) {
+  const row = heldRow(key, id);
+  if (!row) return false;
+  store.update((data) => {
+    const entry = data.grants[key];
+    const { provider, name } = splitId(id);
+    entry.off = entry.off || {};
+    entry.off[id] = { at: Date.now(), ...(row.scope ? { scope: row.scope } : {}) };
+    delete entry.providers[provider][name];
+    if (Object.keys(entry.providers[provider]).length === 0) delete entry.providers[provider];
+  });
+  notify(key, 'revoke');
+  return true;
+}
+
+/** The capabilities switched off on the details page and not granted since: [{ id, scope?, at }]. */
+function offRows(key) {
+  const off = rawEntry(key)?.off || {};
+  return Object.entries(off)
+    .filter(([id]) => getCapability(id))
+    .map(([id, o]) => ({ id, at: o.at || 0, ...(o.scope ? { scope: o.scope } : {}) }));
 }
 
 function setEnabled(key, enabled) {
@@ -275,6 +312,8 @@ module.exports = {
   check,
   setCapabilities,
   revoke,
+  switchOff,
+  offRows,
   setEnabled,
   setCapabilityEnabled,
   setAlwaysAllow,

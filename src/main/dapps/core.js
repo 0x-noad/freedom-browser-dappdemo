@@ -13,6 +13,7 @@
  */
 
 const { ipcMain, webContents, BrowserWindow, dialog } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const log = require('electron-log');
 const { describeDappOrigin, isDevKey } = require('./dapp-key');
@@ -1869,6 +1870,36 @@ function custodyModel(guest, desc, extra) {
   };
 }
 
+/**
+ * The details page's **Allow Freedom Agent control**, kept with the dapp's
+ * record and on unless the user switched it off. Off: on a tab Freedom Agent
+ * holds, every call of this dapp that would raise a custody prompt is refused
+ * at once, `4100 agent_custody`, and no prompt is drawn.
+ */
+function agentControlAllowed(key) {
+  return dappsStore.get(key)?.agentControl !== false;
+}
+
+/** The refusal for a custody-prompted call on a tab the Agent holds while the dapp's Agent control is off, or null. */
+function agentControlRefusal(guest, key) {
+  return isAgentPage(guest) && !agentControlAllowed(key) ? E.unauthorized('agent_custody') : null;
+}
+
+/** §6.12: safe reads refused by the setting are one entry per document and custody stretch, as a declined prompt is. */
+function noteSafeReadRefusedBySetting(guest, desc) {
+  const s = docState(guest);
+  const epoch = custodyEpoch(guest);
+  if (s.agentControlRefused === epoch) return;
+  s.agentControlRefused = epoch;
+  activity.recordAgent({
+    event: 'safe-read',
+    group: custodyGroup(guest, desc.key),
+    dapp: logDapp(desc.key),
+    outcome: 'refused',
+    detail: { setting: true },
+  });
+}
+
 /** The user's standing answer about safe reads on an Agent-held tab: true, false, or null when there is none. */
 function safeReadAnswer(guest) {
   const a = docStates.get(guest)?.safeRead;
@@ -1883,6 +1914,11 @@ function refuseDeclinedSafeRead(guest) {
 /** The first safe read of a document on a tab Freedom Agent holds; the answer, either way, holds for the document. */
 async function custodySafeRead(guest, desc) {
   if (!isAgentPage(guest)) return;
+  const off = agentControlRefusal(guest, desc.key);
+  if (off) {
+    noteSafeReadRefusedBySetting(guest, desc);
+    throw off;
+  }
   const s = docState(guest);
   if (safeReadAnswer(guest) === null) {
     // Reads that arrive while the prompt is up wait for the one answer.
@@ -1911,6 +1947,8 @@ async function custodySafeRead(guest, desc) {
 /** No write is answered by a grant on a tab Freedom Agent holds: each is shown, Allow runs that one. */
 async function custodyWrite(guest, desc, write) {
   if (!isAgentPage(guest)) return;
+  const off = agentControlRefusal(guest, desc.key);
+  if (off) throw off;
   const answer = await promptInTurn(guest, 'custody-write', custodyModel(guest, desc, { write }));
   if (answer?.outcome !== 'allow') throw E.unauthorized('agent_custody');
 }
@@ -1991,6 +2029,9 @@ async function perCallPrompt(guest, desc, { provider, method, view, rid } = {}) 
   if (!cap) throw E.invalidParams('invalid_params');
   if (!grants.heldRow(key, cap.id)) throw E.unauthorized('unauthorized');
   const agent = Boolean(isAgentPage(guest));
+  // Agent control switched off for this dapp: refused at once, no prompt.
+  // The chrome records the refusal as it does a declined custody prompt.
+  if (agent && !agentControlAllowed(key)) throw E.unauthorized('agent_custody');
   const byHand = method === 'radicle_unseed' && seededByHand(key, rid);
   const eligible = registry.alwaysAllowEligible(cap.id) && !agent && !byHand;
   const model = custodyModel(guest, desc, {
@@ -2075,6 +2116,16 @@ function endSubscription(s, provider, id) {
 
 const SAFE_METHODS = new Set(registry.providerMethods('safe'));
 const FILES_METHODS = new Set(registry.providerMethods('files'));
+// §9.2: the Files calls a tab Freedom Agent holds prompts for, every write.
+const FILES_CUSTODY_METHODS = new Set([
+  'files_write',
+  'files_writeJson',
+  'files_delete',
+  'files_rename',
+  'files_copy',
+  'files_setVisibility',
+  'files_setPublication',
+]);
 
 /** The value as the page shim sends it: JSON already serialised there, or bytes (§4). */
 function safeValue(p) {
@@ -2105,15 +2156,23 @@ async function handleSafe(guest, desc, method, p) {
   if (method === 'safe_unsubscribe') return endSubscription(s, 'safe', p.subscriptionId);
   const reads = method === 'safe_get' || method === 'safe_keys';
   if (reads) refuseDeclinedSafeRead(guest);
+  // providers/safe.md §9.5: set and delete are recorded with the action and,
+  // for a set, the size; never the key. Reads are the dapp's own data.
+  const logged = method === 'safe_set' || method === 'safe_delete';
+  const base = logged ? { provider: 'safe', action: method, ...answeredBy(guest, key) } : null;
+  // Agent control off for this dapp: what would be prompted on this tab is
+  // refused before the unlock prompt, so nothing is drawn at all.
+  const off = reads || logged ? agentControlRefusal(guest, key) : null;
+  if (off) {
+    if (reads) noteSafeReadRefusedBySetting(guest, desc);
+    else logFailure(guest, key, base, off);
+    throw off;
+  }
   // A build check held until the first unlock has taken effect by now (§5.2).
   if (await requireUnlock(guest, desc, 'unlocked'))
     gateCapabilityCall(desc, grants.check(key, 'safe:store'));
   if (reads) await custodySafeRead(guest, desc);
 
-  // providers/safe.md §9.5: set and delete are recorded with the action and,
-  // for a set, the size; never the key. Reads are the dapp's own data.
-  const logged = method === 'safe_set' || method === 'safe_delete';
-  const base = logged ? { provider: 'safe', action: method, ...answeredBy(guest, key) } : null;
   try {
     return await runSafe(guest, desc, method, p, s, base);
   } catch (err) {
@@ -2214,13 +2273,20 @@ async function handleFiles(guest, desc, method, p) {
   gateCapabilityCall(desc, filesGrant(desc, method, p));
   const s = docState(guest);
   if (method === 'files_unsubscribe') return endSubscription(s, 'files', p.subscriptionId);
+  // providers/files.md §9.6: what the dapp activity log records of this call.
+  const shape = filesLogShape(desc, method, p);
+  const base = shape && { ...shape, ...(shape.fold ? { via: 'grant' } : answeredBy(guest, key)) };
+  // Agent control off for this dapp: a write, which this tab would prompt
+  // for, is refused before the unlock prompt (§9.2: Files reads are not prompted).
+  const off = FILES_CUSTODY_METHODS.has(method) ? agentControlRefusal(guest, key) : null;
+  if (off) {
+    logFailure(guest, key, base, off);
+    throw off;
+  }
   // A build check held until the first unlock has taken effect by now (§5.2).
   if (await requireUnlock(guest, desc, 'unsealed'))
     gateCapabilityCall(desc, filesGrant(desc, method, p));
 
-  // providers/files.md §9.6: what the dapp activity log records of this call.
-  const shape = filesLogShape(desc, method, p);
-  const base = shape && { ...shape, ...(shape.fold ? { via: 'grant' } : answeredBy(guest, key)) };
   try {
     return await runFiles(guest, desc, method, p, s, base);
   } catch (err) {
@@ -2731,7 +2797,7 @@ function sectionsFor(rec, grant) {
   const data = {
     safe: safeSection(key, usage.safe),
     files: { usage: usage.files },
-    swarm: { swarm },
+    swarm: { swarm, published: publishedFilesOf(key, 'swarm') },
     radicle: { radicle },
   };
   const hasData = {
@@ -2756,6 +2822,9 @@ function sectionsFor(rec, grant) {
       id,
       name: meta?.displayName || id,
       experimental: Boolean(meta) && meta.status !== 'stable',
+      // The details page draws a tile for a provider the dapp holds something
+      // under: a grant, or data.
+      holds: grant.capabilities.some((c) => c.id.startsWith(`${id}:`)) || Boolean(hasData[id]),
       rows: [...ids].map((capId) => {
         const held = heldById.get(capId) || null;
         return {
@@ -2764,6 +2833,41 @@ function sectionsFor(rec, grant) {
         };
       }),
       ...data[id],
+    });
+  }
+  return out;
+}
+
+/** How many of the dapp's files carry a publication record of `provider` (providers/files.md §8.6). */
+function publishedFilesOf(key, provider) {
+  try {
+    return filesService
+      .userList(isDevKey(key) ? 'dev' : 'web')
+      .filter((f) => f.author === key && f.publications && f.publications[provider]).length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * The details page's Permissions list: one row per capability the dapp holds
+ * and per capability the user switched off on that page (grants-store `off`),
+ * in registry order. `on` is the row's switch. A row switched off is granted
+ * again from the page only while the governing manifest still declares it.
+ */
+function permissionRows(rec, grant) {
+  const held = new Map(grant.capabilities.map((c) => [c.id, c]));
+  const off = new Map(grants.offRows(rec.key).map((o) => [o.id, o]));
+  const out = [];
+  for (const cap of registry.registry.capabilities) {
+    const h = held.get(cap.id) || null;
+    const o = h ? null : off.get(cap.id) || null;
+    const mrow = manifestRowFor(rec.manifest, cap.id);
+    if (!h && !(o && mrow)) continue;
+    out.push({
+      ...consentRowFor(cap.id, mrow, h?.scope || o?.scope, h),
+      on: Boolean(h && h.enabled),
+      grantable: Boolean(h) || !rec.pending,
     });
   }
   return out;
@@ -2801,6 +2905,9 @@ function detailsFor(key) {
     reference: rec.reference,
     publicKey: rec.publicKey,
     sections: sectionsFor(rec, grant),
+    permissions: permissionRows(rec, grant),
+    // On unless the user switched it off for this dapp (§9.2).
+    agentControl: agentControlAllowed(key),
     wallet: shipped.walletConnection(key),
     seeds: seedsOf(key),
     // §10.4: the dapp's entries since it was last added or its list last
@@ -3136,6 +3243,9 @@ function registerDappsIpc(deps = {}) {
     try {
       docState(guest);
       broker.watch(guest);
+      // Agent control off for this dapp: the write's own prompt is refused
+      // without being drawn, so no unlock prompt comes before it either.
+      if (agentControlRefusal(guest, desc.key)) return {};
       if (grants.isAdded(desc.key)) await requireUnlock(guest, desc);
       return {};
     } catch (err) {
@@ -3236,7 +3346,16 @@ function registerDappsIpc(deps = {}) {
   ipcMain.handle('dapps:list', (event) =>
     surfacesClosed() && fromPage(event) ? [] : dappsStore.list().map(tileFor)
   );
-  surface('dapps:get', (event, key) => detailsFor(key), null);
+  surface(
+    'dapps:get',
+    async (event, key) => {
+      const d = detailsFor(key);
+      // The Wallet tile names the account and the chain (§6.14); the wallet's own records say which.
+      if (d?.wallet && shipped.walletAccount) d.wallet = (await shipped.walletAccount(key)) || d.wallet;
+      return d;
+    },
+    null
+  );
   surface('dapps:pending-model', (event, key) => pendingModel(key), null);
   surface('dapps:resolve-pending', async (event, { key, outcome, rows } = {}) => {
     // §6.11: approving a notice or re-adding after a key change grants.
@@ -3341,6 +3460,65 @@ function registerDappsIpc(deps = {}) {
     broadcastChanged(key);
     return grants.getGrant(key);
   });
+  // The details page's permission switch. Off revokes the grant now and the
+  // page keeps the row; on grants it again directly, with the scope it had,
+  // within what the governing manifest declares, and with no sheet. On is
+  // open only to a capability the user switched off there (or one that is
+  // held and paused); it widens, so the unlock prompt comes first (§6.11).
+  surface('dapps:set-capability', async (event, { key, id, on } = {}) => {
+    const rec = dappsStore.get(key);
+    if (!rec || !grants.isAdded(key) || !registry.isKnownCapability(id))
+      return grants.getGrant(key);
+    const held = grants.heldRow(key, id);
+    if (!on) {
+      if (!held) return grants.getGrant(key);
+      const before = grants.getGrant(key).capabilities.map((c) => c.id);
+      grants.switchOff(key, id);
+      shipped.revokeProjected(key, [id], { remainingIds: before.filter((x) => x !== id) });
+      endSubscriptions(key, [id]);
+      logChange('capability-revoked', key, { detail: { capabilities: [id] } });
+      emitCapabilitiesChanged(key);
+      broadcastChanged(key);
+      return grants.getGrant(key);
+    }
+    if (held && held.enabled !== false) return grants.getGrant(key);
+    const off = grants.offRows(key).find((o) => o.id === id) || null;
+    if (!held && !off) return refused(key, grants.getGrant(key), { reason: 'unauthorized' });
+    const gov = governingManifest(key);
+    if (!held && (!gov.manifest || !manifestRowFor(gov.manifest, id)))
+      return refused(key, grants.getGrant(key), { reason: gov.reason || 'unauthorized' });
+    const gate = await gateWidening(event.sender, 'Turn on a permission');
+    if (gate) return refused(key, grants.getGrant(key), gate);
+    if (held) {
+      grants.setCapabilityEnabled(key, id, true);
+      logChange('capability-resumed', key, { detail: { id } });
+    } else {
+      const rows = [{ id, scope: scopeFor(gov, id, off.scope), alwaysAllow: false }];
+      grants.setCapabilities(key, rows);
+      shipped.projectGrants(key, rows);
+      logChange('capability-granted', key, { detail: { capabilities: [id] } });
+    }
+    emitCapabilitiesChanged(key);
+    broadcastChanged(key);
+    return grants.getGrant(key);
+  });
+  // The details page's **Allow Freedom Agent control**, kept with the dapp's
+  // record. Turning it back on lets the Agent's tabs prompt again: it widens.
+  surface('dapps:set-agent-control', async (event, { key, on } = {}) => {
+    const rec = dappsStore.get(key);
+    if (!rec) return { ok: false };
+    const was = agentControlAllowed(key);
+    if (on && !was) {
+      const gate = await gateWidening(event.sender, 'Allow Freedom Agent control');
+      if (gate) return refused(key, { ok: false, agentControl: was }, gate);
+    }
+    if (was !== Boolean(on)) {
+      dappsStore.upsert(key, { agentControl: Boolean(on) });
+      logChange('agent-control', key, { detail: { on: Boolean(on) } });
+    }
+    broadcastChanged(key);
+    return { ok: true, agentControl: agentControlAllowed(key) };
+  });
   surface('dapps:remove', (event, { key, removeShared, unseed } = {}) =>
     removeDappWithAnswers(key, { removeShared: Boolean(removeShared), unseed: Boolean(unseed) })
   );
@@ -3428,6 +3606,27 @@ function registerDappsIpc(deps = {}) {
     const ok = activity.clearAll();
     broadcastChanged(null);
     return { ok };
+  });
+  // Export on the log page: the store as JSON lines, one entry a line, to a
+  // file the user picks. Like Clear it is not gated by the lock.
+  surface('dapps:log-export', async (event) => {
+    const lines = activity.exportLines();
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const { canceled, filePath } = await dialog.showSaveDialog(win || undefined, {
+      title: 'Export the session log',
+      defaultPath: `freedom-session-log-${new Date().toISOString().slice(0, 10)}.jsonl`,
+      filters: [{ name: 'JSON lines', extensions: ['jsonl'] }],
+    });
+    if (canceled || !filePath) return { ok: false, canceled: true };
+    try {
+      await fs.promises.writeFile(filePath, lines.map((l) => `${l}\n`).join(''), 'utf8');
+    } catch (err) {
+      log.warn('[dapps] log export failed:', err?.message || err);
+      return { ok: false, error: toWire(err) };
+    }
+    logChange('data-exported', null, { detail: { what: 'log', items: lines.length } });
+    broadcastChanged(null);
+    return { ok: true, exported: lines.length };
   });
   // Clear on a details page empties that page's list only: the entries stay
   // in the session log, and no entry folds across this moment.
@@ -3546,25 +3745,57 @@ function registerDappsIpc(deps = {}) {
           : null
     )
   );
-  surface('dapps:files-set-visibility', async (event, { realm, author, name, visibility } = {}) => {
-    // §6.11: marking a dapp's private file shared widens; the other way narrows.
-    if (visibility === 'shared') {
-      const gate = await gateWidening(event.sender, 'Share a private file');
-      if (gate) return { ok: false, refused: gate.reason };
+  /**
+   * The user re-marks files in the explorer (providers/files.md §9.3): only a
+   * dapp's file has a mark to change (`user` and `agent` files are always
+   * shared), and marking a private file shared widens (§6.11), so the unlock
+   * prompt comes first, once for the whole selection. Each file changed is a
+   * change entry (§6.12).
+   */
+  const remarkFiles = async (sender, targets, visibility) => {
+    const list = (Array.isArray(targets) ? targets : []).filter(
+      (f) => f && typeof f.author === 'string' && typeof f.name === 'string'
+    );
+    const current = (f) => {
+      try {
+        return filesService.entryOf(realmOf(f), f.author, f.name)?.visibility || null;
+      } catch {
+        return null;
+      }
+    };
+    const dappFile = (f) => f.author !== 'user' && f.author !== 'agent';
+    if (visibility === 'shared' && list.some((f) => dappFile(f) && current(f) === 'private')) {
+      const gate = await gateWidening(sender, 'Share a private file');
+      if (gate) return { ok: false, refused: gate.reason, changed: 0, skipped: list.length };
     }
+    let changed = 0;
     try {
-      const ok = filesService.userSetVisibility(realmOf({ realm }), author, name, visibility);
-      if (ok)
-        logChange('file-remarked', oneDapp([author]), {
-          detail: { name, mark: visibility },
+      for (const f of list) {
+        const was = current(f);
+        if (!filesService.userSetVisibility(realmOf(f), f.author, f.name, visibility)) continue;
+        if (was === visibility) continue;
+        changed++;
+        logChange('file-remarked', oneDapp([f.author]), {
+          detail: { name: f.name, mark: visibility },
           fold: true,
         });
+      }
       broadcastChanged(null);
-      return { ok };
+      return { ok: true, changed, skipped: list.length - changed };
     } catch (err) {
-      return { ok: false, error: toWire(err) };
+      broadcastChanged(null);
+      return { ok: false, error: toWire(err), changed, skipped: list.length - changed };
     }
+  };
+  surface('dapps:files-set-visibility', async (event, { realm, author, name, visibility } = {}) => {
+    const out = await remarkFiles(event.sender, [{ realm, author, name }], visibility);
+    if (out.refused || out.error) return { ok: false, ...out };
+    return { ok: out.changed === 1 };
   });
+  // The explorer's **Make private** and **Make shared**, for the ticked rows.
+  surface('dapps:files-set-visibility-many', (event, { items, visibility } = {}) =>
+    remarkFiles(event.sender, items, visibility)
+  );
   surface('dapps:files-export', (event, { items = [], held = [] } = {}) =>
     runExport(event.sender, {
       title: 'Export files to a folder',

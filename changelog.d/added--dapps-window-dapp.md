@@ -1,12 +1,13 @@
 - Dapps: sites on bzz, ipfs, ipns and web3 can declare themselves with a `freedom-manifest/2` and get `window.dapp`
   - One consent sheet in the new dApps sidebar pane grants Safe, Files, Swarm and Radicle access together; the pane lists your dapps and folds into Summary, Dapps, Session log, Settings and Developer settings
   - Each dapp gets a safe for its secrets and files it can keep private or share, encrypted at rest and managed on its details page and in freedom://files
-  - freedom://dapps lists added dapps with a details page per dapp: one section per provider with its grants and data, activity and removal
+  - freedom://dapps lists added dApps as tiles, each with a dot in the colour of its state, and has a search; a dApp's details page is one screen: a tile for what it holds under each provider, its permissions, its latest activity and its settings
+  - On the details page each permission has a switch (off revokes it and keeps the row, on grants it again) and, for Swarm and Radicle, an Auto-approve checkbox; Allow Freedom Agent control, on by default, can be switched off so the dApp is refused outright on tabs Freedom Agent holds
   - A changed build raises an update notice before the new build may use anything
   - A developer setting admits http://<label>.localhost:<port> pages as dapps keyed `dev:<label>:<port>` for local development, with their own data and a one-action wipe
   - Freedom Agent can list, read and (with approval) add shared files through three tools, each behind its own off-by-default switch
   - Dapp files are encrypted under keys derived from the identity vault: a dapp can be added only once an identity exists, safes close when the vault locks and open again through the unlock prompt, and files stay readable after the first unlock
-  - A read grant covers every shared file, listed by file type; freedom://files shows each file's author, whether it is shared, and which provider published it
+  - A read grant covers every shared file, listed by file type; freedom://files is one table of every file with its author, whether it is shared, and which provider published it, with search and filters; ticked files can be deleted, made private or made shared together
   - A write that needs more room than the dapp's allowance asks in the dApps pane, on a slider that starts from the current allowance; Allow sets the figure and the write goes through
   - The consent sheet lists each permission under its provider with a toggle, on by default; a later request lists what the dApp holds apart from what it asks for, and switching a held permission off there revokes it
   - Each Swarm publish, feed write, signature and message and each Radicle seed, unseed and signed write of an added dApp asks in the dApps pane, as a table of what is about to happen; its Auto-approve switch (off by default) stops the asking for that permission, and the details page turns it off again
@@ -17,4 +18,4 @@
   - A dApp label in the address bar marks a dApp's tab in the colour of its state (purple connected, yellow not connected, orange waiting on you, red a warning, blue while Freedom Agent holds the tab); the pane's banner names the state and offers its one action
   - Until an identity exists, the dApps pane, freedom://dapps and freedom://files show a create identity screen and nothing else
   - After a restart no dapp connects and no dApps page opens until you unlock your identity once: the pane, freedom://dapps and freedom://files show an unlock screen, and a dapp's first request shows the unlock prompt over it
-  - A session log in the dApps pane and on freedom://dapps/log shows every visit of a dapp with what it did, every change you or Freedom made, and what Freedom Agent read or added; each dapp's own activity log is on its details page, and entries are kept for 90 days
+  - A session log in the dApps pane and on freedom://dapps/log shows every visit of a dapp with what it did, every change you or Freedom made, and what Freedom Agent read or added; each dapp's own activity log is on its details page, and entries are kept for 90 days; the log page has a search, filters by type and provider, and an Export to a JSON lines file

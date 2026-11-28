@@ -1413,6 +1413,12 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   dappsSetAlwaysAllow: guardDappsPage('dappsSetAlwaysAllow', (key, id, on) =>
     ipcRenderer.invoke('dapps:set-always-allow', { key, id, on })
   ),
+  dappsSetCapability: guardDappsPage('dappsSetCapability', (key, id, on) =>
+    ipcRenderer.invoke('dapps:set-capability', { key, id, on })
+  ),
+  dappsSetAgentControl: guardDappsPage('dappsSetAgentControl', (key, on) =>
+    ipcRenderer.invoke('dapps:set-agent-control', { key, on })
+  ),
   dappsRevoke: guardDappsPage('dappsRevoke', (key, ids) =>
     ipcRenderer.invoke('dapps:revoke', { key, ids })
   ),
@@ -1467,6 +1473,7 @@ contextBridge.exposeInMainWorld('freedomAPI', {
     ipcRenderer.invoke('dapps:log-sessions')
   ),
   dappsLogClear: guardDappsPage('dappsLogClear', () => ipcRenderer.invoke('dapps:log-clear')),
+  dappsLogExport: guardDappsPage('dappsLogExport', () => ipcRenderer.invoke('dapps:log-export')),
   dappsClearActivity: guardDappsPage('dappsClearActivity', (key) =>
     ipcRenderer.invoke('dapps:clear-activity', key)
   ),
@@ -1484,6 +1491,9 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   filesDelete: guardDappsPage('filesDelete', (target) => ipcRenderer.invoke('dapps:files-delete', target)),
   filesSetVisibility: guardDappsPage('filesSetVisibility', (target) =>
     ipcRenderer.invoke('dapps:files-set-visibility', target)
+  ),
+  filesSetVisibilityMany: guardDappsPage('filesSetVisibilityMany', (items, visibility) =>
+    ipcRenderer.invoke('dapps:files-set-visibility-many', { items, visibility })
   ),
   filesAdd: guardDappsPage('filesAdd', () => ipcRenderer.invoke('dapps:files-add')),
   filesExport: guardDappsPage('filesExport', (target) => ipcRenderer.invoke('dapps:files-export', target)),

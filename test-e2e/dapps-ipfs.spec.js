@@ -73,9 +73,14 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
 
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
-    await expect(dappsPage.locator('[data-test="dapp-tile"] .key')).toHaveText(`ipfs://${CID_A}`);
+    await expect(dappsPage.locator('[data-test="dapp-tile"] .dp-tile-key')).toHaveText(`ipfs://${CID_A}`);
+    // A web-realm dApp carries no DEV tag.
+    await expect(dappsPage.locator('[data-test="dapp-tile"] .dapps-dev-tag')).toHaveCount(0);
     await dappsPage.locator('[data-test="dapp-tile"]').click();
-    await expect(dappsPage.locator('#d-facts')).toContainText(`ipfs:${CID_A}`);
+    // About: the build's root reference, cut short, whole on hover and for its copy button.
+    const build = dappsPage.locator('[data-test="dapp-build"]');
+    await expect(build).toContainText(`ipfs://${CID_A.slice(0, 6)}…${CID_A.slice(-4)}`);
+    await expect(build.locator('span').nth(1)).toHaveAttribute('title', `ipfs:${CID_A}`);
   });
 
   test('ipns with a roots header: the reference is the resolved CID; a new root raises the update notice', async ({
@@ -155,11 +160,13 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
 
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
-    await expect(dappsPage.locator('[data-test="dapp-tile"] .key')).toHaveText(
+    await expect(dappsPage.locator('[data-test="dapp-tile"] .dp-tile-key')).toHaveText(
       `ipns://${IPNS_KEY_NO_ROOTS}`
     );
     await dappsPage.locator('[data-test="dapp-tile"]').click();
-    await expect(dappsPage.locator('#d-facts')).toContainText('reference unavailable');
+    // About names what is known: with no root reference there is no Build row.
+    await expect(dappsPage.locator('[data-test="dapp-section-about"]')).toBeVisible();
+    await expect(dappsPage.locator('[data-test="dapp-build"]')).toHaveCount(0);
 
     // Same (unknown) reference, different manifest bytes: §5.1's fallback compares the hash.
     await serveFixture(harness, url, { version: '1.0.1' });
@@ -203,7 +210,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     });
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
-    await expect(dappsPage.locator('[data-test="dapp-tile"] .key')).toHaveText(ENS_NAME);
+    await expect(dappsPage.locator('[data-test="dapp-tile"] .dp-tile-key')).toHaveText(ENS_NAME);
   });
 
   test('minSpecVersion above the host: a marker on the sheet, the tile and the Info row; nothing is blocked (§4.2)', async ({
@@ -243,12 +250,14 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     expect(back).toBe('runs');
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
-    await expect(dappsPage.locator('[data-test="dapp-tile"] .badges')).toHaveText(
-      'needs a newer Freedom'
-    );
+    // §10.3 as the board has it: no badge, the state is the dot on the icon, named by its label.
+    const dot = dappsPage.locator('[data-test="dapp-tile"] .dp-dot');
+    await expect(dot).toHaveAttribute('data-state', 'update-freedom');
+    await expect(dot).toHaveAttribute('data-colour', 'red');
+    await expect(dot).toHaveAttribute('aria-label', 'Update Freedom');
     await dappsPage.locator('[data-test="dapp-tile"]').click();
     await expect(dappsPage.locator('[data-test="dapp-min-spec"]')).toContainText('99 or newer');
-    await expect(dappsPage.locator('[data-test="dapp-min-spec"] .tag')).toHaveText(
+    await expect(dappsPage.locator('[data-test="dapp-min-spec"] .dp-tag')).toHaveText(
       'newer than this Freedom'
     );
   });
@@ -279,9 +288,10 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(window.locator('#dapps-banner-go')).toBeHidden();
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
-    await expect(dappsPage.locator('[data-test="dapp-tile"] .badges')).toHaveText(
-      'manifest missing'
-    );
+    const dot = dappsPage.locator('[data-test="dapp-tile"] .dp-dot');
+    await expect(dot).toHaveAttribute('data-state', 'error-reading');
+    await expect(dot).toHaveAttribute('data-colour', 'red');
+    await expect(dot).toHaveAttribute('aria-label', 'Error reading this dApp');
     await dappsPage.locator('[data-test="dapp-tile"]').click();
     await expect(dappsPage.locator('#d-pending')).toContainText('no valid manifest');
     // Acknowledging the notice keeps the record and changes nothing about the block.
@@ -318,8 +328,9 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(window.locator('#dapps-banner')).toHaveAttribute('data-colour', 'red');
     await navigate(window, 'freedom://dapps');
     const dappsPage2 = await pageFor(electronApp, '/pages/dapps.html');
-    await expect(dappsPage2.locator('[data-test="dapp-tile"] .badges')).toHaveText(
-      'manifest invalid'
+    await expect(dappsPage2.locator('[data-test="dapp-tile"] .dp-dot')).toHaveAttribute(
+      'aria-label',
+      'Error reading this dApp'
     );
 
     // The recorded build again: the recorded manifest serves, calls run.

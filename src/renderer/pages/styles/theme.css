@@ -56,9 +56,22 @@ html {
      state colours have fixed values, the same in both themes; yellow is also the
      DEV tag's (§10.8). */
   --dapp-connected: #8b5cf6;
+  --dapp-state-blue: #3b82f6;
   --dapp-state-yellow: #eab308;
+  --dapp-state-orange: #f97316;
+  --dapp-state-red: #ef4444;
+  --dapp-state-grey: #9ca3af;
   --dapp-log-change: #d9c29a;
   --dapp-log-agent: #3b82f6;
+  /* The dApps pages (freedom://dapps, freedom://files): each provider's muted
+     colour for its tag, the same in both themes as the state colours are; the
+     session log's terminal ground; the bar beside an author's own words. */
+  --dapp-provider-safe: #68a88c;
+  --dapp-provider-files: #7492be;
+  --dapp-provider-swarm: #be985c;
+  --dapp-provider-radicle: #9284be;
+  --dapp-term-bg: #1f2020;
+  --dapp-quote-bar: rgba(255, 255, 255, 0.7);
   --select-chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="%236e7681" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>');
   --toggle-knob-on: #ffffff;
 
@@ -231,6 +244,8 @@ html[data-theme='light'] {
   --dapp-state-yellow: #eab308;
   --dapp-log-change: #8a6a2f;
   --dapp-log-agent: #3b82f6;
+  --dapp-term-bg: #f8f9fa;
+  --dapp-quote-bar: rgba(0, 0, 0, 0.3);
   --select-chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="%2357606a" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>');
 
   /* Link-test page badges and callouts (freedom://links). */

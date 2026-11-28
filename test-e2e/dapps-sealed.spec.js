@@ -11,6 +11,9 @@
 // the state changing, as an unlock from any other source settles a waiting
 // prompt.
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { test, expect } = require('./fixtures');
 const { start } = require('../test-dapps/serve');
 const {
@@ -146,6 +149,11 @@ test('sealed: an orange Locked indicator, the unlock screen alone, the unlock fi
   await navigate(window, 'freedom://dapps');
   const dapps = await pageFor(electronApp, '/pages/dapps.html');
   await expect(dapps.locator('[data-test="dapps-page-unlock"]')).toBeVisible();
+  // R2-20A: the padlock, Locked, the one line and the button; no page title.
+  await expect(dapps.locator('[data-test="dapps-page-unlock"] h2')).toHaveText('Locked');
+  await expect(dapps.locator('[data-test="dapps-page-unlock"] p')).toHaveText('Unlock your identity to use dApps');
+  await expect(dapps.locator('[data-test="dapps-page-unlock-btn"]')).toHaveText('Unlock');
+  await expect(dapps.locator('h1:visible')).toHaveCount(0);
   await expect(dapps.locator('#launcher')).toBeHidden();
   await dapps.screenshot({ path: testInfo.outputPath('page-unlock-screen.png') });
   await dapps.evaluate(() => {
@@ -232,7 +240,11 @@ test('no identity: the create identity screen alone, in the pane and on every pa
   const dapps = await pageFor(electronApp, '/pages/dapps.html');
   const pageScreen = dapps.locator('[data-test="dapps-page-identity"]');
   await expect(pageScreen).toBeVisible();
-  await expect(pageScreen).toContainText('Identity needed');
+  // The same treatment as the locked page: the key, the state, one line, one button.
+  await expect(pageScreen.locator('h2')).toHaveText('Identity needed');
+  await expect(pageScreen.locator('p')).toHaveText('Create an identity to use dApps');
+  await expect(dapps.locator('[data-test="dapps-page-identity-btn"]')).toHaveText('Create identity');
+  await expect(dapps.locator('h1:visible')).toHaveCount(0);
   await expect(dapps.locator('#launcher')).toBeHidden();
   await expect(dapps.locator('[data-test="dapps-page-unlock"]')).toBeHidden();
   await dapps.screenshot({ path: testInfo.outputPath('page-identity-screen.png') });
@@ -258,7 +270,7 @@ test('no identity: the create identity screen alone, in the pane and on every pa
   const files = await pageFor(electronApp, '/pages/files.html');
   await expect(files.locator('[data-test="files-page-identity"]')).toBeVisible();
   await expect(files.locator('[data-test="files-page-unlock"]')).toBeHidden();
-  for (const id of ['#add-files', '#sort', '#agent-read', '[data-test="files-usage"]'])
+  for (const id of ['#add-files', '#files-search', '[data-test="files-list"]', '[data-test="files-usage"]'])
     await expect(files.locator(id)).toBeHidden();
 
   // An identity exists (and is unlocked, as one just created is): everything is listed again.
@@ -386,38 +398,113 @@ test('the session log: visits, changes and the Agent switch in the pane, on the 
   await expect(entries).toHaveCount(2);
   await window.screenshot({ path: testInfo.outputPath('pane-session-log.png') });
 
-  // The details page: the same entries, newest first and grouped by visit,
-  // with a filter by provider; Clear empties this list only.
+  // The details page: its latest visits, drawn as the session log draws a
+  // visit, the latest open, its calls newest first; no filter and no Clear
+  // there, and a link to the session log.
   await navigate(window, `freedom://dapps/${encodeURIComponent(key)}`);
   const page = await pageFor(electronApp, '/pages/dapps.html');
   const visits = page.locator('[data-test="dapp-visit"]');
   await expect(visits).toHaveCount(1);
+  await expect(visits.locator('.dlog-type')).toHaveText('dapp');
+  await expect(visits.locator('.dlog-what')).toHaveText(/^▾ visit 3 calls today, \d\d:\d\d to now$/);
   await expect(visits.locator('[data-test="dlog-entry"]')).toHaveCount(2);
   await expect(visits.locator('[data-test="dlog-entry"]').nth(0)).toContainText('log-b.txt');
-  await expect(page.locator('[data-test="dapp-activity-provider"] option')).toHaveText(['All', 'files']);
+  await visits.locator('button').click();
+  await expect(visits.locator('[data-test="dlog-entry"]').first()).toBeHidden();
+  await visits.locator('button').click();
+  await expect(page.locator('[data-test="dapp-activity-provider"]')).toHaveCount(0);
+  await expect(page.locator('[data-test="dapp-activity-clear"]')).toHaveCount(0);
+  await expect(page.locator('[data-test="dapp-open-log"]')).toHaveText('Session log');
   await page.locator('[data-test="dapp-activity"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('details-activity.png') });
-  await page.locator('[data-test="dapp-activity-clear"]').click();
-  await expect(visits.locator('[data-test="dlog-entry"]')).toHaveCount(0);
 
-  // Its own page: every session, the same rows; the cleared entries are still here.
+  // Its own page: every session, the same rows.
   await page.evaluate(() => {
     location.hash = 'log';
   });
   const logPage = page.locator('[data-test="dapps-log-page"]');
   await expect(logPage).toBeVisible();
+  await expect(logPage.locator('h1')).toHaveText('Session log');
+  await expect(logPage.locator('.dp-sub')).toHaveText('Kept 90 days');
   await expect(logPage.locator('[data-test="dlog-session"]')).toHaveCount(1);
+  const rows = logPage.locator('[data-test="dlog-row"]');
+  const all = await rows.count();
   await expect(logPage.locator('[data-test="dlog-row"][data-type="visit"]')).toContainText('3 calls');
-  await expect(logPage).toContainText('activity list cleared on its details page');
   await logPage.locator('[data-test="dlog-row"][data-type="visit"] button').click();
   await page.screenshot({ path: testInfo.outputPath('log-page.png'), fullPage: true });
-  // Filters by type and by dapp.
-  await page.locator('[data-test="log-filter-type"]').selectOption('agent');
-  await expect(logPage.locator('[data-test="dlog-row"]')).toHaveCount(1);
-  await page.locator('[data-test="log-filter-type"]').selectOption('');
-  await page.locator('[data-test="log-filter-dapp"]').selectOption(key);
+  // Type: a dropdown of All, dApp, Change, Agent and Session, each with its dot.
+  const menu = page.locator('.dp-menu');
+  const typeFilter = page.locator('[data-test="log-filter-type"]');
+  await expect(typeFilter).toHaveText('TypeAll');
+  await typeFilter.click();
+  await expect(menu.locator('.dp-menu-i')).toHaveText(['All', 'dApp', 'Change', 'Agent', 'Session']);
+  await expect(menu.locator('.dp-menu-dot')).toHaveCount(4);
+  await page.screenshot({ path: testInfo.outputPath('log-page-type.png') });
+  await menu.locator('.dp-menu-i[data-value="agent"]').click();
+  await expect(menu).toHaveCount(0);
+  await expect(typeFilter).toHaveText('TypeAgent');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('shared read on');
+  await typeFilter.click();
+  await menu.locator('.dp-menu-i[data-value=""]').click();
+  await expect(rows).toHaveCount(all);
+  // Provider: All and each provider, with its icon.
+  const providerFilter = page.locator('[data-test="log-filter-provider"]');
+  await providerFilter.click();
+  await expect(menu.locator('.dp-menu-i')).toHaveText(['All', 'Safe', 'Files', 'Swarm', 'Radicle']);
+  await expect(menu.locator('.dp-menu-i[data-provider] svg')).toHaveCount(4);
+  await menu.locator('.dp-menu-i[data-value="files"]').click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-type', 'visit');
+  await providerFilter.click();
+  await menu.locator('.dp-menu-i[data-value="safe"]').click();
+  await expect(rows).toHaveCount(0);
+  await expect(logPage).toContainText('Nothing matches');
+  await providerFilter.click();
+  await menu.locator('.dp-menu-i[data-value=""]').click();
+  // No dApp filter: the search finds a dApp by its name or its key, and a row by its text.
+  await expect(page.locator('[data-test="log-filter-dapp"]')).toHaveCount(0);
+  const search = page.locator('[data-test="log-search"]');
+  await expect(search).toHaveAttribute('placeholder', 'Search…');
+  await search.fill('files check');
+  await expect(rows.first()).toBeVisible();
+  for (const text of await rows.locator('.dlog-what').allTextContents()) expect(text).toContain('Files check');
   await expect(logPage.locator('[data-test="dlog-row"][data-type="agent"]')).toHaveCount(0);
-  await page.locator('[data-test="log-filter-dapp"]').selectOption('');
+  const named = await rows.count();
+  await search.fill(key);
+  await page.locator('[data-test="log-search-btn"]').click();
+  await expect(rows).toHaveCount(named);
+  await search.fill('log-b.txt');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-type', 'visit');
+  await search.fill('shared read');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-type', 'agent');
+  await search.fill('');
+  await expect(rows).toHaveCount(all);
+
+  // Export: the store as JSON lines, one entry a line, to the file the user picks.
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'log-export-')), 'log.jsonl');
+  await electronApp.evaluate(({ dialog }, file) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+  }, out);
+  await expect(page.locator('[data-test="log-export"]')).toHaveText('Export');
+  await page.locator('[data-test="log-export"]').click();
+  await expect.poll(() => fs.existsSync(out)).toBe(true);
+  const lines = fs
+    .readFileSync(out, 'utf8')
+    .trimEnd()
+    .split('\n')
+    .map((l) => JSON.parse(l));
+  expect(lines[0]).toMatchObject({ type: 'session', event: 'new' });
+  expect(lines.filter((l) => l.type === 'dapp').map((l) => [l.action, l.target, l.count || 1])).toEqual([
+    ['files_write', 'log-a.txt', 2],
+    ['files_write', 'log-b.txt', 1],
+  ]);
+  expect(lines.find((l) => l.type === 'visit')).toMatchObject({ dapp: { key, name: 'Files check' } });
+  expect(lines.some((l) => l.type === 'agent' && l.event === 'switch')).toBe(true);
+  fs.rmSync(path.dirname(out), { recursive: true, force: true });
+  await expect(logPage).toContainText('session log exported');
 
   // Removing the dapp leaves its rows, under the name and key recorded at the time.
   await electronApp.evaluate((_e, k) => {
@@ -428,6 +515,7 @@ test('the session log: visits, changes and the Agent switch in the pane, on the 
   await expect(logPage).toContainText('its shared files were kept');
 
   // Clear deletes the whole store after a confirm and leaves a "log cleared" entry.
+  await expect(page.locator('[data-test="log-clear"]')).toHaveText('Clear all');
   page.once('dialog', (d) => d.accept());
   await page.locator('[data-test="log-clear"]').click();
   await expect(logPage.locator('[data-test="dlog-row"]')).toHaveCount(1);

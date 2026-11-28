@@ -335,3 +335,30 @@ test('a visit cut short ends at its last entry; a clean exit ends every open vis
   expect(ended.end).toEqual(expect.any(Number));
   expect(ended.rows.find((r) => r.kind === 'visit').end).toBe(ended.end);
 });
+
+describe('the log page’s Export (§10.9)', () => {
+  test('JSON lines: a session line, its visits and its entries oldest first, one object a line', () => {
+    const dapp = { key: 'a.eth', name: 'A', version: '1.0.0' };
+    const visit = activity.openVisit(dapp);
+    activity.recordChange({ event: 'dapp-added', dapp, detail: { capabilities: ['files:own'] } });
+    activity.recordCall(dapp, visit, { provider: 'files', action: 'files_write', target: 'a.txt', via: 'grant', size: 3 });
+    activity.closeVisit(visit);
+    const lines = activity.exportLines();
+    for (const l of lines) expect(l).not.toContain('\n');
+    const rows = lines.map((l) => JSON.parse(l));
+    expect(rows[0]).toMatchObject({ type: 'session', event: 'new', session: expect.any(String) });
+    expect(rows.slice(1).map((r) => r.type).sort()).toEqual(['change', 'dapp', 'visit']);
+    for (const r of rows) expect(r.session).toBe(rows[0].session);
+    expect(rows.find((r) => r.type === 'visit')).toMatchObject({ id: visit, dapp, end: expect.any(Number) });
+    expect(rows.find((r) => r.type === 'dapp')).toMatchObject({
+      visit,
+      provider: 'files',
+      action: 'files_write',
+      target: 'a.txt',
+      size: 3,
+      outcome: 'ok',
+    });
+    const times = rows.slice(1).map((r) => r.time);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+});

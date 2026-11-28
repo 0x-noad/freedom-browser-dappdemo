@@ -149,7 +149,7 @@ test('the pane and the pages reach each view of a page whose tab is open on anot
 
   // The explorer filtered to one dapp, then to the other, then whole.
   const rows = async () =>
-    (await pageFor(electronApp, '/pages/files.html')).locator('#dev-table tbody tr');
+    (await pageFor(electronApp, '/pages/files.html')).locator('[data-test="files-row"]');
   await front(window, a);
   await banner('Files').click();
   await expect(await rows()).toHaveCount(1);

@@ -24,7 +24,7 @@ granted access on one consent sheet in the Dapps sidebar pane.
 | Chrome bridge                                                                              | `src/main/preload.js` (`window.dapps`)                                                                                                                                       |
 | Freedom Agent's shared-pool tools (`dapp_files_list` / `read` / `add`)                     | `src/main/dapps/agent-files.js`, `src/main/agent/pi-dapp-files-tools.js`; wired in `src/main/agent/freedom-agent-service.js`                                                 |
 | The added keys the Swarm and Radicle chrome paths consult; Swarm permission screen hand-off | `src/renderer/lib/dapps-tab.js`; callers in `swarm-provider.js`, `radicle-provider.js`, `wallet/permission-manage.js`                                                       |
-| Surfaces                                                                                   | Dapps pane and sheet in `src/renderer/index.html` + `styles/dapps.css`; `src/renderer/pages/dapps.html` (launcher and details), `files.html` (explorer)                      |
+| Surfaces                                                                                   | Dapps pane and sheet in `src/renderer/index.html` + `styles/dapps.css`; `src/renderer/pages/dapps.html` (launcher, details, session log), `files.html` (explorer); their shared parts in `pages/scripts/dapps-page-kit.js`, their styles in `pages/styles/dapps-pages.css` |
 | Capability registry                                                                        | `src/main/dapps/registry.json` (a copy of the specification's)                                                                                                               |
 
 ## Wire
@@ -490,9 +490,8 @@ look; only their wording and what the changes below needed was touched.
 
 Built from the agreed boards `S4-Sheet`, `R2-06A` to `R2-11A`, `Prompt-Unlock`,
 `R2-13A`, `R2-14D`, `R2-21A` and `R2-16R` (FEEDBACK rows 90–92, 98–108, 111).
-Where a board and the spec differ the board was followed. The pages (stage 3)
-keep their first-pass look; the details page lost its on-page remove confirm
-and gained an **Export its data…** button beside **Remove dApp**.
+Where a board and the spec differ the board was followed. The pages were
+left for stage 3 (the next section).
 
 - **One sub-screen** (`#sidebar-dapp-sheet`): the chrome's sub-screen header;
   a header naming the dApp (icon, name with the **DEV** tag for a `dev:` dApp,
@@ -601,6 +600,107 @@ and gained an **Export its data…** button beside **Remove dApp**.
   `--dapp-text-strong`, `--dapp-quote-bar`, `--dapp-row-bg`,
   `--dapp-check-edge`, `--dapp-ok`, `--dapp-warn`.
 
+## After the agreed mocks (2026-11-28): stage 3, the pages
+
+Built from the agreed boards `R2-15A` (launcher), `R2-16D` (details page),
+`R2-18A` (session log), `R2-19C` (`freedom://files`) and `R2-20A` (a page while
+locked); FEEDBACK rows 109–114 describe an earlier round of them. Where a
+board and the spec differ the board was followed, and what the spec requires
+that a board has no place for is kept, plainly, in the nearest tile.
+
+- **One kit, one sheet** for the two pages: `pages/scripts/dapps-page-kit.js`
+  (a classic script, `window.DappsPageKit`: the stroked icons, a dApp's icon
+  with its state dot, the provider tag, the DEV tag, the Settings toggle, the
+  small checkbox, a copy button, a ↗ link, a dropdown filter and its menu)
+  and `pages/styles/dapps-pages.css`, written from `theme.css`'s tokens and
+  the list pages' and Settings' conventions. `theme.css` gained the page
+  tokens `--dapp-state-blue|orange|red|grey`, `--dapp-provider-*`,
+  `--dapp-term-bg` and `--dapp-quote-bar`. `dapps.html` now allows
+  `img-src 'self'` for the chain logos under `assets/chains/`; a dApp's icon
+  is still drawn only from a `data:image/` URL.
+- **Locked and no identity** (§10.7): every dApps page is the icon, the
+  state's name, one line and one button, centred, with no page title.
+- **Launcher**: the count, a search over name and key, **Log** (the session
+  log, in this tab) and **Files** (a new tab). A tile is a button: the icon at
+  80 px with the state dot on it (`tile.state`; its label is the dot's
+  accessible name), then name, key and version a line each, **DEV** beside the
+  version. No badge, no provider icons, no Development heading; `dev:` dApps
+  come after the rest, both by name. Grid `auto-fill, minmax(260px, 1fr)`.
+- **Details page**, one screen. The band: icon with state dot, name with
+  **signed** / **unsigned** (and **DEV**), key with a copy button, **Pause**
+  or **Resume** (`dapps:set-enabled`) and **Launch**. Left, tiles headed by a
+  provider tag: **About** (Description as author text, Version, Build and
+  Signed by cut short with a copy button and the whole value on hover,
+  Homepage ↗, Source ↗, Author, and "Needs spec" when above the host's; each
+  only when known), then a tile for each provider the dApp holds a grant or
+  data under (`section.holds`), then **Wallet** while one is connected. Right:
+  **Permissions**, **Activity log**, **Settings**.
+  - **Safe**: bytes and key count, **Export** (or **Unlock** while locked).
+    Folded under **Keys**: the key list with Delete, and **Delete all**
+    (providers/safe.md §9.2). A previous build's safe and a previous
+    identity's are rows beneath.
+  - **Files**: used of the allowance, a meter, the file count (a link into the
+    explorer filtered to the dApp) with the previous build's size, the split by
+    mark, and the **Allowance** chooser (providers/files.md §9.2).
+  - **Swarm**: **Published** (the dApp's files with a Swarm publication
+    record, `section.published`, a link into the explorer), **Postage used**
+    (the bytes of its finished publishes, `swarm.publishedBytes`) and **Feed
+    identity**. Its feeds and publish history are folded beneath.
+  - **Radicle**: the number seeded, then each repository with **Unseed**.
+  - **Wallet**: the account in a pill with the chain's logo and a copy button
+    (`shipped.walletAccount`: the address from the wallet's derived wallets,
+    the chain from `wallet/chains.js`), and **Disconnect**.
+- **Permissions** (`details.permissions`, `permissionRows`): one row per
+  capability held and per capability switched off on this page, in registry
+  order: provider tag, consent string, (i) where the registry has a
+  disclosure, **Auto-approve** for a capability eligible for always-allow, a
+  switch. **Off** (`dapps:set-capability`, `on: false`) revokes the grant as
+  Revoke did and records the capability with its scope in the grant's `off`
+  map (`grants.switchOff`), so the row stays, muted, its checkbox inert.
+  **On** grants it again directly (`scopeFor`: the scope it had, never wider than
+  the governing manifest declares), with no sheet, behind the unlock prompt
+  when the vault is locked; it is refused for a capability that was never
+  switched off here, while a notice waits, and once the manifest no longer
+  declares it. Any later grant of the capability clears its `off` entry. A
+  capability the manifest declares and the user never granted is not listed,
+  nor is a provider this host does not have. There is no per-capability pause
+  control any more (`dapps:set-capability-enabled` stays; a row left paused by
+  an earlier build shows off and switches on).
+- **Activity log**: the latest eight visits, drawn by `dapp-log-view.js`'s
+  `rowElement` (`visitWord`, `withDay`, `newestFirst`), the latest open, and
+  **Session log ↗**. The per-dApp provider filter and **Clear** are gone from
+  the page (`dapps:clear-activity` stays).
+- **Settings**: **Allow Freedom Agent control** (`dapps:set-agent-control`,
+  kept as `agentControl` on the dApp's record, on unless it is `false`; on
+  again asks for the unlock). Off: on a tab Freedom Agent holds, every call of
+  this dApp that would raise a custody prompt (Safe set, delete and reads,
+  every Files write, the per-call prompt of a Swarm or Radicle call) is
+  refused at once `4100 agent_custody`, before any unlock prompt, with nothing
+  drawn, and logged as refused under custody (one Agent entry per document for
+  safe reads, `detail.setting`). **Export this dApp's data** is the whole-dApp
+  export; **Remove this dApp** asks in the pane (`dappsRequestRemove`).
+- **Session log page**: a search (the dApp's name and key and the row's text,
+  every word; `rowMatches`' `search`, `rowSearchText`), **Type** and
+  **Provider** dropdowns, **Export** and **Clear all**; no dApp filter. A
+  session with nothing left under a filter is not shown. Export
+  (`dapps:log-export`, `activity.exportLines`) writes JSON lines to a file the
+  user picks: per session, oldest first, a `session` line, a `visit` line per
+  visit, a `group` line per Agent group and every entry as stored. Not gated
+  by the lock, as Clear is not.
+- **`freedom://files`**: one table of both realms (tick box, Name, Author,
+  Visibility, Location, Added, Size), a `dev:` author tagged **DEV**; the
+  pool's usage in a line under the title with the development pool's beside
+  it (`devSummary`); search, **Author** and **Visibility** dropdowns; a
+  heading sorts. While rows are ticked: "n selected", **Delete**, **Make
+  private**, **Make shared** (`dapps:files-set-visibility-many`: one unlock
+  prompt for a selection that shares a private file, `user` and `agent` files
+  skipped, a change entry per file), then always **Add** and **Export**
+  (the ticked files, or a menu: all, or the ones shown). No inspector (a
+  file's type, CID, dates and publication references are its name's tooltip),
+  no Storage section, no Agent switches (they are in the pane). Files of a
+  previous build are listed beneath under their own heading, with Export and
+  Delete; a previous identity's pool is one line above the table.
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in
@@ -658,9 +758,10 @@ the summary lands in `test-results/dapps-suite.md`.
 - Upstream has no Settings-page list of Swarm or Radicle grants; the per-site
   Swarm permission screen (Wallet tab → Manage) is where SPEC.md §10.6's
   hand-off to the details page lives.
-- Styling of the launcher, the details page and the explorer is a plain
-  first pass (the pane, its two screens, the sheet, the notices and the
-  prompts follow the agreed boards).
+- Radicle's tile lists a seeded repository by its RID only (no name, no
+  replication state); Swarm's **Postage used** is the bytes of the dApp's
+  finished publishes, not an amount of postage; **Export this dApp's data**
+  writes a folder, where its row says "as one file".
 - The marker "Requires Freedom Browser v<release>^" cannot appear until a
   later build's `host-releases.js` names a release with a newer
   specification; this build always prints the specification's number.

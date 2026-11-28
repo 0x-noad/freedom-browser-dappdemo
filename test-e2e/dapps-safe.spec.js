@@ -99,7 +99,8 @@ test('the Safe fixture: every check, then the limits', async ({
   await navigate(window, 'freedom://files');
   const files = await pageFor(electronApp, '/pages/files.html');
   await expect(files.locator('#files-empty')).toBeVisible();
-  await expect(files.locator('[data-test="files-dev"]')).toBeHidden();
+  await expect(files.locator('[data-test="files-row"]')).toHaveCount(0);
+  await expect(files.locator('[data-test="files-dev-usage"]')).toBeHidden();
 });
 
 test('the details page: keys without values, Delete, Export, Delete all, the log without key names', async ({
@@ -117,14 +118,29 @@ test('the details page: keys without values, Delete, Export, Delete all, the log
   await navigate(window, `freedom://dapps/${encodeURIComponent(`dev:safe:${port}`)}`);
   const page = await pageFor(electronApp, '/pages/dapps.html');
   const section = page.locator('[data-test="dapp-section-safe"]');
-  await expect(section).toContainText('Used12 B of 64 MB · 2 keys of 1000');
+  // The Safe tile: the bytes used and the key count, of 64 MB and 1000 keys.
+  await expect(section.locator('.dp-ptag')).toHaveText('Safe');
+  await expect(section.locator('[data-test="safe-usage"]')).toHaveText('12 B 2 keys');
+  await expect(section.locator('[data-test="safe-usage"]')).toHaveAttribute(
+    'title',
+    '12 B of 64 MB · 2 of 1000 keys'
+  );
+  // The keys are folded under **Keys**.
   const rows = section.locator('[data-test="safe-keys"] tbody tr');
+  await expect(rows.first()).toBeHidden();
+  await section.locator('[data-test="safe-keys-more"] summary').click();
   await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toBeVisible();
   await expect(rows.nth(0)).toContainText('a/token');
   await expect(rows.nth(0)).toContainText('json');
   await expect(rows.nth(1)).toContainText('bytes');
   await expect(page.locator('body')).not.toContainText('hunter2');
-  await expect(section.locator('[data-test="cap-row-safe:store"] button')).toHaveText(['Revoke']);
+  // Its one permission, under Permissions: the Safe tag, the consent string, a switch, on, and no Auto-approve.
+  const perm = page.locator('[data-test="cap-row-safe:store"]');
+  await expect(perm.locator('.dp-ptag')).toHaveText('Safe');
+  await expect(perm.locator('td.t')).toHaveText('Store private data for this dApp');
+  await expect(perm.locator('[data-test="cap-switch"]')).toBeChecked();
+  await expect(perm.locator('[data-test="cap-auto"]')).toHaveCount(0);
   await expect(page.locator('#d-activity')).toContainText('safe_set');
   await expect(page.locator('#d-activity')).not.toContainText('a/token');
 
@@ -155,7 +171,7 @@ test('the details page: keys without values, Delete, Export, Delete all, the log
     window.confirm = () => true;
   });
   await section.locator('[data-test="safe-delete-all"]').click();
-  await expect(section).toContainText('0 B of 64 MB · 0 keys');
+  await expect(section.locator('[data-test="safe-usage"]')).toHaveText('0 B 0 keys');
   // The pane's figure follows (SPEC §10.2).
   await expect(window.locator('#dapps-summary-grid')).toContainText('Safe storage0 B');
 });
@@ -293,4 +309,59 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
   await expect(facts).toContainText('Visibilityshared');
   await window.locator('#dapp-sheet-approve').click();
   await outcome(window, url).toEqual({ ok: 'shared' });
+});
+
+test('Allow Freedom Agent control, off: on a tab the Agent holds the dApp is refused at once, with no prompt', async ({
+  electronApp,
+  window,
+}) => {
+  test.setTimeout(90000);
+  await allowRealHttp(electronApp);
+  const url = `http://safe.localhost:${port}/`;
+  const key = `dev:safe:${port}`;
+  await addDapp(electronApp, window, url, STORE);
+  await evalInGuest(window, url, 'window.dapp.safe.set({ key: "k", value: "v" })');
+  const sheet = window.locator('#sidebar-dapp-sheet');
+  const get = 'window.dapp.safe.get({ key: "k" }).then((r) => r.value)';
+  const set = 'window.dapp.safe.set({ key: "k", value: "w" }).then((r) => r.kind)';
+
+  // The setting is a row of the details page's Settings, on by default.
+  await window.locator('[data-test="new-tab-btn"]').click();
+  await navigate(window, `freedom://dapps/${encodeURIComponent(key)}`);
+  const page = await pageFor(electronApp, '/pages/dapps.html');
+  const row = page.locator('[data-test="dapp-agent-control-row"]');
+  await expect(row.locator('.dp-st')).toHaveText('Allow Freedom Agent control');
+  await expect(row.locator('.dp-help')).toHaveText('Lets Freedom Agent use this dApp on tabs it holds.');
+  const control = page.locator('[data-test="dapp-agent-control"]');
+  await expect(control).toBeChecked();
+  await control.uncheck({ force: true });
+  await expect(control).not.toBeChecked();
+
+  // Off, on a tab the Agent holds: a write and a read are refused at once and nothing is drawn.
+  await agentHolds(electronApp, url, true);
+  await call(window, url, set);
+  await outcome(window, url).toEqual({ err: '4100 agent_custody' });
+  await call(window, url, get);
+  await outcome(window, url).toEqual({ err: '4100 agent_custody' });
+  await expect(sheet).toBeHidden();
+  // The refusals are in the dApp's activity log, as a declined prompt is.
+  await expect(page.locator('[data-test="dapp-activity"]')).toContainText(/safe_set\s+refused \(Agent tab\)/);
+  // The setting stays with the dApp's record.
+  expect(
+    await electronApp.evaluate((_e, k) => {
+      const req = process.mainModule.require;
+      return req(req('path').join(process.cwd(), 'src/main/dapps/dapps-store.js')).get(k).agentControl;
+    }, key)
+  ).toBe(false);
+
+  // On again: the same tab prompts, as it did.
+  await control.check({ force: true });
+  await expect(control).toBeChecked();
+  await window.locator('[data-test="tab"][data-tab-id="1"]').click();
+  await call(window, url, set);
+  await expect(sheet).toBeVisible({ timeout: 10000 });
+  await expect(window.locator('#dapp-sheet-title')).toHaveText('Safe write');
+  await window.locator('#dapp-sheet-approve').click();
+  await outcome(window, url).toEqual({ ok: 'json' });
+  await agentHolds(electronApp, url, false);
 });

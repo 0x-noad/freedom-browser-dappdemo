@@ -617,6 +617,44 @@ function dappActivity(key, since = 0) {
   return out.sort((a, b) => b.start - a.start);
 }
 
+/**
+ * The store as JSON lines for the log page's **Export** (§10.9): every
+ * session oldest first, each as a `session` line with its start and end, a
+ * `visit` line per visit and per Agent group a `group` line, then its entries
+ * as they are stored, oldest first, each naming its session. One JSON object
+ * a line; nothing is added that the store does not hold.
+ */
+function exportLines() {
+  const lines = [];
+  for (const s of allSessions().reverse()) {
+    lines.push({ type: 'session', event: 'new', session: s.id, time: s.start, end: s.end });
+    const rows = [
+      ...s.visits.map((v) => ({
+        type: 'visit',
+        session: s.id,
+        id: v.id,
+        time: v.start,
+        end: v.end,
+        dapp: { key: v.key, name: v.name, version: v.version },
+        ...(v.folded ? { folded: true, visits: v.count || 1 } : {}),
+      })),
+      ...(s.groups || []).map((g) => ({
+        type: 'group',
+        session: s.id,
+        id: g.id,
+        kind: g.kind,
+        time: g.start,
+        end: g.end,
+        ...(g.dapp ? { dapp: g.dapp } : {}),
+      })),
+      ...s.entries.map((e) => ({ session: s.id, ...e })),
+    ];
+    rows.sort((a, b) => a.time - b.time);
+    lines.push(...rows);
+  }
+  return lines.map((l) => JSON.stringify(l));
+}
+
 // ---------------------------------------------------------------------------
 // Clearing
 // ---------------------------------------------------------------------------
@@ -704,6 +742,7 @@ module.exports = {
   currentSession,
   sessions,
   dappActivity,
+  exportLines,
   breakFolds,
   clearAll,
   removeDev,

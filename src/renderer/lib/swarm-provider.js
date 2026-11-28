@@ -55,7 +55,12 @@ async function approveWrite(webview, permissionKey, method, params, show) {
   } catch (err) {
     // A prompt withdrawn with its document was not answered: nothing was refused.
     const refused = err?.code === ERRORS.USER_REJECTED.code && !err.unanswered;
-    if (refused) noteRefused(webview, permissionKey, method, params);
+    // The details page's Allow Freedom Agent control is off for this dapp:
+    // main refused the prompt without drawing it (4100 agent_custody). It is
+    // recorded as a declined custody prompt is.
+    const refusedBySetting =
+      err?.code === ERRORS.UNAUTHORIZED.code && err?.data?.reason === 'agent_custody';
+    if (refused || refusedBySetting) noteRefused(webview, permissionKey, method, params);
     if (custody && refused) throw custodyDeclined();
     throw err;
   }

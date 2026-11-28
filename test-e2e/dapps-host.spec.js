@@ -91,11 +91,17 @@ test('the same fixture on two ports is two dapps; Wipe dev data removes the dev 
       'window.dapp.files.readText({ name: "keep.txt" })'
     )
   ).toBe('x');
-  // freedom://files: no Development section, the production file stands.
+  // freedom://files: one table; no development file is left, nor the development
+  // pool's usage beside the pool's, and the production file stands.
   await navigate(window, 'freedom://files');
   const filesPage = await pageFor(electronApp, '/pages/files.html');
-  await expect(filesPage.locator('[data-test="files-list"]')).toContainText(`ipfs://${CID}`);
-  await expect(filesPage.locator('[data-test="files-dev"]')).toBeHidden();
+  const rows = filesPage.locator('[data-test="files-row"]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute('data-author', `ipfs://${CID}`);
+  await expect(rows.first()).toContainText('keep.txt');
+  await expect(rows.first().locator('.dapps-dev-tag')).toHaveCount(0);
+  await expect(filesPage.locator('[data-test="files-dev-usage"]')).toBeHidden();
+  await expect(filesPage.locator('[data-test="files-usage"]')).toHaveText('1 file · 1 B of 8 GB');
 });
 
 test('a private window has no window.dapp and no indicator', async ({ electronApp, window }) => {

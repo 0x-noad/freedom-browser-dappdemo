@@ -17,129 +17,121 @@
   </head>
   <body>
     <!-- SPEC §10.7: while no identity vault exists the page shows this and nothing else. -->
-    <main id="no-identity" class="view unlock-screen hidden" data-test="files-page-identity">
-      <h1>Identity needed</h1>
+    <main id="no-identity" class="view dp-closed hidden" data-test="files-page-identity">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="8" cy="15" r="4" />
+        <path d="m10.8 12.2 9.2-9.2" />
+        <path d="m17 6 3 3" />
+        <path d="m14 9 2 2" />
+      </svg>
+      <h2>Identity needed</h2>
       <p>Create an identity to use dApps</p>
-      <button type="button" class="btn primary" id="identity-btn" data-test="files-page-identity-btn">Create identity</button>
+      <button type="button" class="dp-btn primary" id="identity-btn" data-test="files-page-identity-btn">Create identity</button>
     </main>
 
     <!-- SPEC §6.11, §10.7: before the first unlock of a session the page shows this and nothing else. -->
-    <main id="unlock" class="view unlock-screen hidden" data-test="files-page-unlock">
-      <h1>Unlock to see your files</h1>
-      <p>dApps and their files wait for your identity to be unlocked. Until then nothing here opens.</p>
-      <button type="button" class="btn primary" id="unlock-btn" data-test="files-unlock">Unlock</button>
+    <main id="unlock" class="view dp-closed hidden" data-test="files-page-unlock">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="11" width="16" height="10" rx="2" />
+        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      </svg>
+      <h2>Locked</h2>
+      <p>Unlock your identity to use dApps</p>
+      <button type="button" class="dp-btn primary" id="unlock-btn" data-test="files-unlock">Unlock</button>
     </main>
-    <main id="explorer" class="view hidden">
-      <h1>
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+
+    <!-- The explorer (SPEC §10.5; board R2-19C): one table across the page. -->
+    <main id="explorer" class="view dp-main hidden">
+      <h1 class="dp-h1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
         </svg>
         Files
       </h1>
-      <p class="subtitle">
-        Every file dApps, you and Freedom Agent keep on this device. A shared file can be read by
-        any dApp you allow; a private one only by the dApp that made it. Data on disk is encrypted;
-        this page is the way in and out.
+      <!-- The pool's usage, and the development pool's beside it when it holds anything (§10.8). -->
+      <p class="dp-sub">
+        <span id="pool-usage" data-test="files-usage"></span>
+        <span id="dev-usage" class="dp-dev-usage hidden" data-test="files-dev-usage"></span>
       </p>
-      <!-- No identity yet, or a damaged store. -->
-      <div id="identity-notice" class="notice hidden" data-test="files-identity-notice"></div>
+      <!-- A damaged store. -->
+      <div id="identity-notice" class="dp-note warn hidden" data-test="files-identity-notice"></div>
       <!-- SPEC §6.11: what another recovery phrase encrypted, one entry. -->
-      <div id="previous-identity" class="notice warn hidden" data-test="files-previous-identity"></div>
+      <div id="previous-identity" class="dp-note warn hidden" data-test="files-previous-identity"></div>
 
-      <h2 class="section-title">Files</h2>
-      <div class="toolbar" id="files-toolbar">
-        <button type="button" class="btn primary" id="add-files">Add files…</button>
-        <button type="button" class="btn" id="export-selected" disabled>Export</button>
-        <button type="button" class="btn danger" id="delete-selected" disabled>Delete</button>
-        <label class="inline"
-          >Sort
-          <select id="sort" data-test="files-sort">
-            <option value="author">author</option>
-            <option value="date">date added</option>
-            <option value="visibility">visibility</option>
-            <option value="location">location</option>
-            <option value="name">name</option>
-          </select>
-        </label>
-        <label class="inline"
-          >Author
-          <select id="author" data-test="files-author">
-            <option value="">all</option>
-          </select>
-        </label>
-        <label class="inline"
-          >Visibility
-          <select id="mark" data-test="files-mark">
-            <option value="">all</option>
-            <option value="shared">shared</option>
-            <option value="private">private</option>
-          </select>
-        </label>
-        <span class="muted" id="pool-usage" data-test="files-usage"></span>
+      <div class="dp-toolbar" id="files-toolbar">
+        <input class="dp-search" id="files-search" type="search" placeholder="Search files…" aria-label="Search files" data-test="files-search" />
+        <span id="author-slot"></span>
+        <span id="mark-slot"></span>
+        <div class="right">
+          <!-- Shown only while rows are ticked. -->
+          <span class="dp-selection hidden" id="selection" data-test="files-selection">
+            <span class="dp-selcount" id="selected-count" data-test="files-selected-count"></span>
+            <button type="button" class="dp-btn danger" id="delete-selected" data-test="files-delete">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16" />
+                <path d="M10 11v6M14 11v6" />
+                <path d="M6 7l1 13h10l1-13" />
+                <path d="M9 7V4h6v3" />
+              </svg>
+              Delete
+            </button>
+            <button type="button" class="dp-btn" id="make-private" data-test="files-make-private">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="11" width="16" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+              Make private
+            </button>
+            <button type="button" class="dp-btn" id="make-shared" data-test="files-make-shared">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="9" cy="8" r="3" />
+                <path d="M3 20a6 6 0 0 1 12 0" />
+                <path d="M17 8a3 3 0 0 1 0 6M21 20a6 6 0 0 0-3-5.2" />
+              </svg>
+              Make shared
+            </button>
+            <span class="dp-vrule"></span>
+          </span>
+          <button type="button" class="dp-btn" id="add-files" data-test="files-add">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 16V4" />
+              <path d="m7 9 5-5 5 5" />
+              <path d="M4 20h16" />
+            </svg>
+            Add
+          </button>
+          <span class="dp-dd" id="export-root">
+            <button type="button" class="dp-btn" id="export-files" aria-haspopup="menu" data-test="files-export">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 4v12" />
+                <path d="m7 11 5 5 5-5" />
+                <path d="M4 20h16" />
+              </svg>
+              Export
+            </button>
+          </span>
+        </div>
       </div>
-      <table class="files" id="files-table" data-test="files-list">
+      <table class="dp-table" id="files-table" data-test="files-list">
         <thead></thead>
         <tbody></tbody>
       </table>
-      <div id="files-empty" class="empty hidden"><p>No files yet</p></div>
-      <!-- providers/files.md §8.11: private files a signing-key change set aside, the user's alone. -->
-      <section id="held-section" class="hidden" data-test="files-held">
-        <h3 class="sub">Previous build</h3>
-        <div id="held-rows" class="rows"></div>
-      </section>
-      <!-- SPEC §3.6, §10.8: the development pool, under its own heading. -->
-      <section id="dev-section" class="hidden" data-test="files-dev">
-        <h2 class="section-title">Development <span class="tag tag-dev">dev</span></h2>
-        <table class="files" id="dev-table" data-test="files-dev-list">
-          <thead></thead>
+      <div id="files-empty" class="dp-empty hidden">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        </svg>
+        <p id="files-empty-text">No files yet</p>
+      </div>
+      <!-- providers/files.md §8.11: private files a signing-key change set aside, the
+           user's alone: listed apart, with Export and Delete only. -->
+      <section id="held-section" class="dp-held hidden" data-test="files-held">
+        <div class="dp-sh"><span>Previous build</span></div>
+        <table class="dp-table" id="held-table">
           <tbody></tbody>
         </table>
-        <div id="dev-held-rows" class="rows"></div>
       </section>
-      <!-- SPEC §10.5 slot 2: the inspector, the Files facts and one group per provider
-           that holds a publication record on the selected file. -->
-      <section id="inspector" class="hidden" data-test="files-inspector">
-        <h3 class="sub" id="inspector-title"></h3>
-        <dl class="facts" id="inspector-facts"></dl>
-        <div id="inspector-providers"></div>
-      </section>
-
-      <!-- providers/files.md §9.3: the cap and each allowance are shown here and
-           set elsewhere (the Dapps pane's Total dapp storage; the details page's Storage). -->
-      <h2 class="section-title">Storage</h2>
-      <dl class="facts">
-        <dt>Total dApp storage</dt>
-        <dd id="pool-cap-line" data-test="files-pool-cap"></dd>
-      </dl>
-      <div id="allowances" class="rows"></div>
-
-      <h2 class="section-title">Freedom Agent</h2>
-      <div class="rows">
-        <!-- providers/files.md §9.4: a plain switch; the Agent lists by type like a dapp. -->
-        <label class="row"
-          ><span>Agent may read the shared folder (listed by file type, like a dApp)</span
-          ><input type="checkbox" id="agent-read"
-        /></label>
-        <label class="row"
-          ><span>Agent may add files to the shared folder (author <code>agent</code>)</span
-          ><input type="checkbox" id="agent-add"
-        /></label>
-      </div>
-
-      <!-- SPEC §6.12: what the Agent listed, read and added is in the session log. -->
-      <p class="muted">
-        What Freedom Agent listed, read and added is in the
-        <a href="#" class="back-link" id="open-log" data-test="files-open-log">session log</a>.
-      </p>
     </main>
+    <script src="scripts/dapps-page-kit.js"></script>
     <script src="scripts/files.js"></script>
   </body>
 </html>

@@ -131,6 +131,30 @@ function walletConnection(key) {
   }, null);
 }
 
+/**
+ * The connection as the details page's Wallet tile shows it: the account's
+ * address and the chain's name and logo, read from the wallet's own records.
+ * Either is null where the wallet cannot say.
+ */
+async function walletAccount(key) {
+  const connection = walletConnection(key);
+  if (!connection) return null;
+  let address = null;
+  try {
+    const wallets = await require('../identity-manager').getDerivedWallets();
+    address = wallets.find((w) => w.index === connection.walletIndex)?.address || null;
+  } catch (err) {
+    console.warn('[dapps] wallet account lookup failed:', err?.message || err);
+  }
+  const chain = safe(() => require('../wallet/chains').getChain(connection.chainId), null);
+  return {
+    ...connection,
+    address,
+    chainName: chain?.name || null,
+    chainLogo: chain?.logo || null,
+  };
+}
+
 function disconnectWallet(key) {
   safe(() => walletPermissions().revokePermission(key));
 }
@@ -176,6 +200,11 @@ function swarmDetails(key) {
           reference: f.manifestReference || f.reference || null,
         })),
         publishHistory: history.slice(0, 50),
+        // The details page's Swarm tile: every finished publish, counted whole.
+        publishCount: history.length,
+        publishedBytes: history
+          .filter((e) => !e.status || e.status === 'completed')
+          .reduce((n, e) => n + (Number.isFinite(e.bytesSize) ? e.bytesSize : 0), 0),
       };
     },
     { connected: false, feeds: [], publishHistory: [] }
@@ -220,6 +249,7 @@ module.exports = {
   revokeProjected,
   projectAlwaysAllow,
   walletConnection,
+  walletAccount,
   disconnectWallet,
   swarmDetails,
   radicleDetails,

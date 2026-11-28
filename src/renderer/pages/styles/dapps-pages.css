@@ -1,10 +1,16 @@
-/* freedom://dapps and freedom://files (SPEC.md §10.3–§10.5). Tokens from theme.css only; a plain first pass. */
-html,
-body {
-  height: 100%;
-  margin: 0;
+/* freedom://dapps and freedom://files (SPEC.md §10.3–§10.5, §10.7, §10.9), built
+   from the agreed boards R2-15A (launcher), R2-16D (details), R2-18A (session
+   log), R2-19C (files) and R2-20A (locked). The parts are the shipped list
+   pages' (accent title with its icon, muted count, a toolbar with search and
+   outlined buttons, translucent rows) and Settings' (bordered cards, 12px
+   muted help, the accent toggle). Tokens from theme.css only. */
+/* The gradient spans the whole document, however tall the page: neither box is
+   pinned to the window's height. */
+html {
+  min-height: 100%;
 }
 body {
+  margin: 0;
   font-family:
     'IBM Plex Sans',
     -apple-system,
@@ -12,594 +18,1310 @@ body {
     sans-serif;
   background: var(--page-gradient);
   color: var(--text);
-  padding: 48px;
   box-sizing: border-box;
   min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
 }
-h1 {
-  font-size: 28px;
-  margin: 0 0 8px;
-  color: var(--accent);
-  font-weight: 600;
-  letter-spacing: -0.5px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
-h1 svg {
-  width: 28px;
-  height: 28px;
+button,
+input,
+select {
+  font-family: inherit;
 }
-.subtitle {
-  color: var(--text-muted);
-  margin: 0 0 24px;
-  font-size: 14px;
-}
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  margin: 28px 0 10px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.sub {
-  font-size: 14px;
-  color: var(--text);
-  margin: 12px 0 6px;
+code,
+.mono {
+  font-family: var(--font-mono);
 }
 .hidden {
   display: none !important;
 }
-.muted {
-  color: var(--text-muted);
-  font-size: 13px;
-}
-code {
-  font-family: var(--font-mono);
-}
-.tag {
-  display: inline-block;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-}
-.tag-dev {
-  border-color: var(--warn);
-  color: var(--warn);
-}
-.tag-signed {
-  border-color: var(--success);
-  color: var(--success);
-}
-.tag-warn {
-  border-color: var(--warn);
-  color: var(--warn);
-}
 
-/* tiles */
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 12px;
+/* ---- the page frame: title, count, toolbar ---- */
+.dp-main {
+  padding: 48px;
 }
-.tile {
+.dp-main.dp-log {
+  max-width: 1000px;
+}
+.dp-h1 {
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+  color: var(--accent);
+}
+.dp-h1 svg {
+  width: 28px;
+  height: 28px;
+}
+.dp-sub {
+  margin: 0 0 24px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.dp-dev-usage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 12px;
+}
+.dp-back {
+  display: inline-block;
+  margin-bottom: 20px;
+  font-size: 14px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.dp-back:hover,
+.dp-link:hover {
+  text-decoration: underline;
+}
+.dp-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.dp-toolbar .right {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-left: auto;
+}
+.dp-search {
+  flex: 1;
+  max-width: 400px;
+  padding: 10px 16px;
+  font-size: 14px;
+  color: var(--text);
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  text-align: left;
-  color: var(--text);
-  font: inherit;
+  border-radius: 8px;
+  outline: none;
 }
-.tile:hover {
+.dp-search::placeholder {
+  color: var(--text-subtle);
+}
+.dp-search:focus {
+  border-color: var(--accent);
+}
+/* A search field with its button attached (the session log). */
+.dp-sbox {
+  display: inline-flex;
+  flex: 1;
+  max-width: 300px;
+  margin: 0;
+}
+.dp-sbox .dp-search {
+  max-width: none;
+  min-width: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.dp-btn.dp-sbtn {
+  padding: 0 12px;
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* ---- buttons ---- */
+.dp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dp-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.dp-btn:hover:not(:disabled) {
   border-color: var(--border-strong);
 }
-.tile:focus-visible {
+.dp-btn:disabled,
+.dp-act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dp-btn.danger {
+  color: var(--danger);
+}
+.dp-btn.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+.dp-btn.primary {
+  color: var(--toggle-knob-on);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.dp-btn:focus-visible,
+.dp-act:focus-visible,
+.dp-select:focus-visible,
+.dp-tile:focus-visible,
+.dp-iconbtn:focus-visible,
+.dp-ibtn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.icon,
-.big-icon {
+/* A row's own small action: accent ink, outlined; red when it destroys. */
+.dp-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dp-act svg {
+  width: 12px;
+  height: 12px;
+}
+.dp-act:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+.dp-act.danger {
+  color: var(--danger);
+}
+.dp-iconbtn {
+  width: 14px;
+  height: 16px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.dp-iconbtn:hover {
+  color: var(--text);
+}
+.dp-iconbtn svg {
+  width: 12px;
+  height: 12px;
+}
+.dp-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  font-size: 13px;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-decoration: none;
+}
+.dp-link svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---- a dApp's icon, its state dot, its tags ---- */
+.dp-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.dp-icon {
   width: 40px;
   height: 40px;
   border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-raised);
-  color: var(--text-strong);
-  font-weight: 700;
   overflow: hidden;
-  flex: none;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-strong);
+  background: var(--bg-raised);
 }
-.big-icon {
-  width: 64px;
-  height: 64px;
-  font-size: 24px;
-}
-.icon img,
-.big-icon img {
+.dp-icon img {
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: cover;
 }
-.tile .name {
+/* §10.1: the state away from its tab, as a dot in the state's colour. */
+.dp-dot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--dapp-state-grey);
+  border: 2px solid var(--bg-elev);
+}
+.dp-dot[data-colour='purple'] {
+  background: var(--dapp-connected);
+}
+.dp-dot[data-colour='blue'] {
+  background: var(--dapp-state-blue);
+}
+.dp-dot[data-colour='yellow'] {
+  background: var(--dapp-state-yellow);
+}
+.dp-dot[data-colour='orange'] {
+  background: var(--dapp-state-orange);
+}
+.dp-dot[data-colour='red'] {
+  background: var(--dapp-state-red);
+}
+.dp-icon-wrap.tile .dp-icon {
+  width: 80px;
+  height: 80px;
+  border-radius: 18px;
+  font-size: 32px;
+}
+.dp-icon-wrap.tile .dp-dot {
+  width: 16px;
+  height: 16px;
+  right: -4px;
+  bottom: -4px;
+}
+.dp-icon-wrap.band .dp-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  font-size: 28px;
+}
+/* §10.8: the DEV tag beside a `dev:` dApp, in the state yellow. */
+.dapps-dev-tag {
+  display: inline-block;
+  padding: 0 5px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--dapp-state-yellow);
+  background: color-mix(in srgb, var(--dapp-state-yellow) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dapp-state-yellow) 50%, transparent);
+  border-radius: 999px;
+}
+.dp-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.dp-tag.ok {
+  color: var(--success);
+  border-color: var(--success);
+}
+.dp-tag.bad {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.dp-tag.warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+/* A provider's tag: its icon and name, in the provider's colour. */
+.dp-ptag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--dapp-state-grey);
+}
+.dp-ptag svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.dp-ptag[data-provider='safe'],
+.dp-menu-i[data-provider='safe'] svg:not(.dp-menu-check) {
+  color: var(--dapp-provider-safe);
+}
+.dp-ptag[data-provider='files'],
+.dp-menu-i[data-provider='files'] svg:not(.dp-menu-check) {
+  color: var(--dapp-provider-files);
+}
+.dp-ptag[data-provider='swarm'],
+.dp-menu-i[data-provider='swarm'] svg:not(.dp-menu-check) {
+  color: var(--dapp-provider-swarm);
+}
+.dp-ptag[data-provider='radicle'],
+.dp-menu-i[data-provider='radicle'] svg:not(.dp-menu-check) {
+  color: var(--dapp-provider-radicle);
+}
+
+/* ---- the launcher's tiles (R2-15A) ---- */
+.dp-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.dp-tile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  background: var(--surface-translucent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+}
+.dp-tile:hover {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+}
+.dp-tile-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+}
+.dp-tile-name {
+  font-size: 14px;
   font-weight: 600;
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dp-tile-key {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dp-tile-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 17px;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--text-meta);
+}
+
+/* ---- empty, locked and no-identity states (R2-20A) ---- */
+.dp-empty,
+.dp-closed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.dp-empty {
+  padding: 64px 24px;
+}
+.dp-closed {
+  padding: 168px 24px 120px;
+}
+.dp-empty svg,
+.dp-closed svg {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 8px;
+  color: var(--text-subtle);
+}
+.dp-empty p {
+  margin: 0;
   font-size: 14px;
 }
-.tile .key,
-.key {
+.dp-closed h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+}
+.dp-closed p {
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+/* ---- the details page (R2-16D) ---- */
+.dp-nav {
+  padding: 24px 48px 0;
+}
+.dp-nav .dp-back {
+  margin: 0;
+}
+.dp-band {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 48px 0;
+}
+.dp-band > #d-icon {
+  display: inline-flex;
+}
+.dp-band-id {
+  min-width: 0;
+}
+.dp-band h1 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+  color: var(--text-strong);
+}
+.dp-band-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dp-band-key {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-muted);
   word-break: break-all;
 }
-.tile .version {
-  font-size: 12px;
-  color: var(--text-meta);
-}
-.badges {
+.dp-band .right {
+  margin-left: auto;
   display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  flex-shrink: 0;
 }
-.empty {
-  text-align: center;
-  color: var(--text-muted);
-  padding: 48px 0;
-}
-.empty svg {
-  width: 48px;
-  height: 48px;
-  opacity: 0.6;
-}
-
-/* details */
-.back-link {
-  color: var(--accent);
-  text-decoration: none;
-  font-size: 13px;
-  display: inline-block;
-  margin-bottom: 16px;
-}
-.details-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-}
-.details-head-text {
-  flex: 1;
-  min-width: 0;
-}
-.details-head-text h1 {
-  color: var(--text-strong);
-  font-size: 22px;
-}
-/* §4.2: the manifest asks for a newer host than this one; shown, never blocking. */
-.needs-newer {
-  font-size: 13px;
-  color: var(--warn);
-  margin-top: 4px;
-}
-.meta {
-  font-size: 12px;
-  color: var(--text-meta);
-  margin-top: 4px;
-}
-.details-actions {
-  display: flex;
-  gap: 8px;
-}
-.facts {
+.dp-cols {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 16px;
-  margin: 12px 0;
-  font-size: 13px;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  padding: 24px 48px 28px;
 }
-.facts dt {
-  color: var(--text-muted);
-}
-.facts dd {
-  margin: 0;
-  word-break: break-all;
-}
-.facts dd code {
-  font-size: 12px;
-}
-.rows {
+.dp-left {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+  min-width: 0;
 }
-.row {
+.dp-right {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+/* A tile: a provider tag, then its figure and its lines. */
+.dp-card {
+  padding: 14px 16px;
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
+  border-radius: 10px;
+}
+.dp-card-h {
+  margin-bottom: 8px;
+}
+.dp-card-h .dp-ptag {
+  font-size: 11px;
+}
+.dp-card-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13px;
 }
-.row .row-main {
-  flex: 1;
+.dp-card.wallet .dp-card-row {
+  margin-top: 14px;
+}
+.dp-v {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.dp-v small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.dp-meter {
+  height: 4px;
+  margin: 8px 0 0;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.dp-meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.dp-sub2 {
+  display: block;
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.dp-sub2 .dp-link {
+  font-size: 12px;
+}
+/* A label and its value on one line. */
+.dp-f {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 24px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.dp-f > span:last-child {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 6px;
+  min-width: 0;
+  text-align: right;
+  color: var(--text);
+}
+.dp-f > span:first-child {
+  flex-shrink: 0;
+}
+.dp-f.col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+/* SPEC §11 N12: manifest text is the author's words, set apart from the host's. */
+.dp-f.col > .dp-why {
+  display: block;
+  margin: 0;
+  text-align: left;
+  padding-left: 8px;
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--text);
+  border-left: 2px solid var(--dapp-quote-bar);
+}
+.dp-why::before {
+  content: '\201C';
+}
+.dp-why::after {
+  content: '\201D';
+}
+.dp-author {
+  font-style: italic;
+}
+.dp-warnline {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--warn);
+}
+/* The Files allowance: the one native control on the page, kept small. */
+.dp-native-select {
+  font-size: 12px;
+  padding: 3px 6px;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+/* What a tile keeps that the board has no line for, folded under a word. */
+.dp-more {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.dp-more > summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dp-more-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.dp-keys {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.dp-keys td {
+  padding: 4px 6px 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.dp-keys td.mono {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.dp-keys td.dim {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.dp-keys td.c {
+  padding-right: 0;
+  text-align: right;
+}
+/* Data set apart from the dApp's own: a previous build, a previous identity. */
+.dp-apart {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.dp-more .dp-apart {
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.dp-more .dp-apart:first-of-type {
+  border-top: 0;
+}
+.dp-apart-text {
   min-width: 0;
 }
-.row .row-title {
-  font-weight: 600;
-}
-.row .row-help {
-  color: var(--text-muted);
+.dp-apart-t {
+  display: block;
   font-size: 12px;
-  margin-top: 2px;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
-.row .row-controls {
+.dp-apart-ctl {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+/* The Wallet tile's account: the chain's icon, the address, a copy button. */
+.dp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px 0 5px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-strong);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.dp-pill .mono {
+  font-size: 12px;
+}
+.dp-pill .chain {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dp-pill > .mono:first-child {
+  padding-left: 5px;
+}
+
+/* A small uppercase muted header over each list of the right column. */
+.dp-sh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.dp-sh .dp-link {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+/* Permissions and Settings: rows in one bordered list. */
+.dp-list {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  background: var(--surface-translucent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.dp-list td {
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  vertical-align: middle;
+}
+.dp-list tr:last-child td {
+  border-bottom: 0;
+}
+.dp-list td.t {
+  color: var(--text-strong);
+}
+.dp-list td.p {
+  width: 100px;
+  padding-right: 0;
+}
+.dp-list td.mid {
+  width: 150px;
+  text-align: right;
+  white-space: nowrap;
+}
+.dp-list td.c {
+  width: 80px;
+  text-align: right;
+  white-space: nowrap;
+}
+.dp-list td.c .dp-toggle {
+  vertical-align: middle;
+}
+/* A permission switched off: the grant is gone, the row stays, muted. */
+.dp-list tr.off td.t {
+  color: var(--text-muted);
+}
+/* The (i) note of the row above: no rule between them. */
+.dp-list tr:has(+ tr.note:not([hidden])) td {
+  border-bottom: 0;
+}
+.dp-list tr.note td {
+  padding-top: 0;
+}
+.dp-st {
+  display: block;
+  color: var(--text-strong);
+}
+.dp-help {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.dp-none {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.dp-ibtn {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  margin-left: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  cursor: pointer;
+  vertical-align: 1px;
+}
+.dp-ibtn[aria-expanded='true'] {
+  color: var(--dapp-state-blue);
+}
+/* A blue note with the (i) glyph: what a permission means; a waiting notice. */
+.dp-note {
+  position: relative;
+  margin: 0;
+  padding: 8px 10px 8px 34px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  background: color-mix(in srgb, var(--dapp-state-blue) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dapp-state-blue) 30%, transparent);
+  border-radius: 8px;
+}
+.dp-note::before {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  transform: translateY(-50%);
+  background: var(--dapp-state-blue);
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'><circle cx='12' cy='12' r='9'/><path d='M12 11v5'/><path d='M12 7.5h.01'/></svg>")
+    center / contain no-repeat;
+}
+/* The same box in amber, for what is wrong rather than what something means. */
+.dp-note.warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+  background: color-mix(in srgb, var(--dapp-state-orange) 10%, transparent);
+  border-color: color-mix(in srgb, var(--dapp-state-orange) 30%, transparent);
+}
+.dp-note.warn::before {
+  background: var(--dapp-state-orange);
+}
+
+/* The Settings toggle (38 x 22, accent when on). */
+.dp-toggle {
+  position: relative;
+  display: inline-block;
+  width: 38px;
+  height: 22px;
+  flex-shrink: 0;
+}
+.dp-toggle input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+.dp-slider {
+  position: absolute;
+  inset: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.dp-slider::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 16px;
+  height: 16px;
+  background: var(--text-muted);
+  border-radius: 50%;
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+.dp-toggle input:checked + .dp-slider {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.dp-toggle input:checked + .dp-slider::before {
+  transform: translateX(16px);
+  background: var(--toggle-knob-on);
+}
+.dp-toggle input:focus-visible + .dp-slider {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.dp-toggle input:disabled {
+  cursor: not-allowed;
+}
+.dp-toggle input:disabled + .dp-slider {
+  opacity: 0.5;
+}
+/* A small checkbox: a table's tick box, or Auto-approve with its word. */
+.dp-check {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  vertical-align: middle;
+}
+.dp-check input {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  transform: translateY(-50%);
+  opacity: 0;
+  cursor: pointer;
+}
+.dp-box {
+  position: relative;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+}
+.dp-check.labelled .dp-box,
+.dp-check.labelled input {
+  width: 13px;
+  height: 13px;
+}
+.dp-check input:checked + .dp-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.dp-check input:checked + .dp-box::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--toggle-knob-on);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.dp-check.labelled input:checked + .dp-box::after {
+  left: 3.5px;
+  top: 0.5px;
+  width: 3px;
+  height: 7px;
+}
+.dp-check input:focus-visible + .dp-box {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Inert while its permission is switched off. */
+.dp-check.disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dp-check.disabled input {
+  cursor: default;
+}
+
+/* ---- dropdown filters and menus (R2-18A, R2-19C) ---- */
+.dp-dd {
+  position: relative;
+  display: inline-flex;
+}
+.dp-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dp-select svg {
+  width: 12px;
+  height: 12px;
+  color: var(--text-subtle);
+}
+.dp-select .k {
+  color: var(--text-muted);
+}
+.dp-select[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.dp-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 5;
+  min-width: 180px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  /* theme-literal: a drop shadow under a menu, the same in both themes */
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+/* Under a button at the toolbar's right end: aligned to its right edge. */
+.dp-menu.end {
+  left: auto;
+  right: 0;
+}
+.dp-menu-i {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: none;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.row label {
+.dp-menu-i:hover,
+.dp-menu-i:focus-visible,
+.dp-menu-i.on {
+  background: var(--bg-card-hover);
+  outline: none;
+}
+.dp-menu-i svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--dapp-state-grey);
+}
+.dp-menu-i .dp-menu-check {
+  margin-left: auto;
+  color: var(--accent);
+}
+/* A log type's dot, in the type's colour. */
+.dp-menu-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--dapp-state-grey);
+}
+.dp-menu-dot[data-type='visit'] {
+  background: var(--dapp-connected);
+}
+.dp-menu-dot[data-type='change'] {
+  background: var(--dapp-log-change);
+}
+.dp-menu-dot[data-type='agent'] {
+  background: var(--dapp-log-agent);
+}
+
+/* ---- the files table (R2-19C) ---- */
+.dp-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  background: var(--surface-translucent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.dp-table th {
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text-muted);
+  background: var(--pay-thead-bg);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.dp-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  white-space: nowrap;
+}
+.dp-table tr:last-child td {
+  border-bottom: 0;
+}
+.dp-table th.pick,
+.dp-table td.pick {
+  width: 40px;
+  padding-right: 0;
+}
+.dp-table th.num,
+.dp-table td.num {
+  text-align: right;
+}
+/* The board's proportions; a long name or author still takes the room it needs. */
+#files-table th:nth-child(2) {
+  width: 24%;
+}
+#files-table th:nth-child(3) {
+  width: 22%;
+}
+#files-table th:nth-child(4) {
+  width: 11%;
+}
+#files-table th:nth-child(5) {
+  width: 23%;
+}
+#files-table th:nth-child(6) {
+  width: 11%;
+}
+.dp-table td.acts {
+  width: 1%;
+  text-align: right;
+}
+.dp-table td.acts .dp-act + .dp-act {
+  margin-left: 6px;
+}
+.dp-table tbody tr[data-test='files-row'] {
+  cursor: pointer;
+}
+.dp-table tr.sel td {
+  background: var(--accent-muted);
+}
+.dp-table td.dim {
+  color: var(--text-muted);
+}
+/* A column's heading sorts by it. */
+.dp-th {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.dp-th:hover {
+  color: var(--text);
+}
+.dp-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.dp-mini {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-strong);
+  background: var(--bg-raised);
+}
+.dp-mini img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.dp-lockbadge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.subblock {
-  margin: 8px 0 12px;
-  font-size: 13px;
-}
-.subblock h3 {
-  font-size: 13px;
-  margin: 8px 0 4px;
-  color: var(--text);
-}
-.subblock ul {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--text-muted);
-}
-.notice {
-  background: var(--info-bg);
-  border: 1px solid var(--badge-info-border);
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-size: 13px;
-  margin: 12px 0;
-}
-.notice.warn {
-  background: var(--badge-warn-bg);
-  border-color: var(--warn-accent);
-}
-.details-footer {
-  margin-top: 32px;
-  border-top: 1px solid var(--border);
-  padding-top: 16px;
-}
-
-/* buttons */
-.btn {
-  font: inherit;
-  font-size: 13px;
-  padding: 7px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-.btn:hover:not(:disabled) {
-  background: var(--bg-card-hover);
-}
-.btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.btn.small {
   font-size: 11px;
-  padding: 3px 8px;
-}
-.btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--toggle-knob-on);
-}
-.btn.danger {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-.btn.danger:hover:not(:disabled) {
-  background: var(--danger-bg);
-}
-
-/* tables */
-table.files,
-table.activity {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-table.files th,
-table.activity th {
-  text-align: left;
   color: var(--text-muted);
-  font-weight: 500;
-  font-size: 12px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
 }
-table.files td,
-table.activity td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--pay-cell-border);
-  vertical-align: top;
+.dp-lockbadge svg {
+  width: 11px;
+  height: 11px;
 }
-table.files tr.selected td {
-  background: var(--accent-muted);
-}
-table.files td.mono,
-table.activity td.mono {
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-.toolbar {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-.inline {
-  font-size: 13px;
-  color: var(--text-muted);
+.dp-selection {
   display: inline-flex;
-  gap: 6px;
   align-items: center;
-}
-select,
-input.num {
-  font: inherit;
-  font-size: 13px;
-  background: var(--bg-card);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 8px;
-}
-input.num {
-  width: 110px;
-}
-input.text {
-  font: inherit;
-  font-size: 13px;
-  background: var(--bg-card);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 8px;
-  width: 280px;
-}
-.scope-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 6px;
-}
-
-/* modal */
-.modal {
-  position: fixed;
-  inset: 0;
-  background: var(--panel-translucent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.modal-card {
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
-  width: min(480px, 90vw);
-}
-.modal-card h2 {
-  margin: 0 0 8px;
-  font-size: 18px;
-}
-.modal-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 16px;
-  flex-wrap: wrap;
-}
-.check {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 13px;
-  margin-top: 8px;
-}
-
-/* SPEC §11 N12: manifest text is the author's words, set apart from the host's. */
-.author-text {
-  font-style: italic;
-  color: var(--text-muted);
-}
-.author-text::before {
-  content: '\201C';
-}
-.author-text::after {
-  content: '\201D';
-}
-h1.author-text {
-  font-style: italic;
-  color: inherit;
-}
-.details-head-text .description {
-  margin: 4px 0 0;
-  font-size: 13px;
-  max-width: 60ch;
-}
-.details-head-text .description.hidden {
-  display: none;
-}
-.row-title .tag {
-  margin-left: 8px;
-}
-.details-footer {
-  margin-top: 28px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-/* SPEC §10.5: a file name opens the inspector; a row carries its own actions. */
-.link-btn {
-  font: inherit;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  cursor: pointer;
-  text-align: left;
-  word-break: break-all;
-}
-.files tr.inspected td {
-  background: var(--bg-card-hover);
-}
-.files td.actions {
-  white-space: nowrap;
-}
-.files td:has(> .link-btn) {
-  min-width: 140px;
-}
-.files td.actions .btn + .btn {
-  margin-left: 4px;
-}
-
-
-/* ---- the unlock screen (SPEC §6.11, §10.7): all a dApps page shows before the first unlock ---- */
-.unlock-screen {
-  max-width: 520px;
-  margin: 12vh auto 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
   gap: 12px;
 }
-.unlock-screen h1 {
-  margin: 0;
-}
-.unlock-screen p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
+.dp-selcount {
+  font-size: 13px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
-
-/* ---- the dapp activity log on a details page (§10.4) ---- */
-.activity-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+.dp-vrule {
+  width: 1px;
+  height: 24px;
+  background: var(--border);
 }
-.activity-head .sub {
-  margin-right: auto;
-}
-.visit {
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--dapp-connected);
-  border-radius: 8px;
-  margin: 8px 0;
-  padding: 8px 12px;
-  background: var(--bg-elev);
-}
-.visit-head {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-/* ---- freedom://dapps/log (§10.9) ---- */
-.log-sessions {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-.log-sessions .dlog-session {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-elev);
-  padding: 10px 12px;
+.dp-held {
+  margin-top: 28px;
 }
 
 /* ---- the session log and a dApp's activity log (SPEC §6.12, §10.2, §10.4, §10.9),
         drawn by pages/scripts/dapp-log-view.js as a terminal: monospace lines, the
         time muted, the type word and what it marks in the type's colour. The same
         rules as the chrome's (styles/dapps.css), on this palette. ---- */
+.dp-term {
+  padding: 10px 12px;
+  background: var(--dapp-term-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.dp-term + .dp-term {
+  margin-top: 16px;
+}
 .dlog {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.55;
   color: var(--text);
 }
-
 .dlog-new {
   margin: 2px 0 4px;
   color: var(--text-muted);
   white-space: nowrap;
 }
-
 .dlog-new-word {
   margin: 0 1ch;
   font-weight: 600;
   color: var(--text);
 }
-
 .dlog-rows {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-
 /* Each type has its colour; the row also names it with a word (.dlog-type). */
 .dlog-type,
 .dlog-dapp {
   color: var(--text-muted);
 }
-
 .dlog-row[data-type='visit'] .dlog-type,
 .dlog-row[data-type='visit'] .dlog-dapp {
   color: var(--dapp-connected);
 }
-
 .dlog-row[data-type='change'] .dlog-type,
 .dlog-row[data-type='change'] .dlog-dapp {
   color: var(--dapp-log-change);
 }
-
 .dlog-row[data-type='agent'] .dlog-type,
 .dlog-row[data-type='agent'] .dlog-dapp {
   color: var(--dapp-log-agent);
 }
-
 .dlog-row-head {
   display: grid;
   grid-template-columns: 5ch 7ch minmax(0, 1fr);
@@ -612,71 +1334,45 @@ h1.author-text {
   font: inherit;
   text-align: left;
 }
-
 button.dlog-row-head {
   cursor: pointer;
 }
-
 button.dlog-row-head:hover .dlog-what {
   text-decoration: underline;
 }
-
 .dlog-time {
   color: var(--text-muted);
 }
-
 .dlog-what {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-
 .dlog-dim,
 .dlog-count {
   color: var(--text-muted);
 }
-
 .dlog-bad {
-  color: var(--danger);
+  color: var(--dapp-state-red);
 }
-
 .dlog-tag {
   margin-left: 1ch;
 }
-
-/* §10.8: the DEV tag beside a `dev:` dApp's name. */
-.dapps-dev-tag {
-  display: inline-block;
-  padding: 0 6px;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 15px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--dapp-state-yellow);
-  border: 1px solid var(--dapp-state-yellow);
-  border-radius: 999px;
-}
-
 .dlog-detail {
   margin: 0 0 2px 13ch;
   padding-left: 1ch;
-  border-left: 1px solid var(--border-strong);
+  border-left: 1px solid color-mix(in srgb, var(--dapp-connected) 45%, transparent);
 }
-
 .dlog-entries {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.55;
 }
-
 .dlog-entry {
   overflow-wrap: anywhere;
 }
-
 .dlog-none {
   margin: 0;
   padding: 0;
-  font-size: 12px;
   color: var(--text-muted);
   list-style: none;
 }

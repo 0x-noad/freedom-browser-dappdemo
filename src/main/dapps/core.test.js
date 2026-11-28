@@ -3034,3 +3034,388 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
     await pending;
   });
 });
+
+describe('the details page after the agreed mocks (stage 3)', () => {
+  const win = {
+    id: 880,
+    getType: () => 'window',
+    isDestroyed: () => false,
+    send: (c, p) => chromeSent.push([c, p]),
+    on: () => {},
+  };
+  const details = () => handlers['dapps:get']({}, KEY);
+  const permission = async (id) => (await details()).permissions.find((r) => r.id === id) || null;
+  let guest;
+  beforeEach(async () => {
+    guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+  });
+
+  describe('the permission switch', () => {
+    const flip = (id, on, sender = win) =>
+      handlers['dapps:set-capability']({ sender }, { key: KEY, id, on });
+
+    test('off revokes the grant now and the row stays; on grants it again with no sheet', async () => {
+      await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
+      await handlers['dapps:set-always-allow']({ sender: win }, { key: KEY, id: 'swarm:publish', on: true });
+      expect((await details()).permissions.map((r) => [r.id, r.on])).toEqual([
+        ['files:own', true],
+        ['swarm:publish', true],
+      ]);
+      chromeSent.length = 0;
+      shipped.revokeProjected.mockClear();
+      await flip('swarm:publish', false);
+      // Revoked exactly as Revoke did: the grant, its projection, a change entry.
+      expect(grants.heldRow(KEY, 'swarm:publish')).toBeNull();
+      expect(shipped.revokeProjected).toHaveBeenCalledWith(KEY, ['swarm:publish'], {
+        remainingIds: ['files:own'],
+      });
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'capability-revoked',
+        detail: { capabilities: ['swarm:publish'] },
+      });
+      expect(core.shippedCallRefusal(KEY, 'swarm', 'publish')).toMatchObject({ code: 4100 });
+      // The row stays listed, off, with its Auto-approve cleared.
+      expect(await permission('swarm:publish')).toMatchObject({
+        on: false,
+        held: false,
+        alwaysAllow: false,
+        alwaysAllowEligible: true,
+        grantable: true,
+        label: 'Publish from your node',
+      });
+      expect((await request(guest, 'dapp_getCapabilities')).result.capabilities.map((c) => c.id)).toEqual([
+        'files:own',
+      ]);
+      // On: granted directly. No prompt of any kind is drawn.
+      shipped.projectGrants.mockClear();
+      await flip('swarm:publish', true);
+      expect(promptsSent()).toEqual([]);
+      expect(grants.heldRow(KEY, 'swarm:publish')).toMatchObject({ alwaysAllow: false, enabled: true });
+      expect(shipped.projectGrants).toHaveBeenCalledWith(KEY, [
+        expect.objectContaining({ id: 'swarm:publish', alwaysAllow: false }),
+      ]);
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'capability-granted',
+        detail: { capabilities: ['swarm:publish'] },
+      });
+      expect(await permission('swarm:publish')).toMatchObject({ on: true, held: true });
+      expect(grants.offRows(KEY)).toEqual([]);
+    });
+
+    test('on is open only to what was switched off here, and waits for the unlock', async () => {
+      await addCore(guest, [{ id: 'files:own' }]);
+      // Declared by the manifest but never granted: not a row, and not grantable from the page.
+      expect(await permission('files:read')).toBeNull();
+      expect((await flip('files:read', true)).refused).toBe('unauthorized');
+      expect(grants.heldRow(KEY, 'files:read')).toBeNull();
+      // A capability the registry does not have changes nothing.
+      await flip('camera:capture', true);
+      expect((await details()).permissions.map((r) => r.id)).toEqual(['files:own']);
+
+      await flip('files:own', false);
+      expect(await permission('files:own')).toMatchObject({ on: false });
+      // §6.11: granting widens. Locked, the unlock prompt comes; dismissed, nothing changes.
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+      chromeSent.length = 0;
+      const pending = flip('files:own', true);
+      expect((await answerPrompt({ outcome: 'dismissed' })).kind).toBe('unlock');
+      expect((await pending).refused).toBe('locked');
+      expect(grants.heldRow(KEY, 'files:own')).toBeNull();
+      // Off never prompts, locked or not.
+      identityKeys._setForTests(OPEN_IDENTITY);
+      await flip('files:own', true);
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+      chromeSent.length = 0;
+      await flip('files:own', false);
+      expect(promptsSent()).toEqual([]);
+      expect(grants.heldRow(KEY, 'files:own')).toBeNull();
+    });
+
+    test('a row switched off is not granted again while a notice waits, nor once the manifest drops it', async () => {
+      await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
+      await flip('swarm:publish', false);
+      dappsStore.setPending(KEY, { kind: 'update', manifest: manifestV1, reference: null, raisedAt: 1 });
+      expect(await permission('swarm:publish')).toMatchObject({ on: false, grantable: false });
+      expect((await flip('swarm:publish', true)).refused).toBe('update_pending');
+      expect(grants.heldRow(KEY, 'swarm:publish')).toBeNull();
+      dappsStore.setPending(KEY, null);
+      // The governing manifest no longer declares it: the row goes, and nothing is granted.
+      const { swarm: _dropped, ...rest } = manifestV1.capabilities;
+      dappsStore.upsert(KEY, { manifest: { ...manifestV1, capabilities: rest } });
+      expect(await permission('swarm:publish')).toBeNull();
+      await flip('swarm:publish', true);
+      expect(grants.heldRow(KEY, 'swarm:publish')).toBeNull();
+    });
+
+    test('a sheet that grants the capability again clears the switched-off row', async () => {
+      await addCore(guest, [{ id: 'files:own' }]);
+      await flip('files:own', false);
+      expect(grants.offRows(KEY).map((o) => o.id)).toEqual(['files:own']);
+      await addCore(guest, [{ id: 'files:own' }]);
+      expect(grants.offRows(KEY)).toEqual([]);
+      expect(await permission('files:own')).toMatchObject({ on: true, held: true });
+    });
+  });
+
+  test('Auto-approve is set and cleared from the page, for an eligible capability only', async () => {
+    await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
+    const auto = (id, on) => handlers['dapps:set-always-allow']({ sender: win }, { key: KEY, id, on });
+    expect(await permission('swarm:publish')).toMatchObject({ alwaysAllowEligible: true, alwaysAllow: false });
+    expect(await permission('files:own')).toMatchObject({ alwaysAllowEligible: false });
+    await auto('swarm:publish', true);
+    expect(await permission('swarm:publish')).toMatchObject({ alwaysAllow: true, on: true });
+    expect(shipped.projectAlwaysAllow).toHaveBeenLastCalledWith(KEY, 'swarm:publish', true);
+    expect(core.shippedPromptRequired(KEY, 'swarm', 'publish')).toBe(false);
+    expect(rowsOf('change').at(-1)).toMatchObject({
+      event: 'always-allow',
+      detail: { id: 'swarm:publish', on: true },
+    });
+    await auto('swarm:publish', false);
+    expect(await permission('swarm:publish')).toMatchObject({ alwaysAllow: false });
+    expect(shipped.projectAlwaysAllow).toHaveBeenLastCalledWith(KEY, 'swarm:publish', false);
+    expect(core.shippedPromptRequired(KEY, 'swarm', 'publish')).toBe(true);
+    expect(rowsOf('change').at(-1)).toMatchObject({
+      event: 'always-allow',
+      detail: { id: 'swarm:publish', on: false },
+    });
+    // A consent-tier capability has none to set.
+    await auto('files:own', true);
+    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(false);
+    // Switched off, the row's Auto-approve goes with the grant and stays off when it is granted again.
+    await auto('swarm:publish', true);
+    await handlers['dapps:set-capability']({ sender: win }, { key: KEY, id: 'swarm:publish', on: false });
+    await handlers['dapps:set-capability']({ sender: win }, { key: KEY, id: 'swarm:publish', on: true });
+    expect(await permission('swarm:publish')).toMatchObject({ on: true, alwaysAllow: false });
+  });
+
+  describe('Allow Freedom Agent control', () => {
+    const setControl = (on, sender = win) =>
+      handlers['dapps:set-agent-control']({ sender }, { key: KEY, on });
+    const refusedCustody = { code: 4100, data: { reason: 'agent_custody' } };
+
+    test('on by default: a tab the Agent holds prompts, as before', async () => {
+      await addCore(guest, [{ id: 'safe:store' }, { id: 'files:own' }]);
+      expect((await details()).agentControl).toBe(true);
+      agentHolds = true;
+      chromeSent.length = 0;
+      const pending = request(guest, 'safe_set', { key: 'k', json: '1' });
+      expect((await answerPrompt({ outcome: 'allow' })).kind).toBe('custody-write');
+      expect((await pending).error).toBeUndefined();
+    });
+
+    test('off: what would be prompted is refused at once, with no prompt, and logged as refused', async () => {
+      await addCore(guest, [
+        { id: 'safe:store' },
+        { id: 'files:own' },
+        { id: 'files:read' },
+        { id: 'swarm:publish' },
+      ]);
+      await request(guest, 'safe_set', { key: 'k', json: '1' });
+      await request(guest, 'files_write', { name: 'a.txt', data: 'a', type: 'text/plain' });
+      expect(await setControl(false)).toEqual({ ok: true, agentControl: false });
+      expect((await details()).agentControl).toBe(false);
+      expect(dappsStore.get(KEY).agentControl).toBe(false);
+      expect(rowsOf('change').at(-1)).toMatchObject({ event: 'agent-control', detail: { on: false } });
+
+      // Not on a tab the Agent holds: nothing changes for the dApp.
+      chromeSent.length = 0;
+      expect((await request(guest, 'safe_set', { key: 'k2', json: '2' })).error).toBeUndefined();
+
+      agentHolds = true;
+      const before = logOf(KEY).length;
+      for (const [method, params] of [
+        ['safe_set', { key: 'k3', json: '3' }],
+        ['safe_delete', { key: 'k' }],
+        ['safe_get', { key: 'k' }],
+        ['safe_keys', {}],
+        ['files_write', { name: 'b.txt', data: 'b', type: 'text/plain' }],
+        ['files_writeJson', { name: 'j.json', value: { a: 1 } }],
+        ['files_copy', { from: { name: 'a.txt' }, to: { name: 'c.txt' } }],
+        ['files_rename', { from: 'a.txt', to: 'd.txt' }],
+        ['files_setVisibility', { name: 'a.txt', visibility: 'private' }],
+        ['files_setPublication', { name: 'a.txt', provider: 'swarm', ref: 'a'.repeat(64) }],
+        ['files_delete', { name: 'a.txt' }],
+      ]) {
+        const r = await request(guest, method, params);
+        expect([method, r.error]).toEqual([method, expect.objectContaining(refusedCustody)]);
+      }
+      // Nothing was drawn, and nothing was written or deleted.
+      expect(promptsSent()).toEqual([]);
+      expect(filesService.userList('dev').map((f) => f.name)).toEqual(['a.txt']);
+      expect(safeService.quotaFor(KEY).count).toBe(2);
+      // Each write is an entry, refused under custody, as a declined prompt is.
+      const refusedEntries = logOf(KEY).slice(0, logOf(KEY).length - before);
+      expect(refusedEntries).toHaveLength(9);
+      for (const e of refusedEntries) expect(e).toMatchObject({ outcome: 'refused', via: 'custody' });
+      // Safe reads: one Agent entry for the document, however many reads.
+      const agentRows = rowsOf('agent-custody').flatMap((r) => r.entries);
+      expect(agentRows.filter((e) => e.event === 'safe-read')).toEqual([
+        expect.objectContaining({ outcome: 'refused', detail: { setting: true } }),
+      ]);
+      // Files reads are not prompted on such a tab, so they still run.
+      expect((await request(guest, 'files_list', { author: 'self' })).result.items).toHaveLength(1);
+      // A Swarm or Radicle call's prompt is refused the same way, undrawn.
+      await expect(
+        core._internals.perCallPrompt(guest, { key: KEY, realm: 'dev', scheme: 'http' }, {
+          provider: 'swarm',
+          method: 'swarm_publishData',
+          view: {},
+        })
+      ).rejects.toMatchObject(refusedCustody);
+      expect(promptsSent()).toEqual([]);
+    });
+
+    test('off refuses before the unlock prompt; back on needs the vault open and prompts again', async () => {
+      await addCore(guest, [{ id: 'safe:store' }]);
+      await setControl(false);
+      agentHolds = true;
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+      chromeSent.length = 0;
+      expect((await request(guest, 'safe_set', { key: 'k', json: '1' })).error).toMatchObject(refusedCustody);
+      expect(promptsSent()).toEqual([]);
+      // Turning it back on widens: the unlock prompt; dismissed, it stays off.
+      const pending = setControl(true);
+      expect((await answerPrompt({ outcome: 'dismissed' })).kind).toBe('unlock');
+      expect(await pending).toMatchObject({ refused: 'locked', agentControl: false });
+      expect((await details()).agentControl).toBe(false);
+      identityKeys._setForTests(OPEN_IDENTITY);
+      expect(await setControl(true)).toEqual({ ok: true, agentControl: true });
+      expect(rowsOf('change').at(-1)).toMatchObject({ event: 'agent-control', detail: { on: true } });
+      chromeSent.length = 0;
+      const write = request(guest, 'safe_set', { key: 'k', json: '1' });
+      expect((await answerPrompt({ outcome: 'deny' })).kind).toBe('custody-write');
+      expect((await write).error).toMatchObject(refusedCustody);
+    });
+  });
+
+  test('the tiles’ data: what the dApp holds under each provider, and the files it published', async () => {
+    await addCore(guest, [{ id: 'safe:store' }, { id: 'files:own' }, { id: 'swarm:publish' }]);
+    await request(guest, 'files_write', { name: 'a.txt', data: 'a', type: 'text/plain' });
+    await request(guest, 'files_setPublication', { name: 'a.txt', provider: 'swarm', ref: 'a'.repeat(64) });
+    const d = await details();
+    expect(d.sections.map((s) => [s.id, s.holds])).toEqual([
+      ['safe', true],
+      ['files', true],
+      ['swarm', true],
+    ]);
+    expect(d.sections.find((s) => s.id === 'swarm').published).toBe(1);
+    // Declared and never granted, with no data: a section for the chrome, no tile.
+    await handlers['dapps:revoke']({ sender: win }, { key: KEY, ids: ['safe:store'] });
+    expect((await details()).sections.find((s) => s.id === 'safe')).toMatchObject({ holds: false });
+  });
+});
+
+describe('the explorer and the log page after the agreed mocks (stage 3)', () => {
+  const win = {
+    id: 881,
+    getType: () => 'window',
+    isDestroyed: () => false,
+    send: (c, p) => chromeSent.push([c, p]),
+    on: () => {},
+  };
+
+  test('Make private and Make shared for the ticked rows: one gate, the explorer’s rules, a change entry each', async () => {
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    for (const name of ['a.txt', 'b.txt', 'c.txt'])
+      await request(guest, 'files_write', { name, data: name, type: 'text/plain' });
+    const userFile = path.join(tmpDir, 'mine.txt');
+    fs.writeFileSync(userFile, 'mine');
+    await filesService.userAdd(userFile);
+    const marks = async () =>
+      Object.fromEntries((await handlers['dapps:files-list']({})).items.map((f) => [f.name, f.visibility]));
+    const many = (items, visibility) =>
+      handlers['dapps:files-set-visibility-many']({ sender: win }, { items, visibility });
+    const dappFile = (name) => ({ realm: 'dev', author: KEY, name });
+    const mine = { realm: 'web', author: 'user', name: 'mine.txt' };
+
+    // Narrowing is never gated, locked or not; the user's own file has no mark to change.
+    identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+    chromeSent.length = 0;
+    expect(await many([dappFile('a.txt'), dappFile('b.txt'), mine, dappFile('nope.txt')], 'private')).toEqual({
+      ok: true,
+      changed: 2,
+      skipped: 2,
+    });
+    expect(promptsSent()).toEqual([]);
+    expect(await marks()).toEqual({
+      'a.txt': 'private',
+      'b.txt': 'private',
+      'c.txt': 'shared',
+      'mine.txt': 'shared',
+    });
+    expect(rowsOf('change').at(-1)).toMatchObject({ event: 'file-remarked', count: 2 });
+    // Sharing a private file widens: one unlock prompt for the whole selection; dismissed, nothing changes.
+    const pending = many([dappFile('a.txt'), dappFile('b.txt'), dappFile('c.txt')], 'shared');
+    expect((await answerPrompt({ outcome: 'dismissed' })).kind).toBe('unlock');
+    expect(await pending).toEqual({ ok: false, refused: 'locked', changed: 0, skipped: 3 });
+    expect(promptsSent()).toHaveLength(1);
+    expect((await marks())['a.txt']).toBe('private');
+    // A selection that shares nothing private needs no unlock.
+    chromeSent.length = 0;
+    expect(await many([dappFile('c.txt'), mine], 'shared')).toEqual({ ok: true, changed: 0, skipped: 2 });
+    expect(promptsSent()).toEqual([]);
+    // Unlocked: only the ones that change are counted.
+    identityKeys._setForTests(OPEN_IDENTITY);
+    expect(await many([dappFile('a.txt'), dappFile('b.txt'), dappFile('c.txt')], 'shared')).toEqual({
+      ok: true,
+      changed: 2,
+      skipped: 1,
+    });
+    expect(Object.values(await marks())).toEqual(['shared', 'shared', 'shared', 'shared']);
+    // A mark that is not one changes nothing.
+    expect((await many([dappFile('a.txt')], 'public')).ok).toBe(false);
+    // One file goes the same way.
+    expect(
+      await handlers['dapps:files-set-visibility']({ sender: win }, { ...dappFile('a.txt'), visibility: 'private' })
+    ).toEqual({ ok: true });
+    expect(
+      await handlers['dapps:files-set-visibility']({ sender: win }, { ...mine, visibility: 'private' })
+    ).toEqual({ ok: false });
+  });
+
+  test('Export writes the log as JSON lines to the file the user picks, locked or not', async () => {
+    const electron = require('electron');
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    await request(guest, 'files_write', { name: 'a.txt', data: 'a', type: 'text/plain' });
+    const target = path.join(tmpDir, 'log.jsonl');
+    electron.dialog.showSaveDialog = jest.fn(async () => ({ canceled: true }));
+    expect(await handlers['dapps:log-export']({ sender: win })).toEqual({ ok: false, canceled: true });
+    expect(fs.existsSync(target)).toBe(false);
+    // Like Clear, it is not gated by the lock: no unlock prompt.
+    identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+    chromeSent.length = 0;
+    electron.dialog.showSaveDialog = jest.fn(async () => ({ canceled: false, filePath: target }));
+    const out = await handlers['dapps:log-export']({ sender: win });
+    expect(promptsSent()).toEqual([]);
+    expect(electron.dialog.showSaveDialog.mock.calls[0][1]).toMatchObject({
+      filters: [{ name: 'JSON lines', extensions: ['jsonl'] }],
+    });
+    const text = fs.readFileSync(target, 'utf8');
+    expect(text.endsWith('\n')).toBe(true);
+    const lines = text.trimEnd().split('\n').map((l) => JSON.parse(l));
+    expect(out).toEqual({ ok: true, exported: lines.length });
+    expect(lines[0]).toMatchObject({ type: 'session', event: 'new' });
+    expect(lines.find((l) => l.type === 'change' && l.event === 'dapp-added')).toMatchObject({
+      session: lines[0].session,
+      dapp: { key: KEY },
+    });
+    expect(lines.find((l) => l.type === 'dapp')).toMatchObject({
+      provider: 'files',
+      action: 'files_write',
+      target: 'a.txt',
+    });
+    // The export is itself a change entry.
+    expect(rowsOf('change').at(-1)).toMatchObject({ event: 'data-exported', detail: { what: 'log' } });
+    // Before the first unlock the page is the locked screen: nothing is exported.
+    identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true, locked: true });
+    electron.dialog.showSaveDialog.mockClear();
+    expect(await handlers['dapps:log-export']({ sender: win })).toMatchObject({ refused: 'locked' });
+    expect(electron.dialog.showSaveDialog).not.toHaveBeenCalled();
+    delete electron.dialog.showSaveDialog;
+  });
+});

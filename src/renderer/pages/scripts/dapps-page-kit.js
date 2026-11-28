@@ -1,0 +1,411 @@
+// The parts freedom://dapps and freedom://files are both built from (the
+// agreed boards R2-15A, R2-16D, R2-18A, R2-19C and R2-20A): the stroked
+// icons, a dApp's icon with its state dot, the provider tag, the DEV tag, the
+// Settings toggle, the small checkbox, a copy button and a dropdown filter.
+// A classic script: each page loads it and reads `window.DappsPageKit`. It
+// decides nothing: the pages hand it what main sent.
+
+(function () {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+
+  // Each icon is its shapes on a 24-unit grid, stroked in the current colour.
+  const ICONS = {
+    grid: [
+      ['rect', { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }],
+      ['rect', { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }],
+      ['rect', { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }],
+      ['rect', { x: 14, y: 14, width: 7, height: 7, rx: 1.5 }],
+    ],
+    log: [
+      ['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }],
+      ['path', { d: 'm7 9 3 3-3 3' }],
+      ['path', { d: 'M13 15h4' }],
+    ],
+    folder: [
+      ['path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }],
+    ],
+    copy: [
+      ['rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }],
+      ['path', { d: 'M5 15V6a2 2 0 0 1 2-2h9' }],
+    ],
+    check: [['path', { d: 'm5 12.5 4.5 4.5L19 7.5' }]],
+    pause: [
+      ['rect', { x: 6, y: 5, width: 4, height: 14, rx: 1 }],
+      ['rect', { x: 14, y: 5, width: 4, height: 14, rx: 1 }],
+    ],
+    resume: [['path', { d: 'M7 5v14l11-7z' }]],
+    launch: [
+      ['path', { d: 'M7 17 17 7' }],
+      ['path', { d: 'M8 7h9v9' }],
+    ],
+    about: [
+      ['rect', { x: 4, y: 4, width: 16, height: 16, rx: 3 }],
+      ['path', { d: 'M9 4v16' }],
+    ],
+    lock: [
+      ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
+      ['path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' }],
+    ],
+    identity: [
+      ['circle', { cx: 8, cy: 15, r: 4 }],
+      ['path', { d: 'm10.8 12.2 9.2-9.2' }],
+      ['path', { d: 'm17 6 3 3' }],
+      ['path', { d: 'm14 9 2 2' }],
+    ],
+    swarm: [['path', { d: 'M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z' }]],
+    radicle: [
+      ['circle', { cx: 12, cy: 12, r: 3 }],
+      ['path', { d: 'M12 3v6M12 15v6M3 12h6M15 12h6' }],
+    ],
+    other: [
+      [
+        'path',
+        { d: 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z' },
+      ],
+      ['path', { d: 'M12 9v4M12 17h.01' }],
+    ],
+    wallet: [
+      ['rect', { x: 3, y: 6, width: 18, height: 14, rx: 2 }],
+      ['path', { d: 'M16 13h2' }],
+      ['path', { d: 'M3 10h18' }],
+    ],
+    export: [
+      ['path', { d: 'M12 4v12' }],
+      ['path', { d: 'm7 11 5 5 5-5' }],
+      ['path', { d: 'M4 20h16' }],
+    ],
+    add: [
+      ['path', { d: 'M12 16V4' }],
+      ['path', { d: 'm7 9 5-5 5 5' }],
+      ['path', { d: 'M4 20h16' }],
+    ],
+    trash: [
+      ['path', { d: 'M4 7h16' }],
+      ['path', { d: 'M10 11v6M14 11v6' }],
+      ['path', { d: 'M6 7l1 13h10l1-13' }],
+      ['path', { d: 'M9 7V4h6v3' }],
+    ],
+    disconnect: [
+      ['path', { d: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4' }],
+      ['path', { d: 'm16 17 5-5-5-5' }],
+      ['path', { d: 'M21 12H9' }],
+    ],
+    search: [
+      ['circle', { cx: 11, cy: 11, r: 7 }],
+      ['path', { d: 'm20 20-4-4' }],
+    ],
+    chevron: [['path', { d: 'm6 9 6 6 6-6' }]],
+    share: [
+      ['circle', { cx: 9, cy: 8, r: 3 }],
+      ['path', { d: 'M3 20a6 6 0 0 1 12 0' }],
+      ['path', { d: 'M17 8a3 3 0 0 1 0 6M21 20a6 6 0 0 0-3-5.2' }],
+    ],
+  };
+  // The Safe's tag is the padlock; the Files tag is the folder.
+  const PROVIDER_ICONS = { safe: 'lock', files: 'folder', swarm: 'swarm', radicle: 'radicle' };
+
+  function icon(name, { strokeWidth = 2, cls } = {}) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', String(strokeWidth));
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    if (cls) svg.setAttribute('class', cls);
+    for (const [tag, attrs] of ICONS[name] || []) {
+      const shape = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) shape.setAttribute(k, String(v));
+      svg.appendChild(shape);
+    }
+    return svg;
+  }
+
+  const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+  /** A size as the boards print it: whole figures bare ("1 GB", "310 MB"), one decimal below ten ("4.6 KB"). */
+  function fmtBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return '–';
+    let k = 0;
+    let v = bytes;
+    while (v >= 1024 && k < UNITS.length - 1) {
+      v /= 1024;
+      k++;
+    }
+    if (!Number.isInteger(v) && v >= 10 && Math.round(v) >= 1024 && k < UNITS.length - 1) {
+      v = 1;
+      k++;
+    }
+    const figure = Number.isInteger(v) ? String(v) : v < 10 ? v.toFixed(1) : String(Math.round(v));
+    return `${figure} ${UNITS[k]}`;
+  }
+
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+  /** A long reference or address shortened to its ends: `e2b8c1…51f3`. */
+  function shorten(value, head = 6, tail = 4) {
+    const s = String(value || '');
+    if (s.length <= head + tail + 1) return s;
+    return `${s.slice(0, head)}…${tail > 0 ? s.slice(-tail) : ''}`;
+  }
+
+  const monogram = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?';
+
+  /**
+   * A dApp's icon: its own artwork (main re-encodes it to a data: image) or
+   * its monogram, with the state dot on its corner when it has a state away
+   * from its tab (§10.1). The dot's label is the state's, for screen readers.
+   */
+  function appIcon({ icon: src, name, state = null, size = '' }) {
+    const wrap = el('span', `dp-icon-wrap ${size}`.trim());
+    const face = el('span', 'dp-icon');
+    face.setAttribute('aria-hidden', 'true');
+    if (typeof src === 'string' && src.startsWith('data:image/')) {
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '';
+      face.appendChild(img);
+    } else face.textContent = monogram(name);
+    wrap.appendChild(face);
+    if (state) {
+      const dot = el('span', 'dp-dot');
+      dot.dataset.colour = state.colour;
+      dot.dataset.state = state.id;
+      dot.setAttribute('role', 'img');
+      dot.setAttribute('aria-label', state.label);
+      dot.title = state.label;
+      wrap.appendChild(dot);
+    }
+    return wrap;
+  }
+
+  /** The yellow DEV tag of a `dev:` dApp (§10.8). */
+  const devTag = () => el('span', 'dapps-dev-tag', 'DEV');
+
+  /** A provider's tag: its icon and name in the provider's colour. `About` and `Wallet` are grey. */
+  function providerTag(id, name) {
+    const tag = el('span', 'dp-ptag');
+    tag.dataset.provider = id;
+    tag.append(icon(PROVIDER_ICONS[id] || id), document.createTextNode(name));
+    return tag;
+  }
+
+  /** The Settings toggle. `onChange(on, input)` runs on a click; the caller repaints from main's answer. */
+  function toggle({ checked = false, label, disabled = false, test, onChange }) {
+    const wrap = el('label', 'dp-toggle');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.setAttribute('role', 'switch');
+    input.checked = Boolean(checked);
+    input.disabled = Boolean(disabled);
+    if (label) input.setAttribute('aria-label', label);
+    if (test) input.dataset.test = test;
+    if (onChange) input.addEventListener('change', () => onChange(input.checked, input));
+    wrap.append(input, el('span', 'dp-slider'));
+    return wrap;
+  }
+
+  /** A small checkbox with its word beside it (Auto-approve), or bare (a table's tick box). */
+  function checkbox({ checked = false, text, label, disabled = false, test, onChange }) {
+    const wrap = el('label', text ? 'dp-check labelled' : 'dp-check');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = Boolean(checked);
+    input.disabled = Boolean(disabled);
+    if (label || text) input.setAttribute('aria-label', label || text);
+    if (test) input.dataset.test = test;
+    if (onChange) input.addEventListener('change', () => onChange(input.checked, input));
+    wrap.append(input, el('span', 'dp-box'));
+    if (text) wrap.appendChild(document.createTextNode(text));
+    if (disabled) wrap.classList.add('disabled');
+    return wrap;
+  }
+
+  /** A button with an icon before its word. `kind`: `dp-btn` (toolbar) or `dp-act` (a row's small action). */
+  function button({ text, iconName, cls = 'dp-btn', label, test, onClick }) {
+    const b = el('button', cls);
+    b.type = 'button';
+    if (iconName) b.appendChild(icon(iconName));
+    if (text) b.appendChild(document.createTextNode(text));
+    if (label) b.setAttribute('aria-label', label);
+    if (test) b.dataset.test = test;
+    if (onClick) b.addEventListener('click', onClick);
+    return b;
+  }
+
+  /** A copy button: copies `text` and shows a check for a moment. */
+  function copyButton(text, label = 'Copy') {
+    const b = el('button', 'dp-iconbtn');
+    b.type = 'button';
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.dataset.test = 'dp-copy';
+    b.appendChild(icon('copy'));
+    b.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        await freedomAPI.copyText(String(text));
+        b.replaceChildren(icon('check'));
+        setTimeout(() => b.replaceChildren(icon('copy')), 1200);
+      } catch {
+        /* the clipboard refused: the value is still on the page */
+      }
+    });
+    return b;
+  }
+
+  /** A link that opens an app URL in a new tab on a click only (§10.4), with the ↗ mark. */
+  function newTabLink(text, url, { test } = {}) {
+    const a = el('a', 'dp-link');
+    a.href = '#';
+    a.title = url;
+    if (test) a.dataset.test = test;
+    a.append(document.createTextNode(text), icon('launch'));
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      freedomAPI.openInNewTab(url);
+    });
+    return a;
+  }
+
+  // One menu is open at a time; a click anywhere else, or Escape, closes it.
+  let openMenu = null;
+  function closeMenu() {
+    if (!openMenu) return;
+    openMenu.menu.remove();
+    openMenu.trigger.setAttribute('aria-expanded', 'false');
+    openMenu = null;
+  }
+  document.addEventListener('click', (e) => {
+    if (openMenu && !openMenu.root.contains(e.target)) closeMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !openMenu) return;
+    const { trigger } = openMenu;
+    closeMenu();
+    trigger.focus();
+  });
+
+  /**
+   * Opens a menu under `trigger`, inside `root` (their shared, positioned
+   * parent). `items`: [{ value, label, dot?, icon?, provider?, on? }].
+   */
+  function showMenu(root, trigger, items, onPick, { radio = true, align = 'left' } = {}) {
+    if (openMenu && openMenu.trigger === trigger) {
+      closeMenu();
+      return;
+    }
+    closeMenu();
+    const menu = el('div', align === 'right' ? 'dp-menu end' : 'dp-menu');
+    menu.setAttribute('role', 'menu');
+    for (const it of items) {
+      const b = el('button', it.on ? 'dp-menu-i on' : 'dp-menu-i');
+      b.type = 'button';
+      b.setAttribute('role', radio ? 'menuitemradio' : 'menuitem');
+      if (radio) b.setAttribute('aria-checked', String(Boolean(it.on)));
+      b.dataset.value = it.value;
+      if (it.dot) {
+        const dot = el('i', 'dp-menu-dot');
+        dot.dataset.type = it.dot;
+        b.appendChild(dot);
+      }
+      if (it.icon) {
+        const svg = icon(it.icon);
+        if (it.provider) b.dataset.provider = it.provider;
+        b.appendChild(svg);
+      }
+      if (it.node) b.appendChild(it.node);
+      b.appendChild(document.createTextNode(it.label));
+      if (it.on) b.appendChild(icon('check', { cls: 'dp-menu-check' }));
+      b.addEventListener('click', () => {
+        closeMenu();
+        onPick(it.value);
+      });
+      menu.appendChild(b);
+    }
+    root.appendChild(menu);
+    trigger.setAttribute('aria-expanded', 'true');
+    openMenu = { root, trigger, menu };
+    menu.querySelector('.dp-menu-i.on, .dp-menu-i')?.focus();
+  }
+
+  /**
+   * A dropdown filter: a button reading "Key Value ⌄" that opens a menu of
+   * radio items. `options()` is asked on every open, so it follows the data.
+   * Returns { root, set(value) }.
+   */
+  function dropdown({ key, options, value = '', test, onChange }) {
+    const root = el('span', 'dp-dd');
+    const trigger = el('button', 'dp-select');
+    trigger.type = 'button';
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+    if (test) trigger.dataset.test = test;
+    const k = el('span', 'k', key);
+    const v = el('span', 'v');
+    trigger.append(k, v, icon('chevron'));
+    root.appendChild(trigger);
+    let current = value;
+    const paint = () => {
+      const list = options();
+      const hit = list.find((o) => o.value === current) || list[0];
+      current = hit ? hit.value : '';
+      v.textContent = hit ? hit.short || hit.label : '';
+      trigger.dataset.value = current;
+    };
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      showMenu(
+        root,
+        trigger,
+        options().map((o) => ({ ...o, on: o.value === current })),
+        (picked) => {
+          current = picked;
+          paint();
+          onChange(picked);
+        }
+      );
+    });
+    paint();
+    return {
+      root,
+      get value() {
+        return current;
+      },
+      set(next) {
+        current = next;
+        paint();
+      },
+      refresh: paint,
+    };
+  }
+
+  window.DappsPageKit = {
+    el,
+    icon,
+    fmtBytes,
+    plural,
+    shorten,
+    monogram,
+    appIcon,
+    devTag,
+    providerTag,
+    toggle,
+    checkbox,
+    button,
+    copyButton,
+    newTabLink,
+    showMenu,
+    closeMenu,
+    dropdown,
+  };
+})();

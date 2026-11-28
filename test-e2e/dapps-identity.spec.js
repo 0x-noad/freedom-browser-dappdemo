@@ -223,9 +223,11 @@ test.describe('with an identity vault', () => {
     await navigate(window, `freedom://dapps/${encodeURIComponent(key)}`);
     const page = await pageFor(electronApp, '/pages/dapps.html');
     const section = page.locator('[data-test="dapp-section-safe"]');
-    await expect(section).toContainText('Used8 B of 64 MB · 2 keys of 1000');
+    await expect(section.locator('[data-test="safe-usage"]')).toHaveText('8 B 2 keys');
     await expect(section.locator('[data-test="safe-keys"]')).toHaveCount(0);
     await expect(section.locator('[data-test="safe-export"]')).toHaveCount(0);
+    // The keys are folded under **Keys**; locked, the fold holds Delete all alone.
+    await section.locator('[data-test="safe-keys-more"] summary').click();
     await expect(section.locator('[data-test="safe-delete-all"]')).toBeVisible();
     await section.locator('[data-test="safe-unlock"]').click();
     await enterPassword();
@@ -239,7 +241,7 @@ test.describe('with an identity vault', () => {
       window.confirm = () => true;
     });
     await section.locator('[data-test="safe-delete-all"]').click();
-    await expect(section).toContainText('0 B of 64 MB · 0 keys');
+    await expect(section.locator('[data-test="safe-usage"]')).toHaveText('0 B 0 keys');
   });
 
   test('Files: the lock gates nothing; sealed, the call waits for the unlock and the explorer shows the unlock screen alone', async ({
@@ -272,13 +274,21 @@ test.describe('with an identity vault', () => {
     await expect(unlock).toBeHidden();
     await navigate(window, 'freedom://files');
     const page = await pageFor(electronApp, '/pages/files.html');
-    await expect(page.locator('[data-test="files-dev-list"] tbody tr')).toHaveCount(1);
+    const fileRows = page.locator('[data-test="files-row"]');
+    await expect(fileRows).toHaveCount(1);
     await expect(page.locator('[data-test="files-identity-notice"]')).toBeHidden();
     // Sharing it widens, so it asks for the unlock; dismissed, the mark stays.
-    await page.locator('[data-test="files-mark-change"]').click();
+    // The mark changes show only while a row is ticked.
+    await expect(page.locator('[data-test="files-make-shared"]')).toBeHidden();
+    await fileRows.first().locator('[data-test="files-select"]').check({ force: true });
+    await expect(page.locator('[data-test="files-selected-count"]')).toHaveText('1 selected');
+    await expect(page.locator('[data-test="files-make-private"]')).toBeDisabled();
+    await page.locator('[data-test="files-make-shared"]').click();
     await expect(unlock).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-reject').click();
-    await expect(page.locator('[data-test="files-dev-list"] tbody td').nth(3)).toHaveText('private');
+    await expect(unlock).toBeHidden();
+    await expect(fileRows.first()).toHaveAttribute('data-visibility', 'private');
+    await expect(fileRows.first().locator('td').nth(3)).toHaveText('private');
     // Sealed (as a fresh launch is): the files key leaves memory in the harness's hands.
     await electronApp.evaluate(() => {
       const req = process.mainModule.require;
@@ -288,7 +298,11 @@ test.describe('with an identity vault', () => {
     // §10.7: the unlock screen and nothing else: no list, no figure, no control.
     await expect(page.locator('[data-test="files-page-unlock"]')).toBeVisible();
     await expect(page.locator('[data-test="files-unlock"]')).toBeVisible();
-    for (const id of ['[data-test="files-dev"]', '#add-files', '#sort', '#agent-read', '[data-test="files-usage"]'])
+    // R2-20A: the padlock, Locked, the one line and the button, with no page title.
+    await expect(page.locator('[data-test="files-page-unlock"] h2')).toHaveText('Locked');
+    await expect(page.locator('[data-test="files-page-unlock"]')).toContainText('Unlock your identity to use dApps');
+    await expect(page.locator('h1:visible')).toHaveCount(0);
+    for (const id of ['[data-test="files-list"]', '#add-files', '#files-search', '[data-test="files-author"]', '[data-test="files-usage"]'])
       await expect(page.locator(id)).toBeHidden();
     await electronApp.evaluate(() => {
       const req = process.mainModule.require;
@@ -296,7 +310,8 @@ test.describe('with an identity vault', () => {
       keys._setForTests(null);
     });
     await expect(page.locator('#add-files')).toBeVisible();
-    await expect(page.locator('[data-test="files-dev"]')).toBeVisible();
+    await expect(page.locator('[data-test="files-row"]')).toHaveCount(1);
+    await expect(page.locator('[data-test="files-row"] .dapps-dev-tag')).toHaveText('DEV');
     await expect(page.locator('[data-test="files-page-unlock"]')).toBeHidden();
   });
 });
