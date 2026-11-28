@@ -111,10 +111,21 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
 
     await window.locator('#dapp-indicator').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-    await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.1.0');
-    // SPEC §5.3: an unsigned dapp's notice opens with the changed-since sentence and the §4.6 warning.
-    await expect(window.locator('#dapp-sheet-intro')).toContainText(
-      'This dApp has changed since you added it. This dApp is not signed by its author.'
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Update');
+    await expect(window.locator('[data-test="dapp-notice-version"]')).toContainText('1.0.0 → 1.1.0');
+    // SPEC §5.3, §4.6: an unsigned dapp's notice says so in its Signing row,
+    // in its header tag and in the warning box.
+    await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText('Not signed');
+    await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
+    await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveText(
+      'Not signed by its author'
+    );
+    // The build: the new reference, shortened, with the previous one behind its (i).
+    const build = window.locator('[data-test="dapp-notice-facts"] .dapps-kv-row', { hasText: 'Build' });
+    await expect(build.locator('.dapps-mono')).toHaveText(`${CID_B.slice(0, 4)}…${CID_B.slice(-4)}`);
+    await build.locator('.dapps-info').click();
+    await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
+      `Was ipfs:${CID_A.slice(0, 4)}…${CID_A.slice(-4)}`
     );
     await window.locator('#dapp-sheet-approve').click();
     await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('resolved');
@@ -159,7 +170,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
       .toBe('4100 update_pending');
     await window.locator('#dapp-indicator').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-    await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.0.1');
+    await expect(window.locator('[data-test="dapp-notice-version"]')).toContainText('1.0.0 → 1.0.1');
     await window.locator('#dapp-sheet-approve').click();
     await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('resolved');
   });
@@ -210,9 +221,12 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
       'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code); "sent"'
     );
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-    await expect(window.locator('[data-test="dapp-sheet-needs-newer"]')).toHaveText(
-      'Needs Freedom spec 99 or newer'
-    );
+    // No release this build knows of has specification 99: the marker falls
+    // back to the specification's number (the release form is unit-tested).
+    await expect(window.locator('[data-test="dapp-sheet-warnings"] .dapps-warn-line')).toHaveText([
+      'Not signed by its author',
+      'Requires Freedom BrowserSpec v99.',
+    ]);
     // The sheet also shows the manifest description, as author text (N12).
     await expect(window.locator('[data-test="dapp-sheet-description"]')).toBeVisible();
     await expect(window.locator('[data-test="dapp-sheet-description"]')).toHaveClass(
@@ -275,8 +289,19 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await waitForGuest(electronApp, url);
     await window.locator('#dapp-indicator').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-    await expect(window.locator('#dapp-sheet-title')).toHaveText('Manifest missing');
-    await window.locator('#dapp-sheet-approve').click();
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Error reading this dApp');
+    await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('can’t be read');
+    await expect(window.locator('[data-test="dapp-notice-error"]')).toHaveText(
+      'Its new build has no manifest. Nothing runs until a valid build arrives.'
+    );
+    await expect(window.locator('[data-test="dapp-notice-facts"] .dapps-kv-row')).toHaveText([
+      'Permissionskept, unused',
+      'Auto-approveturned off',
+    ]);
+    // Two buttons: Settings opens the details page in a new tab; Dismiss acknowledges.
+    await expect(window.locator('#dapp-sheet-reject')).toHaveText('Dismiss');
+    await expect(window.locator('#dapp-sheet-approve')).toHaveText('Settings');
+    await window.locator('#dapp-sheet-reject').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
     expect(await listOwn(window, url)).toBe('4100 no_manifest');
     expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({

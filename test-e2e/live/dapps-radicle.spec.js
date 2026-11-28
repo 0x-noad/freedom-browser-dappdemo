@@ -69,31 +69,30 @@ const LAST_CHECK = 'a Radicle write without radicle:signing rejects 4100';
 // the battery runs; returns the prompt titles seen, in order.
 function approveNodePrompts(window, isDone) {
   return (async () => {
-    const consent = window.locator('#sidebar-radicle-consent');
+    // SPEC §6.2: an added dapp's per-call prompts are drawn on the dApps
+    // pane's sheet. Recorded as `<title> — <what it wants> — <its body>`,
+    // the body with what its (i) buttons open.
+    const facts = window.locator('[data-test="dapp-percall-facts"]');
+    const text = async (selector) =>
+      (
+        (await window
+          .locator(selector)
+          .textContent()
+          .catch(() => '')) || ''
+      )
+        .trim()
+        .replace(/\s+/g, ' ');
     const titles = [];
     while (!isDone()) {
-      if (await consent.isVisible().catch(() => false)) {
-        const title =
-          (await window
-            .locator('#radicle-consent-title')
-            .textContent()
-            .catch(() => '')) || '';
-        const wants =
-          (await window
-            .locator('#radicle-consent-wants')
-            .textContent()
-            .catch(() => '')) || '';
-        const allows =
-          (await window
-            .locator('#radicle-consent-allows')
-            .textContent()
-            .catch(() => '')) || '';
-        titles.push(`${title.trim()} — ${wants.trim()} — ${allows.trim().replace(/\s+/g, ' ')}`);
+      if (await facts.isVisible().catch(() => false)) {
+        titles.push(
+          `${await text('#dapp-sheet-title')} — ${await text('[data-test="dapp-sheet-sub"]')} — ${await text('#dapp-sheet-body')}`
+        );
         await window
-          .locator('#radicle-consent-approve')
-          .click()
+          .locator('#dapp-sheet-approve')
+          .click({ timeout: 5_000 })
           .catch(() => {});
-        await window.waitForTimeout(300);
+        await window.waitForTimeout(700);
       } else {
         await window.waitForTimeout(200);
       }
@@ -154,21 +153,21 @@ test.describe('live window.dapp with the Radicle provider', () => {
     // Request: the unified sheet carries the two Radicle rows; no shipped prompt.
     await evalInActiveWebview(window, 'document.querySelector("#connect").click(); "clicked"');
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 15_000 });
-    await expect(
-      window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id^="radicle:"]')
-    ).toHaveCount(2);
-    // Both rows carry an always-allow toggle (off); the signing row says what
-    // is done in the user's name and that writes cannot be recalled (the
-    // registry's mandatory disclosure, as agreed with the mocks).
+    await expect(window.locator('#dapp-sheet-body .dapps-perm[data-id^="radicle:"]')).toHaveCount(
+      2
+    );
+    // Both rows are tagged Radicle and carry one toggle, on: no always-allow
+    // on a sheet. The signing row's (i) says what is done in the user's name
+    // and that writes cannot be recalled (the registry's mandatory
+    // disclosure, as agreed with the mocks).
     for (const id of ['radicle:node', 'radicle:signing']) {
-      const toggle = window.locator(
-        `#dapp-sheet-rows .dapps-sheet-row[data-id="${id}"] input[data-role="always-allow"]`
-      );
-      await expect(toggle).toHaveCount(1);
-      await expect(toggle).not.toBeChecked();
+      const row = window.locator(`.dapps-perm[data-id="${id}"]`);
+      await expect(row.locator('.dapps-provider')).toHaveText('Radicle');
+      await expect(row.locator('input')).toHaveCount(1);
+      await expect(row.locator('input[data-role="grant"]')).toBeChecked();
     }
     await expect(
-      window.locator('.dapps-sheet-row[data-id="radicle:signing"] .dapps-sheet-row-disclosure')
+      window.locator('.dapps-perm[data-id="radicle:signing"] .dapps-note')
     ).toHaveText(
       'Reads your Radicle identity, and opens issues, comments on issues and patches, and changes issue states in your name. Writes can’t be recalled once announced.'
     );
@@ -223,7 +222,12 @@ test.describe('live window.dapp with the Radicle provider', () => {
     expect(byName('radicle_requestAccess resolves at once')).not.toMatchObject({ result: 'fail' });
     // The fixture repo was imported by this identity, so its unseed prompted
     // as user-seeded (providers/radicle.md §3).
-    expect(seen.some((p) => /stop seeding/i.test(p) && /seeded this yourself/i.test(p))).toBe(true);
+    // Such a prompt offers no Auto-approve (providers/radicle.md §3).
+    const byHand = seen.find(
+      (p) => /stop seeding a repository/i.test(p) && /seeded this repository yourself/i.test(p)
+    );
+    expect(byHand).toBeTruthy();
+    expect(byHand).not.toMatch(/Auto-approve/);
 
     // Signed write: radicle:signing is held per call (always-allow off), so
     // the write prompts with its content, lands on the isolated node, and
@@ -255,10 +259,11 @@ test.describe('live window.dapp with the Radicle provider', () => {
     expect(writeRow.detail).toMatch(/^issue id=[0-9a-f]{40}$/);
     // Three signed writes, three prompts: the issue, the comment, the state change.
     expect(writeSeen).toHaveLength(3);
-    expect(writeSeen[0]).toMatch(/Open this issue as you\?/);
-    expect(writeSeen[0]).toMatch(/Title: FreedomBrowserDappSpec conformance check/);
-    expect(writeSeen[1]).toMatch(/Post this comment as you\?/);
-    expect(writeSeen[2]).toMatch(/Change this issue as you\?/);
+    expect(writeSeen[0]).toMatch(/^Confirm issue — wants to open an issue as you — /);
+    expect(writeSeen[0]).toMatch(/TitleFreedomBrowserDappSpec conformance check/);
+    expect(writeSeen[0]).toMatch(/Writes can’t be recalled once announced\./);
+    expect(writeSeen[1]).toMatch(/^Confirm comment — wants to comment as you — /);
+    expect(writeSeen[2]).toMatch(/^Confirm change — wants to change an issue as you — /);
     expect(writeRows[1]).toMatchObject({ result: 'pass' });
     expect(writeRows[2]).toMatchObject({ result: 'pass' });
     expect(writeRows[2].detail).toBe('state=closed');
@@ -366,9 +371,9 @@ test.describe('live window.dapp with the Radicle provider', () => {
     );
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10_000 });
     await expect(window.locator('#sidebar-radicle-consent')).toBeHidden();
-    await expect(
-      window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id^="radicle:"]')
-    ).toHaveCount(2);
+    await expect(window.locator('#dapp-sheet-body .dapps-perm[data-id^="radicle:"]')).toHaveCount(
+      2
+    );
     await window.locator('#dapp-sheet-reject').click();
     await expect.poll(() => evalInActiveWebview(window, 'window.__a')).toBe('rejected 4001');
   });

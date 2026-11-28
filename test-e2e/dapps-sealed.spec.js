@@ -88,10 +88,15 @@ test('sealed: an orange Locked indicator, the unlock screen alone, the unlock fi
     url,
     `window.__g = window.dapp.requestCapabilities({ capabilities: ${JSON.stringify(caps)} }).then((g) => g.capabilities.length, (e) => e.code + " " + e.data.reason); "sent"`
   );
-  const unlock = window.locator('#sidebar-vault-unlock');
+  const unlock = window.locator('#sidebar-dapp-sheet[data-kind="unlock"]');
   await expect(unlock).toBeVisible({ timeout: 10000 });
   await expect(window.locator('.sidebar-tab[data-tab="dapps"]')).toHaveClass(/active/);
-  await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
+  // The unlock prompt names what it is for: this dApp, by its key.
+  await expect(window.locator('#dapp-sheet-title')).toHaveText('Unlock');
+  await expect(window.locator('.dapps-origin-title')).toHaveText('Unlock your identity');
+  await expect(window.locator('[data-test="dapp-unlock-for"]')).toHaveText(`for ${key}`);
+  await expect(window.locator('#dapp-sheet-reject')).toHaveText('Cancel');
+  await expect(window.locator('#dapp-sheet-approve')).toHaveText('Unlock');
   await setVault(electronApp, OPEN);
   await expect.poll(() => evalInGuest(window, url, 'window.__g')).toBe(2);
   await expect(unlock).toBeHidden();
@@ -110,7 +115,7 @@ test('sealed: an orange Locked indicator, the unlock screen alone, the unlock fi
     'window.__a = window.swarm.requestAccess().then(() => "connected", (e) => e.code + " " + (e.data && e.data.reason)); "sent"'
   );
   await expect(unlock).toBeVisible({ timeout: 10000 });
-  await window.locator('#vault-unlock-cancel').click();
+  await window.locator('#dapp-sheet-reject').click();
   await expect.poll(() => evalInGuest(window, url, 'window.__a')).toBe('4100 locked');
   await expect(unlock).toBeHidden();
   // Dismissing the prompt leaves the unlock screen.

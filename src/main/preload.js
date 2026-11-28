@@ -1102,8 +1102,15 @@ contextBridge.exposeInMainWorld('dapps', {
     ipcRenderer.invoke('dapps:request-provider-rows', { tabWebContentsId, provider }),
   // SPEC §6.11: the unlock prompt before an added dapp's Swarm or Radicle call while sealed.
   awaitUnseal: (tabWebContentsId) => ipcRenderer.invoke('dapps:await-unseal', tabWebContentsId),
+  // §6.11: the unlock prompt for an added dapp's call that needs the vault open.
+  awaitUnlock: (tabWebContentsId) => ipcRenderer.invoke('dapps:await-unlock', tabWebContentsId),
   noteRefused: (tabWebContentsId, provider, method, params) =>
     ipcRenderer.invoke('dapps:shipped-refused', { tabWebContentsId, provider, method, params }),
+  // §6.2: one use of a per-call capability by an added dapp, asked in the pane.
+  perCallPrompt: (tabWebContentsId, call) =>
+    ipcRenderer.invoke('dapps:per-call-prompt', { tabWebContentsId, ...call }),
+  // §8.4: Remove dApp, asked in the pane; resolves once the sheet is answered.
+  requestRemove: (key) => ipcRenderer.invoke('dapps:request-remove', key),
   logSession: () => ipcRenderer.invoke('dapps:log-session'),
   answerPrompt: (token, answer) => ipcRenderer.invoke('dapps:prompt-answer', { token, answer }),
   summary: () => ipcRenderer.invoke('dapps:summary'),

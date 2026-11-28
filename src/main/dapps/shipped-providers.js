@@ -43,7 +43,9 @@ function projectGrants(key, rows) {
   if (swarmRows.length) {
     safe(() => {
       const sp = swarmPermissions();
-      sp.grantPermission(key);
+      // A connection the key already has is kept: granting it again would
+      // reset what its other rows set on it (their auto-approve flags).
+      if (!sp.getPermission(key)) sp.grantPermission(key);
       for (const r of swarmRows) {
         const tier = r.id.slice('swarm:'.length);
         if (tier === 'feeds' || tier === 'signing') {
@@ -59,7 +61,9 @@ function projectGrants(key, rows) {
   if (radicleRows.length) {
     safe(() => {
       const rp = radiclePermissions();
-      rp.grantPermission(key);
+      // As for Swarm: an existing connection keeps its signing grant, its
+      // auto-approve flags and its seed records.
+      if (!rp.getPermission(key)) rp.grantPermission(key);
       for (const r of radicleRows) {
         const tier = r.id.slice('radicle:'.length);
         if (tier === 'signing') rp.grantSigning(key);

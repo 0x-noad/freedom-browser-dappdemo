@@ -408,6 +408,54 @@ describe('Agent custody and site auto-approve', () => {
       'swarm_publishData', { data: 'hi' }, 'app.eth', { webContentsId: 41, approval: 'auto' }
     );
   });
+
+  // SPEC §6.2: the publish of a dapp added through window.dapp is asked in
+  // the dApps pane (main's per-call prompt), never on the shipped screen.
+  test("an added dapp's publish is asked in the dApps pane, not on the shipped screen", async () => {
+    mockIsAddedDapp.mockImplementation(() => true);
+    window.swarmPermissions.getPermission.mockResolvedValue({ origin: 'app.eth', autoApprove: {} });
+    window.dapps = {
+      get: jest.fn().mockResolvedValue({
+        enabled: true,
+        sections: [{ id: 'swarm', rows: [{ id: 'swarm:publish', held: true, enabled: true }] }],
+      }),
+      perCallPrompt: jest.fn().mockResolvedValue({ result: { approved: true, autoApprove: true } }),
+    };
+    try {
+      const webview = setUp(setupSwarmProvider);
+      webview.dataset = { tabId: '3' };
+      sendRequest(webview, {
+        id: 1,
+        method: 'swarm_publishData',
+        params: { data: 'hello', contentType: 'text/plain', name: 'a.txt' },
+      });
+      for (let i = 0; i < 4; i += 1) await flush();
+      expect(showSwarmPublishApproval).not.toHaveBeenCalled();
+      expect(window.dapps.perCallPrompt).toHaveBeenCalledWith(41, {
+        provider: 'swarm',
+        method: 'swarm_publishData',
+        view: {
+          title: 'Confirm publish',
+          wants: 'wants to publish',
+          action: 'Publish a file',
+          facts: [
+            { label: 'Name', value: 'a.txt', mono: true },
+            { label: 'Type', value: 'text/plain' },
+            { label: 'Size', value: '5 B' },
+          ],
+        },
+      });
+      expect(window.swarmProvider.execute).toHaveBeenCalledWith(
+        'swarm_publishData',
+        { data: 'hello', contentType: 'text/plain', name: 'a.txt' },
+        'app.eth',
+        { webContentsId: 41, approval: 'user' }
+      );
+    } finally {
+      mockIsAddedDapp.mockImplementation(() => false);
+      delete window.dapps;
+    }
+  });
 });
 
 /** window.dapps as the details page's data has it: the manifest's rows, some of them held. */
@@ -421,8 +469,16 @@ function detailsWith(held) {
         { id: 'swarm', rows: ['swarm:publish', 'swarm:feeds', 'swarm:signing'].map(row) },
       ],
     }),
+    // SPEC §6.2: an added dapp's per-call prompt is main's, drawn in the dApps pane.
+    perCallPrompt: jest.fn().mockResolvedValue({ result: { approved: true, autoApprove: false } }),
+    awaitUnlock: jest.fn().mockResolvedValue({}),
+    noteRefused: jest.fn().mockResolvedValue(true),
   };
 }
+
+const REFUSED_IN_PANE = {
+  error: { code: 4001, message: 'User rejected the request', data: { reason: 'user_rejected' } },
+};
 
 describe('feed writes with a locked vault', () => {
   let setupSwarmProvider;
@@ -511,16 +567,68 @@ describe('feed writes with a locked vault', () => {
 
     test('is 4100 agent_custody for an added dapp on an Agent-held tab', async () => {
       mockIsAddedDapp.mockImplementation(() => true);
+      window.dapps.perCallPrompt.mockResolvedValue(REFUSED_IN_PANE);
       expect(await errorOf({ agentOwned: true })).toMatchObject({
         code: 4100,
         data: { reason: 'agent_custody' },
       });
+      expect(window.dapps.noteRefused).toHaveBeenCalledTimes(1);
     });
 
     test('keeps 4001 on a user tab, and for an origin that is not an added dapp', async () => {
       expect(await errorOf({ agentOwned: true })).toMatchObject({ code: 4001 });
       mockIsAddedDapp.mockImplementation(() => true);
+      window.dapps.perCallPrompt.mockResolvedValue(REFUSED_IN_PANE);
       expect(await errorOf()).toMatchObject({ code: 4001 });
+    });
+
+    test('a prompt withdrawn with its document is not a refusal: nothing is logged', async () => {
+      mockIsAddedDapp.mockImplementation(() => true);
+      window.dapps.perCallPrompt.mockResolvedValue({
+        error: { code: 4001, message: 'User rejected the request', data: { reason: 'navigated' } },
+      });
+      expect(await errorOf({ agentOwned: true })).toMatchObject({ code: 4001 });
+      expect(window.dapps.noteRefused).not.toHaveBeenCalled();
+    });
+  });
+
+  // SPEC §6.2: an added dapp's feed write is asked in the dApps pane, after
+  // the unlock when the vault is locked; the shipped Feed Access screen and
+  // unlock screen stay with sites that have no dapp record.
+  describe('an added dapp', () => {
+    beforeEach(() => mockIsAddedDapp.mockImplementation(() => true));
+    afterEach(() => mockIsAddedDapp.mockImplementation(() => false));
+
+    test('unlocks first, then is asked in the pane with the call\'s facts', async () => {
+      await writeEntry();
+      expect(showSwarmFeedApproval).not.toHaveBeenCalled();
+      expect(showVaultUnlock).not.toHaveBeenCalled();
+      expect(window.dapps.awaitUnlock).toHaveBeenCalledWith(41);
+      expect(window.dapps.perCallPrompt).toHaveBeenCalledWith(41, {
+        provider: 'swarm',
+        method: 'swarm_writeFeedEntry',
+        view: expect.objectContaining({
+          title: 'Confirm feed',
+          action: 'Write a Feed entry',
+          facts: [{ label: 'Feed', value: 'blog', mono: true }],
+        }),
+      });
+      expect(window.dapps.awaitUnlock.mock.invocationCallOrder[0]).toBeLessThan(
+        window.dapps.perCallPrompt.mock.invocationCallOrder[0]
+      );
+      expect(window.swarmProvider.execute).toHaveBeenCalledWith(
+        'swarm_writeFeedEntry', { name: 'blog' }, 'app.eth', { webContentsId: 41, approval: 'user' }
+      );
+    });
+
+    test('with the row\'s always-allow on, only the unlock is asked', async () => {
+      window.swarmPermissions.getAutoApprove.mockResolvedValue(true);
+      await writeEntry();
+      expect(window.dapps.awaitUnlock).toHaveBeenCalledTimes(1);
+      expect(window.dapps.perCallPrompt).not.toHaveBeenCalled();
+      expect(window.swarmProvider.execute).toHaveBeenCalledWith(
+        'swarm_writeFeedEntry', { name: 'blog' }, 'app.eth', { webContentsId: 41, approval: 'auto' }
+      );
     });
   });
 
@@ -534,10 +642,12 @@ describe('feed writes with a locked vault', () => {
       mockIsAddedDapp.mockImplementation(() => false);
     });
 
-    test('rejects 4100 locked for an added dapp', async () => {
+    test('rejects 4100 locked for an added dapp, whose unlock prompt is the pane\'s', async () => {
       window.swarmPermissions.getAutoApprove.mockResolvedValue(true);
-      showVaultUnlock.mockRejectedValue(dismissed);
       mockIsAddedDapp.mockImplementation(() => true);
+      window.dapps.awaitUnlock.mockResolvedValue({
+        error: { code: 4100, message: 'The identity vault is locked', data: { reason: 'locked' } },
+      });
       const webview = await writeEntry();
       const [[, { error }]] = responsesSentTo(webview);
       expect(error).toEqual({
@@ -545,6 +655,8 @@ describe('feed writes with a locked vault', () => {
         message: 'The identity vault is locked',
         data: { reason: 'locked' },
       });
+      expect(window.dapps.awaitUnlock).toHaveBeenCalledWith(41);
+      expect(showVaultUnlock).not.toHaveBeenCalled();
       expect(window.swarmProvider.execute).not.toHaveBeenCalled();
     });
 
@@ -675,9 +787,14 @@ describe('rows a unified dapp does not hold (providers/swarm.md §7)', () => {
     expect(error).toMatchObject({ code: 4100, data: { reason: 'feed_not_granted' } });
     expect(showSwarmFeedApproval).not.toHaveBeenCalled();
     expect(window.swarmProvider.execute).not.toHaveBeenCalled();
-    // The signing row still works.
+    // The signing row still works: asked in the pane, never on the shipped screen.
     const [{ error: signingError }] = await send('swarm_getSigningIdentity');
     expect(signingError).toBeNull();
+    expect(showSwarmFeedApproval).not.toHaveBeenCalled();
+    expect(window.dapps.perCallPrompt).toHaveBeenCalledWith(
+      41,
+      expect.objectContaining({ provider: 'swarm', method: 'swarm_getSigningIdentity' })
+    );
     delete window.swarmFeedStore;
     delete window.identity;
     delete window.dapps;

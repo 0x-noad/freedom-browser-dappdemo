@@ -34,6 +34,7 @@ const shipped = require('./shipped-providers');
 const identityKeys = require('./identity-keys');
 const uiStore = require('./ui-store');
 const { STATE_COLOURS, resolveState, resolveMark } = require('./dapp-state');
+const { requiresFreedomLine } = require('./host-releases');
 
 const SPEC_VERSION = registry.SPEC_VERSION;
 const HOST = 'freedom';
@@ -101,11 +102,14 @@ async function requireUnlock(guest, desc, need = 'unlocked') {
   const s = docState(guest);
   if (s.unlockDeclinedEpoch === unlockEpoch) throw E.unauthorized('locked');
   const rec = dappsStore.get(desc.key);
+  // A site being added has no record yet: its Add's unlock names it from the
+  // manifest the sheet was drawn from.
+  const seen = rec ? null : siteCache.get(desc.key)?.result;
   const model = {
     key: desc.key,
     realm: desc.realm,
-    name: rec?.manifest?.name || rec?.name || desc.key,
-    icon: rec?.icon || null,
+    name: rec?.manifest?.name || rec?.name || seen?.manifest?.name || desc.key,
+    icon: rec?.icon || seen?.icon || null,
     need,
     ...identityKeys.getState(),
   };
@@ -428,9 +432,12 @@ function reconcile(desc, rec, result) {
     keyRotated = Boolean(rec.publicKey && result.rotation && result.rotation.from === rec.publicKey);
     kind = keyRotated ? 'update' : 'key-change';
   } else kind = 'update';
+  const heldBefore = grants.getGrant(key).capabilities;
   const pending = {
     kind,
     keyRotated,
+    // §5.7: the grants a key change withdraws, kept for the warning's list.
+    ...(kind === 'key-change' ? { revoked: heldBefore.map((c) => c.id) } : {}),
     status: result.status,
     reference: result.reference || null,
     manifest: result.manifest || null,
@@ -445,7 +452,7 @@ function reconcile(desc, rec, result) {
   dappsStore.setPending(key, pending);
   if (kind === 'missing' || kind === 'invalid' || kind === 'key-change') {
     // Every always-allow is withdrawn (§5.6); a key change withdraws every grant (§5.7).
-    const held = grants.getGrant(key).capabilities;
+    const held = heldBefore;
     if (kind === 'key-change') {
       grants.revoke(
         key,
@@ -807,30 +814,54 @@ function logRateLimited(guest, desc, method, p) {
 // Consent (§6.4–§6.7)
 // ---------------------------------------------------------------------------
 
+/**
+ * One permission row of a sheet or a notice (§6.5). `on` is where its toggle
+ * starts: every row a dapp asks for starts on, on every sheet and notice, and
+ * the user switches off what they refuse. A row of a provider this host does
+ * not have is tagged Other, keeps the manifest's capability name as its text
+ * and has its toggle off and locked (§4.3).
+ */
 function consentRowFor(id, manifestRow, scope, held) {
   const cap = registry.getCapability(id);
   const provider = registry.providerOf(id);
   const meta = registry.providers[provider];
+  const other = !cap;
   return {
     id,
     provider,
-    providerName: meta?.displayName || provider,
+    providerName: other ? 'Other' : meta?.displayName || provider,
+    other,
     experimental: meta ? meta.status !== 'stable' : false,
     label: cap?.consentString || id,
     why: manifestRow?.why || '',
     tier: cap?.tier || null,
     scope: scope || null,
-    disclosure: cap?.mandatoryDisclosure || null,
-    sheetNote: meta?.sheetNote || null,
+    disclosure: other
+      ? `The installed version of Freedom does not support the “${provider || id}” provider. As a result, this dApp may not work as intended.`
+      : cap.mandatoryDisclosure || null,
     alwaysAllowEligible: registry.alwaysAllowEligible(id),
     held: Boolean(held),
     alwaysAllow: Boolean(held?.alwaysAllow),
-    ungrantable: !cap,
+    ungrantable: other,
+    on: !other,
+    locked: other,
   };
+}
+
+/** The capabilities a manifest names under providers this host does not have (§4.3), as ids. */
+function unknownCapabilityIds(manifest, unknownProviders = []) {
+  const out = [];
+  for (const provider of unknownProviders) {
+    const names = Object.keys(manifest?.capabilities?.[provider] || {});
+    if (!names.length) out.push(provider);
+    for (const name of names) out.push(`${provider}:${name}`);
+  }
+  return out;
 }
 
 function manifestRowFor(manifest, id) {
   const provider = registry.providerOf(id);
+  if (!provider) return null;
   const name = id.slice(provider.length + 1);
   return manifest?.capabilities?.[provider]?.[name] || null;
 }
@@ -934,6 +965,8 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
   const rec = gov.rec;
   const fetched = gov.fetched;
   const manifest = gov.manifest;
+  const isFirst = !grants.isAdded(key);
+  const unknownProviders = rec?.unknownProviders || fetched?.unknownProviders || [];
   const model = {
     key,
     realm: desc.realm,
@@ -943,11 +976,12 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     description: manifest.description,
     icon: rec?.icon || fetched?.icon || null,
     signed: Boolean(rec?.publicKey || fetched?.publicKey),
-    isFirst: !grants.isAdded(key),
+    isFirst,
     needsNewerHost: needsNewerHost(manifest),
     minSpecVersion: manifest?.minSpecVersion || null,
-    rows: rows.map((r) => consentRowFor(r.id, r.mrow, r.scope, heldById.get(r.id))),
-    unknownProviders: rec?.unknownProviders || fetched?.unknownProviders || [],
+    requires: needsNewerHost(manifest) ? requiresFreedomLine(manifest?.minSpecVersion) : null,
+    rows: sheetRows({ rows, held, manifest, isFirst, unknownProviders }),
+    unknownProviders,
   };
   // The manifest check may have taken a while: the document that asked must
   // still be the one on screen before and after the sheet (§3.2, §6.7).
@@ -961,8 +995,10 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     throw E.userRejected('user_rejected');
   }
   if (!sameDocument(guest, key)) throw E.userRejected('navigated');
-  const answered = (answer.rows || []).filter((a) => a && ids.has(a.id));
-  const ticked = answered.filter((a) => a.ticked);
+  // Only a row the sheet showed with a live toggle is answered for.
+  const shown = new Map(model.rows.filter((r) => !r.locked).map((r) => [r.id, r]));
+  const answered = (answer.rows || []).filter((a) => a && shown.has(a.id));
+  const ticked = answered.filter((a) => a.ticked && shown.get(a.id).group === 'requested');
   // §6.11: the Add that commits at least one new or widened row needs the
   // vault open; the unlock prompt is part of the sheet. A dismissal rejects
   // the whole request `locked`, nothing granted.
@@ -972,9 +1008,12 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     return !h || !scopeWithin(r?.scope || null, h.scope || null);
   });
   if (widens) await requireUnlock(guest, desc);
-  // A held row the user unticked on this sheet is refused from now on
-  // (§6.5: the tick is the grant), exactly as a revoke would be.
-  const unticked = answered.filter((a) => !a.ticked && heldById.has(a.id)).map((a) => a.id);
+  // A held row the user switched off on this sheet is refused from now on
+  // (§6.5: the toggle is the grant), exactly as a revoke would be. A row
+  // asked for again with another scope and switched off keeps what is held.
+  const unticked = answered
+    .filter((a) => !a.ticked && shown.get(a.id).group === 'existing')
+    .map((a) => a.id);
   if (unticked.length) {
     const remaining = held.capabilities.map((c) => c.id).filter((id) => !unticked.includes(id));
     grants.revoke(key, unticked);
@@ -982,16 +1021,64 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     endSubscriptions(key, unticked);
     logChange('capability-revoked', key, { detail: { capabilities: unticked } });
   }
-  // The sheet answers with ids and ticks; the scope each row carries is the
+  // The sheet answers with ids and toggles; the scope each row carries is the
   // one the request asked for, as bounded by the manifest (§6.4), not
-  // whatever the chrome echoed back.
+  // whatever the chrome echoed back. Held rows left on are not written again,
+  // so what the user set on them (auto-approve, a pause) stays.
   const scopes = new Map(rows.map((r) => [r.id, r.scope]));
   applyAdd(
     desc,
     gov,
-    ticked.map((t) => ({ ...t, scope: scopes.get(t.id) }))
+    ticked.map((t) => ({ id: t.id, scope: scopes.get(t.id) }))
   );
   return grants.getGrant(key);
+}
+
+/**
+ * The rows of a consent sheet (§6.5), in the order they are drawn. A first
+ * sheet is one list, **Requested permissions**. A later sheet is two:
+ * **Existing permissions**, every row the dapp holds (toggle on, without the
+ * manifest's `why`; switched off, it is revoked on the sheet's answer), then
+ * **Requested permissions**, the rows it asks for and does not hold as asked
+ * (marked new, with their `why`). Every toggle starts on. A first sheet ends
+ * with the manifest's rows for providers this host does not have (§4.3).
+ */
+function sheetRows({ rows, held, manifest, isFirst, unknownProviders }) {
+  const heldById = new Map(held.capabilities.map((c) => [c.id, c]));
+  const asked = new Set(rows.map((r) => r.id));
+  const existing = [];
+  const requested = [];
+  for (const r of rows) {
+    const h = heldById.get(r.id);
+    const row = consentRowFor(r.id, r.mrow, r.scope, h);
+    if (h && sameScope(h.scope, r.scope)) existing.push({ ...row, group: 'existing', why: '' });
+    else
+      requested.push({
+        ...row,
+        group: 'requested',
+        isNew: !isFirst && !row.other,
+        ...(h ? { scopeChange: true, heldScope: h.scope || null } : {}),
+      });
+  }
+  for (const c of held.capabilities) {
+    if (asked.has(c.id)) continue;
+    existing.push({
+      ...consentRowFor(c.id, manifestRowFor(manifest, c.id), c.scope, c),
+      group: 'existing',
+      why: '',
+    });
+  }
+  if (isFirst) {
+    for (const id of unknownCapabilityIds(manifest, unknownProviders)) {
+      if (asked.has(id)) continue;
+      requested.push({
+        ...consentRowFor(id, manifestRowFor(manifest, id), null, null),
+        group: 'requested',
+        isNew: false,
+      });
+    }
+  }
+  return [...existing, ...requested];
 }
 
 /**
@@ -1050,20 +1137,18 @@ function applyAdd(desc, gov, ticked) {
   const first = !grants.isAdded(key);
   const before = new Map(grants.getGrant(key).capabilities.map((c) => [c.id, c]));
   grants.ensureEntry(key);
-  const rows = ticked.map((t) => ({
-    id: t.id,
-    scope: scopeFor(gov, t.id, t.scope),
-    alwaysAllow: Boolean(t.alwaysAllow) && registry.alwaysAllowEligible(t.id),
-  }));
+  // The sheet grants a row and nothing more: always-allow is set on a
+  // per-call prompt or on the details page, never here (§6.2), so a row
+  // granted here starts without it.
+  const rows = ticked
+    .filter((t) => registry.isKnownCapability(t.id))
+    .map((t) => ({ id: t.id, scope: scopeFor(gov, t.id, t.scope), alwaysAllow: false }));
   grants.setCapabilities(key, rows);
   shipped.projectGrants(key, rows);
   // §6.12: a dapp added, with the capabilities granted; later, each
-  // capability granted and each always-allow turned on or off.
-  const always = rows.filter((r) => r.alwaysAllow).map((r) => r.id);
+  // capability granted and an always-allow a new scope turned off.
   if (first) {
-    logChange('dapp-added', key, {
-      detail: { capabilities: rows.map((r) => r.id), ...(always.length ? { alwaysAllow: always } : {}) },
-    });
+    logChange('dapp-added', key, { detail: { capabilities: rows.map((r) => r.id) } });
   } else {
     const granted = rows
       .filter((r) => !before.has(r.id) || !sameScope(before.get(r.id).scope, r.scope))
@@ -1111,31 +1196,40 @@ function pendingModel(key) {
   // A held row whose new manifest scope reaches beyond what is held asks for
   // more (§5.3): it is offered as a row to tick, never applied by a bare OK.
   const widened = widenedScopes(rec, p, held.capabilities);
+  const newer = needsNewerHost(p.manifest);
   return {
     key,
     kind: p.kind,
     realm: rec.realm,
     name: p.manifest?.name || rec.name,
     icon: p.icon || rec.icon,
+    // The version the notice is about: the new build's, the recorded one's
+    // when the new build has no readable manifest.
+    version: p.manifest?.version || rec.manifest?.version || '',
     fromVersion: rec.manifest?.version || '',
     toVersion: p.manifest?.version || '',
     fromReference: rec.reference,
     toReference: p.reference,
     signing: { from: rec.publicKey || null, to: p.publicKey || null, rotated: Boolean(p.keyRotated) },
     signed: Boolean(p.publicKey),
-    needsNewerHost: needsNewerHost(p.manifest),
+    needsNewerHost: newer,
     minSpecVersion: p.manifest?.minSpecVersion || null,
+    requires: newer ? requiresFreedomLine(p.manifest?.minSpecVersion) : null,
+    // §5.3: the rows the new build asks for start on, like every requested
+    // row; the user switches off what they refuse before OK.
     addedRows: [
-      ...added.map((id) =>
-        consentRowFor(
+      ...added.map((id) => ({
+        ...consentRowFor(
           id,
           manifestRowFor(p.manifest, id),
           manifestRowFor(p.manifest, id)?.scope || null,
           null
-        )
-      ),
+        ),
+        group: 'requested',
+      })),
       ...widened.map(({ id, scope }) => ({
         ...consentRowFor(id, manifestRowFor(p.manifest, id), scope, null),
+        group: 'requested',
         scopeChange: true,
         heldScope: heldById.get(id)?.scope || null,
       })),
@@ -1143,6 +1237,14 @@ function pendingModel(key) {
     removed: removed.map((id) =>
       consentRowFor(id, manifestRowFor(rec.manifest, id), null, heldById.get(id))
     ),
+    // §5.7: what a key change withdrew, for the warning's struck list.
+    revokedRows: (p.revoked || []).map((id) =>
+      consentRowFor(id, manifestRowFor(rec.manifest, id), null, null)
+    ),
+    // §5.5: a changed scope resets that capability's always-allow on OK.
+    autoApproveOff: held.capabilities
+      .filter((c) => c.alwaysAllow && changedScope.includes(c.id))
+      .map((c) => c.id),
     changedScope,
     errors: p.errors || null,
     status: p.status,
@@ -1255,11 +1357,13 @@ function resolvePending(key, outcome, answeredRows = []) {
   const ticked = answeredRows.filter(
     (a) => a && a.ticked && newIds.includes(a.id) && !oldIds.includes(a.id)
   );
-  const rows = ticked.map((t) => ({
-    id: t.id,
-    scope: manifestRowFor(p.manifest, t.id)?.scope || null,
-    alwaysAllow: Boolean(t.alwaysAllow) && registry.alwaysAllowEligible(t.id),
-  }));
+  const rows = ticked
+    .filter((t) => registry.isKnownCapability(t.id))
+    .map((t) => ({
+      id: t.id,
+      scope: manifestRowFor(p.manifest, t.id)?.scope || null,
+      alwaysAllow: false,
+    }));
   if (rows.length) {
     grants.setCapabilities(key, rows);
     shipped.projectGrants(key, rows);
@@ -1330,6 +1434,109 @@ async function removeDappWithAnswers(key, { removeShared = false, unseed = false
   const seeds = seedsOf(key);
   if (unseed && seeds.length) unseeded = await unseedRepos(key, seeds);
   return { ...removeDapp(key, { removeShared }), unseeded };
+}
+
+/**
+ * What the Remove dApp sheet lists (§8.4), one row per thing deleted with the
+ * dapp. Its safe, its private files and anything set aside from a previous
+ * build always go (`locked`, on). Its shared files, and stopping the seeding
+ * of the repositories it asked for, are the user's choice, off by default;
+ * `option` names the removal's answer the row stands for.
+ */
+function removeModel(key) {
+  const rec = dappsStore.get(key);
+  if (!rec) return null;
+  const usage = usageFor(key);
+  const heldSafes = safeService.heldFor(key);
+  const heldUsed = heldSafes.reduce((n, h) => n + (h.used || 0), 0) + usage.files.heldUsed;
+  const previous = safeService.previousIdentity(key);
+  const seeds = seedsOf(key);
+  const always = { on: true, locked: true };
+  const choice = { on: false, locked: false };
+  const rows = [
+    { id: 'safe', provider: 'safe', count: usage.safe.count, unit: 'key', bytes: usage.safe.used, ...always },
+    {
+      id: 'private',
+      provider: 'files',
+      count: usage.files.privateCount,
+      unit: 'private file',
+      bytes: usage.files.privateUsed,
+      ...always,
+    },
+  ];
+  if (heldSafes.length || usage.files.heldCount)
+    rows.push({
+      id: 'previous-build',
+      provider: usage.files.heldCount || !heldSafes.length ? 'files' : 'safe',
+      label: 'Previous build',
+      bytes: heldUsed,
+      ...always,
+    });
+  if (previous)
+    rows.push({
+      id: 'previous-identity',
+      provider: 'safe',
+      label: 'Previous identity',
+      bytes: previous.used,
+      ...always,
+    });
+  if (usage.files.sharedCount)
+    rows.push({
+      id: 'shared',
+      provider: 'files',
+      count: usage.files.sharedCount,
+      unit: 'shared file',
+      bytes: usage.files.sharedUsed,
+      option: 'removeShared',
+      ...choice,
+    });
+  if (seeds.length)
+    rows.push({
+      id: 'seeds',
+      provider: 'radicle',
+      count: seeds.length,
+      unit: 'seeded repo',
+      option: 'unseed',
+      ...choice,
+    });
+  return {
+    key,
+    realm: rec.realm,
+    scheme: rec.scheme,
+    name: rec.manifest?.name || rec.name || key,
+    version: rec.manifest?.version || '',
+    icon: rec.icon || null,
+    signed: Boolean(rec.publicKey),
+    remove: {
+      rows: rows.map((r) => ({
+        ...r,
+        providerName: registry.providers[r.provider]?.displayName || r.provider,
+      })),
+    },
+  };
+}
+
+/**
+ * Remove dApp, asked in the dApps pane (§8.4): the sheet is drawn by the
+ * window `sender` belongs to, bound to the tab when a details page asked.
+ * **Remove** runs the removal with the two answers the sheet carries;
+ * anything else leaves the dapp as it was.
+ */
+async function requestRemove(sender, key) {
+  const model = removeModel(key);
+  if (!model) return { ok: false, refused: 'unknown' };
+  let answer = null;
+  try {
+    answer = await promptInTurn(sender, 'remove', model);
+  } catch {
+    /* timed out, navigated away, or the window went */
+  }
+  if (answer?.outcome !== 'remove' || !dappsStore.get(key)) return { ok: false, cancelled: true };
+  const out = await removeDappWithAnswers(key, {
+    removeShared: answer.removeShared === true,
+    unseed: answer.unseed === true,
+  });
+  return { ok: true, removed: true, ...out };
 }
 
 function removeDapp(key, { removeShared = false, after = null } = {}) {
@@ -1708,6 +1915,127 @@ async function custodyWrite(guest, desc, write) {
   if (answer?.outcome !== 'allow') throw E.unauthorized('agent_custody');
 }
 
+// ---------------------------------------------------------------------------
+// Per-call prompts (§6.2)
+// ---------------------------------------------------------------------------
+
+/** The per-call capability whose registry row lists `method`, or null. */
+function perCallCapabilityFor(provider, method) {
+  if (typeof method !== 'string') return null;
+  return (
+    registry.registry.capabilities.find(
+      (c) => c.provider === provider && c.tier === 'per-call' && c.methods.includes(method)
+    ) || null
+  );
+}
+
+const VIEW_TEXT = 240;
+const VIEW_VALUE = 2000;
+const VIEW_FACTS = 16;
+// A signed write is shown whole: what the prompt leaves out is what the page
+// could steer unseen. Past this the content is cut and the prompt says so.
+const VIEW_CONTENT = 100000;
+const clip = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+
+/** What the chrome worked out of a call's parameters, bounded for drawing. */
+function perCallView(view) {
+  const v = view && typeof view === 'object' ? view : {};
+  const out = {
+    title: clip(v.title, VIEW_TEXT),
+    wants: clip(v.wants, VIEW_TEXT),
+    action: clip(v.action, VIEW_TEXT),
+    facts: (Array.isArray(v.facts) ? v.facts : [])
+      .filter((f) => f && typeof f.label === 'string' && typeof f.value === 'string')
+      .slice(0, VIEW_FACTS)
+      .map((f) => ({
+        label: clip(f.label, 40),
+        value: clip(f.value, VIEW_VALUE),
+        ...(f.mono ? { mono: true } : {}),
+      })),
+  };
+  if (typeof v.content === 'string' && v.content) {
+    out.contentLabel = clip(v.contentLabel, 40) || 'Content';
+    out.content = v.content.slice(0, VIEW_CONTENT);
+    out.total = v.content.length;
+    out.cut = v.content.length > VIEW_CONTENT;
+  }
+  return out;
+}
+
+/** providers/radicle.md §3: a repository no dapp's seed is recorded against was seeded by hand. */
+function seededByHand(key, rid) {
+  try {
+    return require('../radicle/radicle-permissions').seedOwner(String(rid || '')) !== key;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The prompt for one use of a per-call capability by an added dapp (§6.2):
+ * a Swarm publish, feed write, signature or send, a Radicle seed, unseed or
+ * signed write. The chrome asks here in place of drawing the provider's
+ * shipped approval; a site without a record never reaches this and keeps the
+ * shipped screens. The prompt is a table: the provider, the action, the
+ * call's own facts and, for a capability eligible for always-allow, an
+ * **Auto-approve** row, off by default. Allow with it switched on sets
+ * always-allow for that capability of that dapp, exactly as the details page
+ * does. Never offered on a tab Freedom Agent holds (§9.2: Allow runs that
+ * one), nor for unseeding a repository the user seeded by hand
+ * (providers/radicle.md §3).
+ */
+async function perCallPrompt(guest, desc, { provider, method, view, rid } = {}) {
+  const { key } = desc;
+  if (!dappsStore.get(key) || !grants.isAdded(key)) throw E.unauthorized('unauthorized');
+  const cap = perCallCapabilityFor(provider, method);
+  if (!cap) throw E.invalidParams('invalid_params');
+  if (!grants.heldRow(key, cap.id)) throw E.unauthorized('unauthorized');
+  const agent = Boolean(isAgentPage(guest));
+  const byHand = method === 'radicle_unseed' && seededByHand(key, rid);
+  const eligible = registry.alwaysAllowEligible(cap.id) && !agent && !byHand;
+  const model = custodyModel(guest, desc, {
+    perCall: {
+      provider,
+      providerName: registry.providers[provider]?.displayName || provider,
+      capability: cap.id,
+      method,
+      disclosure: cap.mandatoryDisclosure || null,
+      agent,
+      seededByHand: byHand,
+      autoApprove: eligible,
+      ...perCallView(view),
+    },
+  });
+  docState(guest);
+  const answer = await promptInTurn(guest, 'per-call', model);
+  if (answer?.outcome !== 'allow') throw E.userRejected('user_rejected');
+  let autoApprove = false;
+  if (eligible && answer.autoApprove === true) {
+    // Turning always-allow on widens (§6.11): the unlock prompt follows when
+    // the vault is locked. Dismissed, the call still runs this once and the
+    // setting stays off.
+    let open = true;
+    try {
+      await requireUnlock(guest, desc);
+    } catch (err) {
+      if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
+      open = false;
+    }
+    const row = grants.heldRow(key, cap.id);
+    if (open && row) {
+      const was = Boolean(row.alwaysAllow);
+      grants.setAlwaysAllow(key, cap.id, true);
+      shipped.projectAlwaysAllow(key, cap.id, true);
+      if (!was)
+        logChange('always-allow', key, { detail: { id: cap.id, on: true, prompt: true } });
+      emitCapabilitiesChanged(key);
+      broadcastChanged(key);
+      autoApprove = true;
+    }
+  }
+  return { approved: true, autoApprove };
+}
+
 const PREVIEW_CHARS = 2000;
 
 /**
@@ -1721,7 +2049,9 @@ function contentPreview(type, data) {
   const buf = text === null ? toBuffer(data) : null;
   const all = text ?? buf?.subarray(0, PREVIEW_CHARS * 4).toString('utf8') ?? '';
   const cut = all.length > PREVIEW_CHARS || Boolean(buf && buf.length > PREVIEW_CHARS * 4);
-  return { content: all.slice(0, PREVIEW_CHARS), cut };
+  // How long the whole text is, where that is known without decoding it all.
+  const total = text !== null ? text.length : !cut ? all.length : null;
+  return { content: all.slice(0, PREVIEW_CHARS), cut, ...(total === null ? {} : { total }) };
 }
 
 function newSubscription(s, provider, filter) {
@@ -2796,6 +3126,22 @@ function registerDappsIpc(deps = {}) {
       return { error: toWire(err) };
     }
   });
+  // §6.11: a Swarm feed or signing write of an added dapp needs the vault
+  // open now, not only unsealed: the unlock prompt comes in place of the
+  // call's own prompt, through the same broker; a dismissal is `4100 locked`.
+  ipcMain.handle('dapps:await-unlock', async (event, tabWebContentsId) => {
+    const guest = guestById(tabWebContentsId);
+    const desc = guest && describeGuest(guest);
+    if (!desc || guest.hostWebContents?.id !== event.sender.id) return {};
+    try {
+      docState(guest);
+      broker.watch(guest);
+      if (grants.isAdded(desc.key)) await requireUnlock(guest, desc);
+      return {};
+    } catch (err) {
+      return { error: toWire(err) };
+    }
+  });
 
   ipcMain.handle(
     'dapps:request-provider-rows',
@@ -2840,6 +3186,25 @@ function registerDappsIpc(deps = {}) {
         guestId: tabWebContentsId,
       });
       return true;
+    }
+  );
+
+  // §6.2: one use of a per-call capability by an added dapp. The chrome's
+  // Swarm and Radicle paths ask here in place of their shipped approval
+  // screens; main names the dapp from the tab and decides what the prompt
+  // may offer.
+  ipcMain.handle(
+    'dapps:per-call-prompt',
+    async (event, { tabWebContentsId, provider, method, view, rid } = {}) => {
+      const guest = guestById(tabWebContentsId);
+      const desc = guest && describeGuest(guest);
+      if (!desc || guest.hostWebContents?.id !== event.sender.id)
+        return { error: toWire(E.invalidParams('invalid_params')) };
+      try {
+        return { result: await perCallPrompt(guest, desc, { provider, method, view, rid }) };
+      } catch (err) {
+        return { error: toWire(err) };
+      }
     }
   );
 
@@ -2951,7 +3316,7 @@ function registerDappsIpc(deps = {}) {
   surface('dapps:set-always-allow', async (event, { key, id, on } = {}) => {
     if (!registry.alwaysAllowEligible(id)) return grants.getGrant(key);
     if (on) {
-      const gate = await gateWidening(event.sender, 'Always allow');
+      const gate = await gateWidening(event.sender, 'Turn on Auto-approve');
       if (gate) return refused(key, grants.getGrant(key), gate);
     }
     const was = grants.heldRow(key, id)?.alwaysAllow;
@@ -2979,6 +3344,10 @@ function registerDappsIpc(deps = {}) {
   surface('dapps:remove', (event, { key, removeShared, unseed } = {}) =>
     removeDappWithAnswers(key, { removeShared: Boolean(removeShared), unseed: Boolean(unseed) })
   );
+  // §8.4: Remove dApp is asked in the pane. A details page (or the pane's own
+  // key-change warning) asks its window for the sheet; the removal happens
+  // here on Remove, with the answers the sheet carries.
+  surface('dapps:request-remove', (event, key) => requestRemove(event.sender, key));
   // §6.12: a control the user used in a provider's section of a details page.
   surface('dapps:radicle-unseed', async (event, { key, rid } = {}) => {
     const n = await unseedRepos(key, [rid]);
@@ -3469,6 +3838,7 @@ module.exports = {
   removeDappWithAnswers,
   resolvePending,
   pendingModel,
+  removeModel,
   summary,
   detailsFor,
   // for tests
@@ -3482,6 +3852,8 @@ module.exports = {
     describeSender,
     runConsent,
     applyAdd,
+    perCallPrompt,
+    requestRemove,
     // The harness empties the per-key budgets (§7.12) so the fixtures' slow
     // checks run in seconds instead of pacing themselves against the minute.
     resetBudgets() {

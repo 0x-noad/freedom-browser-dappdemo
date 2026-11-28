@@ -28,6 +28,23 @@
   --dapp-term-bg: #1f2020;
   /* A row or a quiet button under the pointer (sidebar rows, the dApps list). */
   --hover: rgba(255, 255, 255, 0.05);
+  /* The dApps sheet, notices and prompts (docs/dapps.md, "After the agreed
+     mocks": stage 2). A provider's tag takes the provider's colour wherever a
+     row or a prompt names it; a provider this host does not have ("Other")
+     takes the state grey. The stronger ink is a sheet's titles; the quote bar
+     marks the author's words; the row ground lifts a permission off the
+     sidebar. Switch-on green is the pill toggle's (toggle-switch.css) and the
+     "signed" tag's; the amber is the approval callouts' (sidebar.css). */
+  --dapp-provider-safe: #68a88c;
+  --dapp-provider-files: #7492be;
+  --dapp-provider-swarm: #be985c;
+  --dapp-provider-radicle: #9284be;
+  --dapp-text-strong: #e8eaed;
+  --dapp-quote-bar: rgba(255, 255, 255, 0.7);
+  --dapp-row-bg: rgba(255, 255, 255, 0.02);
+  --dapp-check-edge: rgba(255, 255, 255, 0.25);
+  --dapp-ok: #4caf50;
+  --dapp-warn: #f59e0b;
   /* The amber warning box: its fill and its edge (the internal pages'
      palette defines the same pair, pages/styles/theme.css). */
   --badge-warn-bg: #f0883e33;
@@ -136,6 +153,10 @@
   --dapp-log-change: #8a6a2f;
   --dapp-term-bg: #f8f9fa;
   --hover: rgba(0, 0, 0, 0.04);
+  --dapp-text-strong: #202124;
+  --dapp-quote-bar: rgba(0, 0, 0, 0.3);
+  --dapp-row-bg: rgba(0, 0, 0, 0.015);
+  --dapp-check-edge: rgba(0, 0, 0, 0.25);
   --badge-warn-bg: #fff8c5;
   --warn-accent: #9a6700;
   --agent-hover-1: rgba(0, 0, 0, 0.1);

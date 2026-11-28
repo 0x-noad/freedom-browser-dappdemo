@@ -176,11 +176,24 @@ test('on a tab Freedom Agent holds: safe reads ask once, safe writes show no key
   await call(window, url, get);
   await expect(sheet).toBeVisible({ timeout: 10000 });
   await expect(window.locator('#dapp-sheet-name')).toHaveText('Safe check');
-  await expect(window.locator('[data-test="dapp-custody-warning"]')).toHaveText(
-    'Freedom Agent is in control of this tab and may see what this dApp reads from its Safe.'
+  await expect(window.locator('#dapp-sheet-title')).toHaveText('Safe read');
+  await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('wants to read its Safe');
+  await expect(window.locator('[data-test="dapp-sheet-agent"]')).toHaveText('Agent in control');
+  await expect(window.locator('[data-test="dapp-custody-read"] .dapps-kv-row')).toHaveText([
+    'ProviderSafe',
+    'ActionRead valuesi',
+  ]);
+  // The warning, a sentence a line; how long the answer holds, behind the (i).
+  await expect(window.locator('[data-test="dapp-custody-warning"] .dapps-warn-line')).toHaveText([
+    'If a dApp reads and displays data from its Safe while the tab is under Freedom Agent control, Freedom Agent may be able to view the data.',
+    'If this dApp displays sensitive data on-screen, it is recommended that you reject this request.',
+  ]);
+  await window.locator('[data-test="dapp-custody-read"] .dapps-info').click();
+  await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
+    'If granted, reads will be allowed for the full duration that Freedom Agent holds the tab.'
   );
   await expect(window.locator('#dapp-sheet-approve')).toHaveText('Allow');
-  await expect(window.locator('#dapp-sheet-reject')).toHaveText("Don't allow");
+  await expect(window.locator('#dapp-sheet-reject')).toHaveText('Reject');
   await window.screenshot({ path: testInfo.outputPath('custody-safe-read.png') });
   await window.locator('#dapp-sheet-reject').click();
   await outcome(window, url).toEqual({ err: '4100 agent_custody' });
@@ -205,8 +218,16 @@ test('on a tab Freedom Agent holds: safe reads ask once, safe writes show no key
   // Each write asks, with its action and size and nothing else.
   await call(window, url, 'window.dapp.safe.set({ key: "secret-key", value: "new value" }).then((r) => r.kind)');
   await expect(sheet).toBeVisible({ timeout: 10000 });
-  await expect(window.locator('[data-test="dapp-custody-write"]')).toContainText('SafeAction');
-  await expect(window.locator('[data-test="dapp-custody-write"]')).toContainText('Size11 B');
+  await expect(window.locator('#dapp-sheet-title')).toHaveText('Safe write');
+  await expect(window.locator('[data-test="dapp-custody-write"] .dapps-kv-row')).toHaveText([
+    'ProviderSafe',
+    'ActionWrite a valuei',
+    'Size11 B',
+  ]);
+  await window.locator('[data-test="dapp-custody-write"] .dapps-info').click();
+  await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
+    'Freedom Agent can’t see the key or the value being written, only the size.'
+  );
   await expect(sheet).not.toContainText('secret-key');
   await expect(sheet).not.toContainText('new value');
   await window.locator('#dapp-sheet-reject').click();
@@ -236,9 +257,19 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
 
   await call(window, url, write);
   await expect(sheet).toBeVisible({ timeout: 10000 });
+  await expect(window.locator('#dapp-sheet-title')).toHaveText('Write a file');
+  await expect(window.locator('[data-test="dapp-sheet-agent"]')).toHaveText('Agent in control');
   const facts = window.locator('[data-test="dapp-custody-write"]');
-  for (const text of ['ProviderFiles', 'Filenote.txt', 'Typetext/plain', 'Visibilityprivate', 'Size20 B'])
-    await expect(facts).toContainText(text);
+  await expect(facts.locator('.dapps-kv-row')).toHaveText([
+    'ProviderFiles',
+    'ActionWrite a file',
+    'Filenote.txt',
+    'Typetext/plain',
+    'Size20 B',
+    'Visibilityprivate',
+  ]);
+  await expect(window.locator('#dapp-sheet-reject')).toHaveText('Reject');
+  await expect(window.locator('#dapp-sheet-approve')).toHaveText('Allow');
   await expect(window.locator('[data-test="dapp-custody-content"]')).toHaveText(
     'what the dapp writes'
   );

@@ -7,7 +7,10 @@
   - Freedom Agent can list, read and (with approval) add shared files through three tools, each behind its own off-by-default switch
   - Dapp files are encrypted under keys derived from the identity vault: a dapp can be added only once an identity exists, safes close when the vault locks and open again through the unlock prompt, and files stay readable after the first unlock
   - A read grant covers every shared file, listed by file type; freedom://files shows each file's author, whether it is shared, and which provider published it
-  - A write that needs more room than the dapp's allowance asks in the dApps pane; one tap raises the allowance and the write goes through
+  - A write that needs more room than the dapp's allowance asks in the dApps pane, on a slider that starts from the current allowance; Allow sets the figure and the write goes through
+  - The consent sheet lists each permission under its provider with a toggle, on by default; a later request lists what the dApp holds apart from what it asks for, and switching a held permission off there revokes it
+  - Each Swarm publish, feed write, signature and message and each Radicle seed, unseed and signed write of an added dApp asks in the dApps pane, as a table of what is about to happen; its Auto-approve switch (off by default) stops the asking for that permission, and the details page turns it off again
+  - Removing a dApp is asked in the dApps pane: what is deleted with it is listed under each provider, and its shared files and the seeding of its repositories are kept unless ticked
   - A dapp can rotate its signing key with the old key's endorsement without losing its grants; an unsigned dapp is marked as such on every sheet and notice
   - On a tab Freedom Agent holds, every dapp write asks first, and so does the first read of a dapp's safe
   - When a dapp's signing key changes, nothing the previous build stored is handed to the new signer: it is kept for you to export or delete

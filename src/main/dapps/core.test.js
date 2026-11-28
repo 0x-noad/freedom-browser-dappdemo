@@ -49,6 +49,9 @@ let mockRadicleConnected = true;
 jest.mock('../radicle/radicle-permissions', () => ({
   listSeeds: () => ['rad:z1', 'rad:z2'],
   removeSeedRecord: jest.fn(),
+  // providers/radicle.md §8: rad:z1 is the fixture dapp's own seed; any other
+  // repository was seeded by hand.
+  seedOwner: (rid) => (rid === 'rad:z1' ? 'dev:core:8080' : null),
 }));
 jest.mock('./shipped-providers', () => ({
   projectGrants: jest.fn(),
@@ -307,6 +310,11 @@ describe('window.dapp core', () => {
     expect(prompt.model.isFirst).toBe(true);
     expect(prompt.model.rows.map((r) => r.id)).toEqual(['files:own', 'swarm:publish']);
     expect(prompt.model.rows[1].alwaysAllowEligible).toBe(true);
+    // A first sheet is one list, every toggle on.
+    expect(prompt.model.rows.map((r) => [r.group, r.on, r.locked])).toEqual([
+      ['requested', true, false],
+      ['requested', true, false],
+    ]);
     // A second sheet in the same window is busy.
     expect(
       (
@@ -332,13 +340,15 @@ describe('window.dapp core', () => {
     );
     const grant = (await pending).result;
     expect(grant.enabled).toBe(true);
+    // Always-allow is not the sheet's to set (§6.2): an answer that carries
+    // it grants the row without it.
     expect(grant.capabilities).toEqual([
       { id: 'files:own', tier: 'consent', alwaysAllow: false, enabled: true },
-      { id: 'swarm:publish', tier: 'per-call', alwaysAllow: true, enabled: true },
+      { id: 'swarm:publish', tier: 'per-call', alwaysAllow: false, enabled: true },
     ]);
     expect(shipped.projectGrants).toHaveBeenCalledWith(
       'dev:core:8080',
-      expect.arrayContaining([expect.objectContaining({ id: 'swarm:publish', alwaysAllow: true })])
+      expect.arrayContaining([expect.objectContaining({ id: 'swarm:publish', alwaysAllow: false })])
     );
     expect(dappsStore.get('dev:core:8080').manifest.version).toBe('1.0.0');
     // Silent reconnect: the same request resolves without a sheet.
@@ -422,7 +432,11 @@ describe('window.dapp core', () => {
       const prompt = chromeSent[0][1];
       expect(prompt.kind).toBe('consent');
       expect(prompt.model.isFirst).toBe(false);
-      expect(prompt.model.rows.map((r) => r.id)).toEqual(swarmIds);
+      // What it holds is listed apart from what it asks for.
+      expect(prompt.model.rows.map((r) => [r.id, r.group])).toEqual([
+        ['files:own', 'existing'],
+        ...swarmIds.map((id) => [id, 'requested']),
+      ]);
       await handlers['dapps:prompt-answer'](
         {},
         {
@@ -552,6 +566,8 @@ describe('window.dapp core', () => {
 
     const model = core.pendingModel('dev:core:8080');
     expect(model.addedRows.map((r) => r.id)).toEqual(['radicle:node']);
+    // §5.3: what the new build asks for starts on, on the notice too.
+    expect(model.addedRows.map((r) => [r.group, r.on, r.locked])).toEqual([['requested', true, false]]);
     expect(model.removed.map((r) => r.id).sort()).toEqual(['files:read', 'swarm:publish']);
     expect(core.resolvePending('dev:core:8080', 'decline')).toEqual({ ok: true, declined: true });
     expect(dappsStore.get('dev:core:8080').pending.kind).toBe('update');
@@ -588,6 +604,7 @@ describe('window.dapp core', () => {
       }
     );
     await pending;
+    grants.setAlwaysAllow('dev:core:8080', 'swarm:publish', true);
     expect(grants.getGrant('dev:core:8080').capabilities[0].alwaysAllow).toBe(true);
     delete fetchResponses['http://core.localhost:8080/freedom-manifest.json'];
     await core._internals.checkSite(
@@ -822,6 +839,14 @@ describe('window.dapp core', () => {
     const prompt = chromeSent.at(-1)[1];
     expect(prompt.model.isFirst).toBe(false);
     expect(prompt.model.rows.map((r) => r.held)).toEqual([true, true, false]);
+    // §6.5: held rows under Existing permissions without the manifest's
+    // `why`, the new row under Requested permissions with it, marked new;
+    // every toggle starts on.
+    expect(prompt.model.rows.map((r) => [r.id, r.group, r.on, Boolean(r.isNew), r.why])).toEqual([
+      ['files:own', 'existing', true, false, ''],
+      ['swarm:publish', 'existing', true, false, ''],
+      ['files:read', 'requested', true, true, 'Reads.'],
+    ]);
     await handlers['dapps:prompt-answer'](
       { sender: guest.hostWebContents },
       {
@@ -899,7 +924,7 @@ describe('window.dapp core', () => {
     expect(rec.pending.acknowledged).toBe(true);
   });
 
-  test('an update that adds a row offers it unticked; a scope on a Files row makes the build invalid (§6.3)', async () => {
+  test('a scope on a Files row makes the build invalid (§6.3)', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     await addWithRows(guest, ['files:read']);
     expect(grants.getGrant('dev:core:8080').capabilities[0].scope).toBeFalsy();
@@ -2640,5 +2665,372 @@ describe('the state of a tab, the two screens and the pane (SPEC.md §10.1, §10
     expect((await handlers['dapps:summary']({})).dismissedNotes).toEqual(['permissions-settings']);
     expect(await handlers['dapps:restore-notes']({})).toEqual([]);
     expect(await handlers['dapps:notes']({})).toEqual([]);
+  });
+});
+
+describe('the sheet, the notices and the prompts drawn in the pane (the agreed mocks, stage 2)', () => {
+  const electron = require('electron');
+  const KEY = 'dev:core:8080';
+  const URL = 'http://core.localhost:8080/freedom-manifest.json';
+  const DESC = { key: KEY, scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' };
+  let guest;
+  const serve = (manifest) => {
+    fetchResponses[URL] = { status: 200, body: MANIFEST_BYTES(manifest) };
+  };
+  const check = () => core._internals.checkSite(DESC, makeSession(), { force: true });
+  const lastPrompt = () => chromeSent.at(-1)[1];
+  /** Answers the prompt on screen as the window that drew it. */
+  const answer = async (value) => {
+    await new Promise((r) => setTimeout(r, 10));
+    const prompt = lastPrompt();
+    await handlers['dapps:prompt-answer'](
+      { sender: guest.hostWebContents },
+      { token: prompt.token, answer: value }
+    );
+    return prompt;
+  };
+  const held = () =>
+    Object.fromEntries(grants.getGrant(KEY).capabilities.map((c) => [c.id, c.alwaysAllow]));
+
+  beforeEach(() => {
+    guest = makeGuest('http://core.localhost:8080/');
+    electron.webContents.fromId = (id) => (id === guest.id ? guest : null);
+    electron.webContents.getAllWebContents = () => [guest];
+  });
+  afterEach(() => {
+    electron.webContents.fromId = () => null;
+    electron.webContents.getAllWebContents = () => [];
+  });
+
+  test('a later sheet lists every held row, on; one switched off is revoked on the answer, one left on keeps its auto-approve', async () => {
+    await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
+    grants.setAlwaysAllow(KEY, 'swarm:publish', true);
+    shipped.projectGrants.mockClear();
+    const pending = request(guest, 'dapp_requestCapabilities', { capabilities: [{ id: 'files:read' }] });
+    const prompt = await answer({
+      outcome: 'add',
+      rows: [
+        { id: 'files:own', ticked: false },
+        { id: 'swarm:publish', ticked: true },
+        { id: 'files:read', ticked: true },
+      ],
+    });
+    // Rows the request did not name are on the sheet too: it shows what the dapp holds.
+    expect(prompt.model.rows.map((r) => [r.id, r.group, r.on])).toEqual([
+      ['files:own', 'existing', true],
+      ['swarm:publish', 'existing', true],
+      ['files:read', 'requested', true],
+    ]);
+    await pending;
+    expect(held()).toEqual({ 'swarm:publish': true, 'files:read': false });
+    expect(shipped.revokeProjected).toHaveBeenCalledWith(KEY, ['files:own'], {
+      remainingIds: ['swarm:publish'],
+    });
+    // The held row was not written again; only the new one was.
+    expect(shipped.projectGrants).toHaveBeenCalledTimes(1);
+    expect(shipped.projectGrants.mock.calls[0][1].map((r) => r.id)).toEqual(['files:read']);
+    expect(changeEvents()).toEqual(expect.arrayContaining(['capability-revoked', 'capability-granted']));
+  });
+
+  test('the update notice: requested rows start on, and OK grants the ones left on', async () => {
+    await addCore(guest, [{ id: 'files:own' }]);
+    serve({
+      ...manifestV1,
+      version: '2.0.0',
+      capabilities: {
+        files: { own: { why: 'Keeps data.' } },
+        swarm: { feeds: { why: 'Feeds.' } },
+        radicle: { node: { why: 'Seeds.' } },
+      },
+    });
+    await check();
+    const model = core.pendingModel(KEY);
+    expect(model.addedRows.map((r) => [r.id, r.on, r.why])).toEqual([
+      ['swarm:feeds', true, 'Feeds.'],
+      ['radicle:node', true, 'Seeds.'],
+    ]);
+    expect(model.removed.map((r) => r.id).sort()).toEqual(['files:read', 'safe:store', 'swarm:publish']);
+    // The notice as drawn, with one row switched off before OK.
+    const rows = model.addedRows.map((r) => ({ id: r.id, ticked: r.id === 'radicle:node' ? false : r.on }));
+    expect(core.resolvePending(KEY, 'approve', rows).applied).toBe(true);
+    expect(held()).toEqual({ 'files:own': false, 'swarm:feeds': false });
+  });
+
+  test('a row of a provider this host does not have: tagged Other, off and locked, never granted', async () => {
+    serve({
+      ...manifestV1,
+      capabilities: {
+        files: { own: { why: 'Keeps data.' } },
+        nostr: { relay: { why: 'Posts.' } },
+      },
+    });
+    const pending = request(guest, 'dapp_requestCapabilities', { capabilities: [{ id: 'files:own' }] });
+    const prompt = await answer({
+      outcome: 'add',
+      rows: [
+        { id: 'files:own', ticked: true },
+        { id: 'nostr:relay', ticked: true },
+      ],
+    });
+    expect(prompt.model.rows.map((r) => r.id)).toEqual(['files:own', 'nostr:relay']);
+    expect(prompt.model.rows[1]).toMatchObject({
+      other: true,
+      providerName: 'Other',
+      // Its text is the manifest's capability name.
+      label: 'nostr:relay',
+      group: 'requested',
+      on: false,
+      locked: true,
+      disclosure:
+        'The installed version of Freedom does not support the “nostr” provider. As a result, this dApp may not work as intended.',
+    });
+    // Only its toggle is locked: the known row beside it is a row like any other.
+    expect(prompt.model.rows[0]).toMatchObject({ other: false, on: true, locked: false });
+    await pending;
+    expect(held()).toEqual({ 'files:own': false });
+  });
+
+  test('a manifest that asks for a newer specification carries the marker on the sheet', async () => {
+    serve({ ...manifestV1, minSpecVersion: '2' });
+    const pending = request(guest, 'dapp_requestCapabilities', { capabilities: [{ id: 'files:own' }] });
+    const prompt = await answer({ outcome: 'deny' });
+    // This build knows no release with specVersion 2: the specification's number.
+    expect(prompt.model).toMatchObject({
+      needsNewerHost: true,
+      requires: 'Requires Freedom BrowserSpec v2.',
+    });
+    await pending;
+  });
+
+  describe('a per-call prompt (§6.2)', () => {
+    const ask = (call, sender = guest.hostWebContents) =>
+      handlers['dapps:per-call-prompt']({ sender }, { tabWebContentsId: guest.id, ...call });
+    const PUBLISH = {
+      provider: 'swarm',
+      method: 'swarm_publishData',
+      view: {
+        title: 'Confirm publish',
+        wants: 'wants to publish',
+        action: 'Publish a file',
+        facts: [
+          { label: 'Name', value: 'a.txt', mono: true },
+          { label: 'Size', value: '5 B' },
+          { label: 7, value: 'dropped' },
+        ],
+      },
+    };
+
+    beforeEach(() => {
+      serve({
+        ...manifestV1,
+        capabilities: { ...manifestV1.capabilities, radicle: { node: { why: 'Seeds.' } } },
+      });
+    });
+
+    test('names the provider, the action and the facts, and offers Auto-approve, off', async () => {
+      await addCore(guest, [{ id: 'swarm:publish' }]);
+      const pending = ask(PUBLISH);
+      const prompt = await answer({ outcome: 'deny' });
+      expect(prompt.kind).toBe('per-call');
+      expect(prompt.tabWebContentsId).toBe(guest.id);
+      expect(prompt.model).toMatchObject({ key: KEY, name: 'Fixture', version: '1.0.0' });
+      expect(prompt.model.perCall).toEqual({
+        provider: 'swarm',
+        providerName: 'Swarm',
+        capability: 'swarm:publish',
+        method: 'swarm_publishData',
+        disclosure: 'Publishes to the Swarm network from your node, using your postage.',
+        agent: false,
+        seededByHand: false,
+        autoApprove: true,
+        title: 'Confirm publish',
+        wants: 'wants to publish',
+        action: 'Publish a file',
+        facts: [
+          { label: 'Name', value: 'a.txt', mono: true },
+          { label: 'Size', value: '5 B' },
+        ],
+      });
+      expect((await pending).error).toMatchObject({ code: 4001, data: { reason: 'user_rejected' } });
+      expect(held()).toEqual({ 'swarm:publish': false });
+    });
+
+    test('Allow runs the call once; Allow with Auto-approve on sets always-allow for that capability of that dapp', async () => {
+      await addCore(guest, [{ id: 'swarm:publish' }, { id: 'radicle:node' }]);
+      let pending = ask(PUBLISH);
+      await answer({ outcome: 'allow', autoApprove: false });
+      expect((await pending).result).toEqual({ approved: true, autoApprove: false });
+      expect(held()).toEqual({ 'swarm:publish': false, 'radicle:node': false });
+      expect(shipped.projectAlwaysAllow).not.toHaveBeenCalled();
+
+      pending = ask(PUBLISH);
+      await answer({ outcome: 'allow', autoApprove: true });
+      expect((await pending).result).toEqual({ approved: true, autoApprove: true });
+      // That capability only, and the shipped store follows.
+      expect(held()).toEqual({ 'swarm:publish': true, 'radicle:node': false });
+      expect(shipped.projectAlwaysAllow).toHaveBeenCalledWith(KEY, 'swarm:publish', true);
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'always-allow',
+        detail: { id: 'swarm:publish', on: true, prompt: true },
+      });
+      // What the shipped paths ask main: no prompt is required any more.
+      expect(core.shippedPromptRequired(KEY, 'swarm', 'publish')).toBe(false);
+    });
+
+    test('setting it needs the vault open: a dismissed unlock runs the call and leaves it off', async () => {
+      await addCore(guest, [{ id: 'swarm:publish' }]);
+      identityKeys._setForTests({ exists: true, sealed: false, locked: true });
+      const pending = ask(PUBLISH);
+      await answer({ outcome: 'allow', autoApprove: true });
+      const unlock = await answer({ outcome: 'dismissed' });
+      expect(unlock.kind).toBe('unlock');
+      expect((await pending).result).toEqual({ approved: true, autoApprove: false });
+      expect(held()).toEqual({ 'swarm:publish': false });
+    });
+
+    test('never offered on a tab Freedom Agent holds, whatever the chrome answers', async () => {
+      await addCore(guest, [{ id: 'swarm:publish' }]);
+      agentHolds = true;
+      const pending = ask(PUBLISH);
+      const prompt = await answer({ outcome: 'allow', autoApprove: true });
+      expect(prompt.model.perCall).toMatchObject({ agent: true, autoApprove: false });
+      expect((await pending).result).toEqual({ approved: true, autoApprove: false });
+      expect(held()).toEqual({ 'swarm:publish': false });
+    });
+
+    test('unseeding a repository the user seeded by hand is never auto-approvable (providers/radicle.md §3)', async () => {
+      await addCore(guest, [{ id: 'radicle:node' }]);
+      const unseed = (rid) => ({ provider: 'radicle', method: 'radicle_unseed', rid, view: { action: 'Stop seeding a repository' } });
+      let pending = ask(unseed('rad:zByHand'));
+      const byHand = await answer({ outcome: 'allow', autoApprove: true });
+      expect(byHand.model.perCall).toMatchObject({ seededByHand: true, autoApprove: false });
+      expect((await pending).result).toEqual({ approved: true, autoApprove: false });
+      expect(held()).toEqual({ 'radicle:node': false });
+      // The dapp's own seed, and any seed: offered.
+      pending = ask(unseed('rad:z1'));
+      expect((await answer({ outcome: 'deny' })).model.perCall).toMatchObject({
+        seededByHand: false,
+        autoApprove: true,
+      });
+      await pending;
+      pending = ask({ provider: 'radicle', method: 'radicle_seed', rid: 'rad:zByHand', view: {} });
+      expect((await answer({ outcome: 'deny' })).model.perCall.autoApprove).toBe(true);
+      await pending;
+    });
+
+    test('a signed write is shown whole; only a site with a record and the row is asked', async () => {
+      // No record: the shipped screens are that site's, nothing is drawn here.
+      expect((await ask(PUBLISH)).error).toMatchObject({ code: 4100, data: { reason: 'unauthorized' } });
+      expect(chromeSent).toHaveLength(0);
+      await addCore(guest, [{ id: 'files:own' }]);
+      chromeSent.length = 0;
+      expect((await ask(PUBLISH)).error).toMatchObject({ code: 4100 });
+      expect((await ask({ provider: 'swarm', method: 'swarm_readData' })).error).toMatchObject({ code: -32602 });
+      // Another window cannot ask for this tab.
+      expect((await ask(PUBLISH, { id: 999 })).error).toMatchObject({ code: -32602 });
+      expect(chromeSent).toHaveLength(0);
+    });
+  });
+
+  test('a signing-key change keeps what it withdrew for the warning\'s Revoked permissions list', async () => {
+    const { signManifest } = require('./manifest-signature');
+    const crypto = require('crypto');
+    serve(signManifest(manifestV1, crypto.randomBytes(32)));
+    await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
+    serve(signManifest({ ...manifestV1, version: '1.5.0' }, crypto.randomBytes(32)));
+    await check();
+    const model = core.pendingModel(KEY);
+    expect(model).toMatchObject({ kind: 'key-change', version: '1.5.0' });
+    expect(model.revokedRows.map((r) => [r.id, r.label])).toEqual([
+      ['files:own', 'Store files on this device'],
+      ['swarm:publish', 'Publish from your node'],
+    ]);
+    expect(held()).toEqual({});
+  });
+
+  describe('Remove dApp, asked in the pane (§8.4)', () => {
+    const fill = async () => {
+      await addCore(guest, [{ id: 'safe:store' }, { id: 'files:own' }]);
+      await request(guest, 'safe_set', { key: 'a', json: '"secret"' });
+      await request(guest, 'files_write', { name: 'p.txt', data: 'private', type: 'text/plain', visibility: 'private' });
+      await request(guest, 'files_write', { name: 's.txt', data: 'shared!', type: 'text/plain' });
+    };
+    const askRemove = () => handlers['dapps:request-remove']({ sender: guest }, KEY);
+
+    test('the sheet lists what goes: the safe and private files locked on, shared files and seeding off', async () => {
+      await fill();
+      const pending = askRemove();
+      const prompt = await answer({ outcome: 'cancel' });
+      expect(prompt.kind).toBe('remove');
+      expect(prompt.model).toMatchObject({ key: KEY, name: 'Fixture', version: '1.0.0' });
+      expect(
+        prompt.model.remove.rows.map((r) => [r.id, r.providerName, r.count, r.on, r.locked, r.option || null])
+      ).toEqual([
+        ['safe', 'Safe', 1, true, true, null],
+        ['private', 'Files', 1, true, true, null],
+        ['shared', 'Files', 1, false, false, 'removeShared'],
+        ['seeds', 'Radicle', 2, false, false, 'unseed'],
+      ]);
+      expect(prompt.model.remove.rows.find((r) => r.id === 'shared').bytes).toBe(7);
+      // Cancel leaves the dapp as it was.
+      expect(await pending).toEqual({ ok: false, cancelled: true });
+      expect(dappsStore.get(KEY)).toBeTruthy();
+      expect(await askRemoveUnknown()).toEqual({ ok: false, refused: 'unknown' });
+    });
+    const askRemoveUnknown = () => handlers['dapps:request-remove']({ sender: guest }, 'dev:nope:1');
+
+    test('Remove with nothing ticked keeps its shared files and its seeding; ticked, both go', async () => {
+      await fill();
+      mockUnseedCalls.length = 0;
+      let pending = askRemove();
+      await answer({ outcome: 'remove' });
+      expect(await pending).toMatchObject({ ok: true, removed: true, unseeded: 0, files: { private: 1, shared: 0 } });
+      expect(dappsStore.get(KEY)).toBeFalsy();
+      expect(mockUnseedCalls).toHaveLength(0);
+      expect(rowsOf('change').at(-1)).toMatchObject({ event: 'dapp-removed', detail: { shared: 'kept' } });
+
+      await fill();
+      mockRadicleConnected = true;
+      pending = askRemove();
+      await answer({ outcome: 'remove', removeShared: true, unseed: true });
+      expect(await pending).toMatchObject({ ok: true, removed: true, unseeded: 2, files: { private: 1, shared: 1 } });
+      expect(mockUnseedCalls.map((c) => c.rid)).toEqual(['rad:z1', 'rad:z2']);
+    });
+
+    test('a previous build set aside by a re-add is one more locked row', async () => {
+      const { signManifest } = require('./manifest-signature');
+      const crypto = require('crypto');
+      serve(signManifest(manifestV1, crypto.randomBytes(32)));
+      await fill();
+      serve(signManifest({ ...manifestV1, version: '1.5.0' }, crypto.randomBytes(32)));
+      await check();
+      expect(core.resolvePending(KEY, 'readd')).toMatchObject({ ok: true, readd: true });
+      const rows = core.removeModel(KEY).remove.rows;
+      expect(rows.find((r) => r.id === 'previous-build')).toMatchObject({
+        label: 'Previous build',
+        providerName: 'Files',
+        on: true,
+        locked: true,
+      });
+      expect(rows.find((r) => r.id === 'previous-build').bytes).toBeGreaterThan(0);
+    });
+
+    test('before the first unlock nothing is asked', async () => {
+      await fill();
+      identityKeys._setForTests({ exists: true, sealed: true, locked: true });
+      chromeSent.length = 0;
+      expect(await askRemove()).toMatchObject({ ok: false, refused: 'locked' });
+      expect(chromeSent).toHaveLength(0);
+    });
+  });
+
+  test('a custody prompt says how long the cut content is where that is known', async () => {
+    await addCore(guest, [{ id: 'files:own' }]);
+    agentHolds = true;
+    const pending = request(guest, 'files_write', { name: 'long.txt', data: 'x'.repeat(4612), type: 'text/plain' });
+    const prompt = await answer({ outcome: 'deny' });
+    expect(prompt.model.write).toMatchObject({ cut: true, total: 4612 });
+    expect(prompt.model.write.content).toHaveLength(2000);
+    await pending;
   });
 });

@@ -70,13 +70,15 @@ test('an added dapp connects a wallet through the shipped prompt; the details pa
   await evalInActiveWebview(window, 'document.querySelector("#connect").click(); "clicked"');
   await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 15_000 });
   await window.locator('#dapp-sheet-approve').click();
-  await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
 
-  // The vault is seeded locked; the connect prompt needs it open.
+  // The vault is seeded locked: the Add's unlock prompt takes the sheet's
+  // place (SPEC.md §6.11) and an unlock from anywhere settles it; the
+  // connect prompt needs the vault open too.
   await window.evaluate((pw) => window.identity.unlock(pw), VAULT_PASSWORD);
   await expect
     .poll(async () => (await window.evaluate(() => window.identity.getStatus()))?.isUnlocked)
     .toBe(true);
+  await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
 
   // eth_requestAccounts: the wallet's own connect prompt, approved here.
   await evalInActiveWebview(

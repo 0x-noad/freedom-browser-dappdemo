@@ -156,16 +156,17 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
           n.style.backgroundImage.length > 0
       )
   ).toBe(true);
-  // Two Files rows with their strings and disclosures verbatim, no always-allow.
-  await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(2);
+  // Two Files rows, tagged, with their strings and disclosures verbatim, their
+  // toggles on and nothing else to tick: no always-allow on a sheet.
+  await expect(window.locator('#dapp-sheet-body .dapps-perm')).toHaveCount(2);
   for (const id of ['files:own', 'files:read']) {
-    const row = window.locator(`.dapps-sheet-row[data-id="${id}"]`);
-    await expect(row).toContainText(cap(id).consentString);
-    await expect(row.locator('.dapps-sheet-row-disclosure')).toHaveText(
-      cap(id).mandatoryDisclosure
-    );
+    const row = window.locator(`.dapps-perm[data-id="${id}"]`);
+    await expect(row.locator('.dapps-provider')).toHaveText('Files');
+    await expect(row.locator('.dapps-perm-text')).toContainText(cap(id).consentString);
+    await expect(row.locator('.dapps-note')).toHaveText(cap(id).mandatoryDisclosure);
+    await expect(row.locator('input[data-role="grant"]')).toBeChecked();
   }
-  expect(await window.locator('#dapp-sheet-rows input[data-role="always-allow"]').count()).toBe(0);
+  expect(await window.locator('#dapp-sheet-body input').count()).toBe(2);
   await window.locator('#dapp-sheet-approve').click();
   await expect(sheet).toBeHidden();
 
@@ -232,20 +233,32 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await poolCap.selectOption(String(4 * 1024 ** 3));
   await expect(window.locator('#dapps-summary-grid')).toContainText('of 4 GB');
   await expect(dappsPage.locator('#d-allowance option')).toHaveText(['1.0 GB', '2.0 GB', '4.0 GB']);
-  // The remove confirm (§8.4): bytes, export, the shared-files question with keep.
+  // Remove dApp (§8.4) is asked in the pane: the dApp named, what is deleted
+  // under each provider with its figures, the shared files kept by default.
+  // The export has its own button on the page.
+  await expect(dappsPage.locator('#d-export')).toBeVisible();
   await dappsPage.locator('#d-remove').click();
-  await expect(dappsPage.locator('#rc-title')).toHaveText('Remove Files check?');
-  await expect(dappsPage.locator('#rc-body')).toContainText(
-    `${key} holds 0 B in its safe (0 keys), 2.9 KB in private files (1), 7 B in shared files (1)`
-  );
-  await expect(dappsPage.locator('#rc-export')).toBeVisible();
-  await expect(dappsPage.locator('#rc-shared')).toBeVisible();
-  await expect(dappsPage.locator('#rc-shared')).not.toBeChecked();
-  await expect(dappsPage.locator('#rc-shared-label')).toContainText(
-    'Also remove its 1 shared file (7 B)'
-  );
-  await dappsPage.locator('#rc-cancel').click();
-  await expect(dappsPage.locator('#remove-confirm')).toBeHidden();
+  await expect(sheet).toBeVisible({ timeout: 10000 });
+  await expect(window.locator('#dapp-sheet-title')).toHaveText('Remove dApp');
+  await expect(window.locator('#dapp-sheet-name')).toHaveText('Files check');
+  await expect(window.locator('#dapp-sheet-key')).toHaveText(key);
+  await expect(window.locator('[data-test="dapp-remove-table"] .dapps-kv-row')).toHaveText([
+    'ActionDelete dApp & data',
+    'Safe0 keys0 B',
+    'Files1 private file2.9 KB',
+    'Files1 shared file7 B',
+  ]);
+  for (const id of ['safe', 'private']) {
+    await expect(window.locator(`[data-test="dapp-remove-${id}"]`)).toBeChecked();
+    await expect(window.locator(`[data-test="dapp-remove-${id}"]`)).toBeDisabled();
+  }
+  await expect(window.locator('[data-test="dapp-remove-shared"]')).not.toBeChecked();
+  await expect(window.locator('[data-test="dapp-remove-shared"]')).toBeEnabled();
+  // It seeds no repository: no Radicle row.
+  await expect(window.locator('[data-test="dapp-remove-seeds"]')).toHaveCount(0);
+  await window.locator('#dapp-sheet-reject').click();
+  await expect(sheet).toBeHidden();
+  await expect(dappsPage.locator('#d-key')).toHaveText(key);
 
   // The Files section's link opens the explorer filtered to this dapp.
   await section.locator('a', { hasText: 'Open in freedom://files' }).click();

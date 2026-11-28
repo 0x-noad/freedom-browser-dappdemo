@@ -5168,35 +5168,35 @@
                 data-title="Add dApp"
                 data-title-id="dapp-sheet-title"
               ></div>
-              <div class="subscreen-content">
-                <div class="dapps-sheet-header">
-                  <div class="dapps-sheet-key-row">
-                    <div class="dapps-key dapps-sheet-key" id="dapp-sheet-key" data-test="dapp-sheet-key"></div>
-                    <button type="button" class="dapps-copy-btn" id="dapp-sheet-copy" data-test="dapp-sheet-copy" title="Copy the full key">Copy</button>
+              <!-- The header names the dApp; the body is built from what main sent
+                   (lib/dapps-sheet.js); the two buttons take each sheet's own verbs. -->
+              <div class="subscreen-content dapps-sheet-content">
+                <div class="dapps-who" id="dapp-sheet-who">
+                  <span class="dapps-icon" id="dapp-sheet-icon" aria-hidden="true"></span>
+                  <div class="dapps-who-text">
+                    <span class="dapps-who-name">
+                      <span id="dapp-sheet-name" data-test="dapp-sheet-name" title="The dApp's own words"></span>
+                      <span class="dapps-dev-tag" id="dapp-sheet-dev" data-test="dapp-sheet-dev" hidden>DEV</span>
+                    </span>
+                    <span class="dapps-who-sub" id="dapp-sheet-sub" data-test="dapp-sheet-sub" hidden></span>
+                    <span class="dapps-who-key">
+                      <span id="dapp-sheet-key" data-test="dapp-sheet-key"></span>
+                      <button type="button" class="dapps-iconbtn" id="dapp-sheet-copy" data-test="dapp-sheet-copy" aria-label="Copy key" title="Copy the full key">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="9" y="9" width="11" height="11" rx="2" />
+                          <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+                        </svg>
+                      </button>
+                    </span>
+                    <div class="dapps-tags" id="dapp-sheet-tags" data-test="dapp-sheet-tags"></div>
                   </div>
-                  <div class="dapps-sheet-tags" id="dapp-sheet-tags"></div>
-                  <!-- SPEC §4.6, §6.5: an unsigned dapp carries this wherever its signing state is named. -->
-                  <p class="dapps-note-warning dapps-unsigned" id="dapp-sheet-unsigned" data-test="dapp-sheet-unsigned" hidden>This dApp is not signed by its author.</p>
-                  <div class="dapps-identity">
-                    <span class="dapps-icon" id="dapp-sheet-icon"></span>
-                    <div class="dapps-identity-text">
-                      <div class="dapps-name dapps-author-text" id="dapp-sheet-name" title="The dApp's own words"></div>
-                      <div class="dapps-version" id="dapp-sheet-version"></div>
-                    </div>
-                  </div>
-                  <!-- SPEC §6.5, §11 N12: the manifest description, as the author's words. -->
-                  <p class="dapps-description dapps-author-text" id="dapp-sheet-description" data-test="dapp-sheet-description" title="The dApp's own words" hidden></p>
-                  <p class="dapps-help" id="dapp-sheet-intro"></p>
                 </div>
-                <div class="dapps-sheet-rows" id="dapp-sheet-rows" data-test="dapp-sheet-rows"></div>
-                <div class="dapps-sheet-notes" id="dapp-sheet-notes"></div>
-                <!-- The sheet's footer verbs are the specification's (Add / Don't add,
-                     SPEC.md §6.5), so these buttons carry their own classes rather than
-                     the approval screens' Reject pairing. -->
+                <div class="dapps-sheet-body" id="dapp-sheet-body" data-test="dapp-sheet-body"></div>
                 <div class="dapps-sheet-actions">
-                  <button type="button" class="dapps-sheet-reject-btn" id="dapp-sheet-reject" data-test="dapp-sheet-reject">Don't add</button>
-                  <button type="button" class="dapps-sheet-approve-btn" id="dapp-sheet-approve" data-test="dapp-sheet-approve">Add</button>
+                  <button type="button" class="dapps-sheet-btn" id="dapp-sheet-reject" data-test="dapp-sheet-reject" data-kind="plain">Decline</button>
+                  <button type="button" class="dapps-sheet-btn" id="dapp-sheet-approve" data-test="dapp-sheet-approve" data-kind="primary">Add</button>
                 </div>
+                <div class="dapps-sheet-after" id="dapp-sheet-after"></div>
               </div>
             </div>
 

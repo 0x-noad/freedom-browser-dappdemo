@@ -43,7 +43,15 @@ describe('the steps', () => {
     const map = chrome.match(/const show = \{([\s\S]*?)\}\[prompt\.kind\]/)[1];
     const kinds = [...map.matchAll(/^\s*'?([a-z-]+)'?:/gm)].map((m) => m[1]);
     expect(kinds.sort()).toEqual(
-      ['create-identity', 'custody-safe-read', 'custody-write', 'storage', 'unlock'].sort()
+      [
+        'create-identity',
+        'custody-safe-read',
+        'custody-write',
+        'per-call',
+        'remove',
+        'storage',
+        'unlock',
+      ].sort()
     );
     for (const kind of kinds) expect(UI_INVENTORY).toHaveProperty([`prompt.${kind}`]);
   });

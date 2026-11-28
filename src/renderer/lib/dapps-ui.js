@@ -2,8 +2,9 @@
  * dApps pane, consent sheet and the dApp indicator (SPEC.md §6.5, §5.3, §5.7,
  * §10.1, §10.2). Main owns every decision (src/main/dapps/core.js); this
  * module draws what it is sent through `window.dapps` (src/main/preload.js)
- * and reports the user's answer. The pane, its banner and its two screens
- * follow the agreed boards (docs/dapps.md, "After the agreed mocks").
+ * and reports the user's answer. The pane, its banner, its two screens, the
+ * sheet, the notices and every prompt follow the agreed boards (docs/dapps.md,
+ * "After the agreed mocks"); the sheet's parts are built by dapps-sheet.js.
  */
 
 import { getActiveWebview, openInNewTabWithTarget } from './tabs.js';
@@ -12,12 +13,34 @@ import {
   isVisible as isSidebarVisible,
 } from './sidebar.js';
 import { walletState, registerScreenHider, hideAllSubscreens } from './wallet/wallet-state.js';
-import { showVaultUnlock, closeVaultUnlock } from './wallet/vault-unlock.js';
+import { PROMPT_ARM_DELAY_MS } from './wallet/prompt-queue.js';
 import { showOnboarding, showOnboardingImport } from './onboarding.js';
 import { pushDebug } from './debug.js';
 import { formatBytes } from './wallet/wallet-utils.js';
 import { setAddedDappKeys, setDetailsOpener } from './dapps-tab.js';
-import { setDismissedNotes, refreshDismissedNotes, restoreNotes } from './dapps-notes.js';
+import {
+  setDismissedNotes,
+  refreshDismissedNotes,
+  restoreNotes,
+  standingNote,
+} from './dapps-notes.js';
+import {
+  ICONS,
+  icon,
+  compactBytes,
+  providerTag,
+  infoPair,
+  toggle,
+  permList,
+  listHeading,
+  readToggles,
+  kvTable,
+  warnBox,
+  contentBlock,
+  allowanceSlider,
+  removeTable,
+  readRemoveOptions,
+} from './dapps-sheet.js';
 
 const api = () => window.dapps;
 
@@ -43,31 +66,11 @@ const truncateKey = (key) =>
 
 const monogram = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?';
 
-// SPEC §4.6: the one warning an unsigned dapp carries wherever its signing state is named.
-const UNSIGNED_WARNING = 'This dApp is not signed by its author.';
-// SPEC §9.2, verbatim.
-const SAFE_READ_WARNING =
-  'Freedom Agent is in control of this tab and may see what this dApp reads from its Safe.';
-
-/** SPEC §4.2: the host is older than the manifest's minSpecVersion. */
-const needsNewerLine = (minSpecVersion) =>
-  minSpecVersion
-    ? `Needs Freedom spec ${minSpecVersion} or newer`
-    : 'Needs a newer Freedom';
-
-/** A scope in words; `null` or an empty scope is the provider's everything (§6.3). */
-function scopeSummary(scope) {
-  const parts = [];
-  if (scope?.types?.length) parts.push(`types ${scope.types.join(', ')}`);
-  if (scope?.authors?.length) parts.push(`from ${scope.authors.join(', ')}`);
-  return parts.length ? parts.join('; ') : 'everything';
-}
-
-function renderIcon(container, icon, name) {
+function renderIcon(container, src, name) {
   container.replaceChildren();
-  if (icon) {
+  if (src) {
     const img = document.createElement('img');
-    img.src = icon;
+    img.src = src;
     img.alt = '';
     container.appendChild(img);
   } else {
@@ -154,7 +157,7 @@ async function refreshSiteState() {
 /** §10.1: what the state's one action does. */
 const BANNER_ACTIONS = {
   'create-identity': () => showOnboarding(),
-  unlock: () => raiseUnlock('Freedom'),
+  unlock: () => raiseUnlock(),
   review: (site) => showPendingNotice(site.key),
   show: () => showCurrentSheet(),
   add: async (site, btn) => {
@@ -442,16 +445,17 @@ function initSections() {
   }
 }
 
-/** §6.11, §10.2: the host's unlock prompt, drawn over the dApps pane. */
-async function raiseUnlock(label) {
-  switchToDappsTab();
-  try {
-    await showVaultUnlock(label || 'Freedom');
-  } catch {
-    /* dismissed: the pane stays usable beneath */
+/**
+ * §6.11, §10.2: the unlock prompt for the pane's own Unlock, drawn in the
+ * pane like a dApp's. A sheet already waiting for an answer is shown instead.
+ */
+function raiseUnlock() {
+  if (currentPrompt) {
+    showCurrentSheet();
+    return;
   }
-  refreshSummary();
-  refreshSiteState();
+  currentPrompt = { kind: 'unlock', model: { surface: true }, local: () => {} };
+  showUnlockPrompt(currentPrompt);
 }
 
 /** The added keys the shipped prompt screens consult before showing (SPEC §10.2). */
@@ -475,7 +479,9 @@ async function saveSetting(patch) {
 }
 
 // ---------------------------------------------------------------------------
-// The sheet (§6.5) and notices (§5.3, §5.7)
+// The sheet (§6.5), the notices (§5.3, §5.6, §5.7) and the prompts drawn in
+// the pane. One sub-screen: a header naming the dApp, a body built from what
+// main sent (dapps-sheet.js) and two buttons.
 // ---------------------------------------------------------------------------
 
 function switchToDappsTab() {
@@ -483,10 +489,38 @@ function switchToDappsTab() {
   if (tab && !tab.classList.contains('active')) tab.click();
 }
 
+// Input protection, as the shipped approvals have it (prompt-queue.js): a
+// sheet that has only just appeared ignores its buttons for a moment, so a
+// click meant for the page, or the second click of a double-click, cannot
+// answer a request the user has not read.
+let armed = true;
+let armTimer = null;
+// A prompt that has nothing to allow yet (the storage slider at rest).
+let approveBlocked = false;
+// True while the sheet presents itself: its own hider runs with the others'.
+let presenting = false;
+
+function syncActions() {
+  els.approve.disabled = !armed || approveBlocked;
+  els.reject.disabled = !armed;
+}
+
 function presentSheet() {
-  hideAllSubscreens();
+  presenting = true;
+  try {
+    hideAllSubscreens();
+  } finally {
+    presenting = false;
+  }
   walletState.identityView?.classList.add('hidden');
   els.sheet.classList.remove('hidden');
+  clearTimeout(armTimer);
+  armed = false;
+  syncActions();
+  armTimer = setTimeout(() => {
+    armed = true;
+    syncActions();
+  }, PROMPT_ARM_DELAY_MS);
   switchToDappsTab();
   openSidebarForConsent();
 }
@@ -498,63 +532,6 @@ function hideSheet() {
   if (walletState.viewMode === 'identity') walletState.identityView?.classList.remove('hidden');
 }
 
-function rowElement(row, { ticked, showAlways }) {
-  const wrap = el('div', 'dapps-sheet-row');
-  wrap.dataset.id = row.id;
-  wrap.dataset.ungrantable = String(Boolean(row.ungrantable));
-  const cb = document.createElement('input');
-  cb.type = 'checkbox';
-  cb.checked = ticked && !row.ungrantable;
-  cb.disabled = Boolean(row.ungrantable);
-  cb.dataset.test = `dapp-sheet-tick-${row.id}`;
-  wrap.appendChild(cb);
-  const label = el('div');
-  label.appendChild(
-    el(
-      'div',
-      'dapps-sheet-row-provider',
-      `${row.providerName}${row.experimental ? ' · experimental' : ''}`
-    )
-  );
-  label.appendChild(
-    el(
-      'div',
-      'dapps-sheet-row-label',
-      row.ungrantable
-        ? `${row.id} (needs a provider this browser does not have)`
-        : row.scopeChange
-          ? `${row.label} — wider scope: ${scopeSummary(row.scope)} (currently ${scopeSummary(row.heldScope)})`
-          : row.label
-    )
-  );
-  wrap.appendChild(label);
-  if (row.why) {
-    // SPEC §11 N12: the manifest's `why` is the author's words.
-    const why = el('div', 'dapps-sheet-row-why dapps-author-text', row.why);
-    why.title = "The dApp's own words";
-    wrap.appendChild(why);
-  }
-  if (row.disclosure) wrap.appendChild(el('div', 'dapps-sheet-row-disclosure', row.disclosure));
-  if (showAlways && row.alwaysAllowEligible) {
-    const always = el('label', 'dapps-sheet-row-always');
-    const acb = document.createElement('input');
-    acb.type = 'checkbox';
-    acb.checked = Boolean(row.alwaysAllow);
-    acb.dataset.role = 'always-allow';
-    always.append(acb, document.createTextNode('Always allow (no prompt per use)'));
-    wrap.appendChild(always);
-  }
-  return wrap;
-}
-
-function readRows() {
-  return [...els.rows.querySelectorAll('.dapps-sheet-row')].map((r) => ({
-    id: r.dataset.id,
-    ticked: r.querySelector('input[type="checkbox"]:not([data-role])')?.checked === true,
-    alwaysAllow: r.querySelector('input[data-role="always-allow"]')?.checked === true,
-  }));
-}
-
 let copiedTimer = null;
 
 /** SPEC §6.5: a raw reference is shown truncated, with the full key one click away. */
@@ -563,138 +540,334 @@ function fillKey(key) {
   els.key.title = key;
   if (!els.copy) return;
   clearTimeout(copiedTimer);
-  els.copy.textContent = 'Copy';
-  els.copy.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(key);
-      els.copy.textContent = 'Copied';
-      clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => {
-        els.copy.textContent = 'Copy';
-      }, 1000);
-    } catch (err) {
-      pushDebug(`[dapps] copy failed: ${err.message}`);
-    }
-  };
+  els.copy.classList.remove('copied');
+  els.copy.title = 'Copy the full key';
+  els.copy.onclick = () => copyWithFeedback(els.copy, key, 'Copy the full key');
 }
 
-function fillHeader(model, title) {
+async function copyWithFeedback(button, text, restTitle) {
+  try {
+    await navigator.clipboard.writeText(text);
+    button.classList.add('copied');
+    button.title = 'Copied';
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      button.classList.remove('copied');
+      button.title = restTitle;
+    }, 1000);
+  } catch (err) {
+    pushDebug(`[dapps] copy failed: ${err.message}`);
+  }
+}
+
+/** A small icon-only copy button for a value shown shortened. */
+function copyButton(text, label) {
+  const b = el('button', 'dapps-iconbtn');
+  b.type = 'button';
+  b.setAttribute('aria-label', label);
+  b.title = label;
+  b.appendChild(icon(ICONS.copy));
+  b.onclick = () => copyWithFeedback(b, text, label);
+  return b;
+}
+
+const isSigned = (model) => Boolean(model.signed || (model.signing && model.signing.to));
+
+function headerTag(kind, model) {
+  if (kind === 'signing') {
+    // SPEC §4.6, §6.5: the header names the signing state; unsigned is a warning.
+    const signed = isSigned(model);
+    const t = el(
+      'span',
+      'dapps-tag',
+      signed ? (model.signing?.rotated ? 'signed · key rotated' : 'signed') : 'unsigned'
+    );
+    t.dataset.kind = signed ? 'signed' : 'unsigned';
+    t.dataset.test = 'dapp-sheet-signing';
+    return t;
+  }
+  if (kind === 'version') {
+    if (!model.version) return null;
+    const t = el('span', 'dapps-tag', `v${model.version}`);
+    t.dataset.kind = 'version';
+    t.dataset.test = 'dapp-sheet-version';
+    return t;
+  }
+  if (kind === 'agent') {
+    const t = el('span', 'dapps-tag', 'Agent in control');
+    t.dataset.kind = 'agent';
+    t.dataset.test = 'dapp-sheet-agent';
+    return t;
+  }
+  return null;
+}
+
+/**
+ * The sheet's header: the dApp's icon, its name (the DEV tag beside it for a
+ * `dev:` dApp), one line saying what this sheet is about, its key with a copy
+ * button, and its tags.
+ */
+function fillHeader(model, { title, sub = null, tags = [] }) {
+  approveBlocked = false;
   els.title.textContent = title;
-  fillKey(model.key);
-  els.tags.replaceChildren();
-  if (model.realm === 'dev') {
-    const t = el('span', 'dapps-tag', 'dev');
-    t.dataset.kind = 'dev';
-    els.tags.appendChild(t);
-  }
-  const signed = Boolean(model.signed || (model.signing && model.signing.to));
-  if (signed) {
-    const t = el('span', 'dapps-tag', model.signing?.rotated ? 'signed · key rotated' : 'signed');
-    t.dataset.kind = 'signed';
-    els.tags.appendChild(t);
-  }
-  // SPEC §4.6, §6.5: the header names the signing state; unsigned is a warning.
-  if (els.unsigned) els.unsigned.hidden = signed;
-  els.approve.hidden = false;
-  // SPEC §6.5, §4.2: the marker is part of the header; nothing is blocked.
-  if (model.needsNewerHost) {
-    const t = el('span', 'dapps-tag', needsNewerLine(model.minSpecVersion));
-    t.dataset.kind = 'needs-newer';
-    t.dataset.test = 'dapp-sheet-needs-newer';
-    els.tags.appendChild(t);
-  }
+  els.sheet.dataset.kind = 'sheet';
+  els.who.hidden = false;
   renderIcon(els.icon, model.icon, model.name);
   els.name.textContent = model.name || '';
-  els.version.textContent = model.version || '';
-  // SPEC §6.5, §11 N12: the manifest description beneath name and version,
-  // as the author's words.
-  if (els.description) {
-    els.description.textContent = model.description || '';
-    els.description.hidden = !model.description;
-  }
+  els.devTag.hidden = model.realm !== 'dev';
+  els.sub.textContent = sub || '';
+  els.sub.hidden = !sub;
+  fillKey(model.key);
+  els.tags.replaceChildren(...tags.map((t) => headerTag(t, model)).filter(Boolean));
+  els.tags.hidden = !els.tags.childElementCount;
+  els.after.replaceChildren();
 }
 
+function setBody(nodes) {
+  els.body.replaceChildren(...nodes.filter(Boolean));
+}
+
+function paintAction(btn, spec, fallbackKind) {
+  btn.hidden = !spec;
+  btn.onclick = spec ? spec.onClick : null;
+  if (!spec) return;
+  btn.replaceChildren(document.createTextNode(spec.label));
+  if (spec.icon) btn.appendChild(icon(ICONS[spec.icon]));
+  btn.dataset.kind = spec.kind || fallbackKind;
+}
+
+/** The two buttons at the sheet's foot: the quiet one on the left, the answer on the right. */
+function setActions({ reject, approve }) {
+  paintAction(els.reject, reject, 'plain');
+  paintAction(els.approve, approve, 'primary');
+  syncActions();
+}
+
+// The standing note of every sheet and notice that changes permissions.
+const permissionsNote = () =>
+  standingNote(
+    'permissions-settings',
+    'You can update permissions at any time in this dApp’s settings.'
+  );
+
+/**
+ * SPEC §4.6, §4.2: one warning box after the list. An unsigned dApp carries
+ * its warning wherever its signing state is named; a manifest that asks for a
+ * newer Freedom is marked, never blocked.
+ */
+function sheetWarnings(model) {
+  const lines = [];
+  if (!isSigned(model)) lines.push('Not signed by its author');
+  if (model.needsNewerHost && model.requires) lines.push(model.requires);
+  if (!lines.length) return null;
+  const box = warnBox(lines, { test: 'dapp-sheet-warnings' });
+  box.classList.add('list');
+  return box;
+}
+
+function descriptionBlock(text) {
+  // SPEC §6.5, §11 N12: the manifest description, as the author's words.
+  const p = el('p', 'dapps-description dapps-author-text', text);
+  p.dataset.test = 'dapp-sheet-description';
+  p.title = "The dApp's own words";
+  return p;
+}
+
+/**
+ * The consent sheet (§6.5). The first one is a single list, **Requested
+ * permissions**; a later one lists what the dApp holds apart from what it
+ * asks for. Every toggle starts where main set it: on.
+ */
 function showConsentSheet(prompt) {
   const { model } = prompt;
-  fillHeader(model, model.isFirst ? 'Add dApp' : 'Change access');
-  els.intro.textContent = model.isFirst
-    ? 'This dApp asks for the access below. Untick what you refuse.'
-    : 'This dApp asks for different access. New rows are unticked.';
-  els.rows.replaceChildren();
-  for (const row of model.rows) {
-    els.rows.appendChild(rowElement(row, { ticked: model.isFirst || row.held, showAlways: true }));
-  }
-  els.notes.replaceChildren();
-  const notes = new Set(model.rows.map((r) => r.sheetNote).filter(Boolean));
-  for (const n of notes) els.notes.appendChild(el('p', null, n));
-  if (model.unknownProviders?.length) {
-    els.notes.appendChild(
-      el(
-        'p',
-        null,
-        `Needs providers this browser does not have: ${model.unknownProviders.join(', ')}`
-      )
-    );
-  }
+  fillHeader(model, {
+    title: model.isFirst ? 'Add dApp' : 'Permissions update',
+    sub: model.isFirst ? null : 'is requesting additional permissions',
+    tags: ['signing', 'version'],
+  });
+  const existing = model.rows.filter((r) => r.group === 'existing');
+  const requested = model.rows.filter((r) => r.group !== 'existing');
+  setBody([
+    model.isFirst && model.description ? descriptionBlock(model.description) : null,
+    ...(existing.length
+      ? permList('existing', 'Existing permissions', existing, { why: false })
+      : []),
+    ...(requested.length
+      ? permList('requested', 'Requested permissions', requested, {
+          tag: requested.some((r) => r.isNew) ? { text: 'new', kind: 'new' } : null,
+        })
+      : []),
+    sheetWarnings(model),
+    permissionsNote(),
+  ]);
   // SPEC §6.5: every consent sheet, first or later, answers with these verbs.
-  els.approve.textContent = 'Add';
-  els.reject.textContent = "Don't add";
-  els.approve.onclick = () => answer({ outcome: 'add', rows: readRows() });
-  els.reject.onclick = () => answer({ outcome: 'deny' });
+  setActions({
+    reject: { label: 'Decline', onClick: () => answer({ outcome: 'deny' }) },
+    approve: {
+      label: 'Add',
+      onClick: () => answer({ outcome: 'add', rows: readToggles(els.body) }),
+    },
+  });
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
-
 /**
- * providers/files.md §8.8: a write over the dapp's allowance asks the
- * user for a figure. One tap on a preset sets the allowance and the write
- * proceeds; Not now, the timeout or a closed sidebar fail it as `4300`.
+ * providers/files.md §8.8: a write over the dApp's allowance asks the user
+ * for a figure. The slider starts from the current allowance; Allow sets the
+ * figure chosen and the write proceeds; Reject, the timeout or a closed
+ * sidebar fail it as `4300`.
  */
 function showStoragePrompt(prompt) {
   const { model } = prompt;
-  fillHeader(model, `${model.name || 'This dApp'} needs more storage`);
-  els.intro.textContent = `Writing ${model.fileName} (${fmtBytes(model.size)}) needs ${fmtBytes(model.needed)} of storage; the dApp's allowance is ${fmtBytes(model.allowance)} (${fmtBytes(model.used)} used). Total dApp storage is ${fmtBytes(model.cap)}, set in this pane.`;
-  els.rows.replaceChildren();
-  const presets = el('div', 'dapps-storage-presets');
-  presets.dataset.test = 'dapp-storage-presets';
-  for (const bytes of model.presets) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'dapps-storage-preset';
-    b.dataset.bytes = String(bytes);
-    b.textContent = `Allow ${fmtBytes(bytes)}`;
-    b.onclick = () => answer({ outcome: 'set', bytes });
-    presets.appendChild(b);
-  }
-  els.rows.appendChild(presets);
-  els.notes.replaceChildren();
-  els.notes.appendChild(
-    el('p', null, 'This sets the allowance on the details page; it grants nothing else.')
+  fillHeader(model, { title: 'More storage', sub: 'needs more storage', tags: ['version'] });
+  const total = infoPair(
+    `Total dApp storage is ${compactBytes(model.cap)}. Raise it in the dApps pane, under Settings.`,
+    'About total storage'
   );
-  els.approve.hidden = true;
-  els.reject.textContent = 'Not now';
-  els.reject.onclick = () => answer({ outcome: 'decline' });
+  let chosen = null;
+  const slider = allowanceSlider({
+    current: model.allowance,
+    stops: model.presets,
+    cap: model.cap,
+    needed: model.needed,
+    format: compactBytes,
+    onChange: (bytes) => {
+      chosen = bytes;
+      approveBlocked = bytes === null;
+      syncActions();
+    },
+  });
+  setBody([
+    ...kvTable(
+      [
+        { label: 'Provider', value: providerTag('files', 'Files') },
+        { label: 'Action', value: 'Increase storage' },
+        { label: model.fileName, monoLabel: true, value: compactBytes(model.size) },
+        { label: 'Used', value: `${compactBytes(model.used)} of ${compactBytes(model.allowance)}` },
+      ],
+      { test: 'dapp-storage-facts' }
+    ),
+    listHeading('Storage allowance', { info: total.button }),
+    total.note,
+    slider,
+  ]);
+  setActions({
+    reject: { label: 'Reject', onClick: () => answer({ outcome: 'decline' }) },
+    approve: { label: 'Allow', onClick: () => answer({ outcome: 'set', bytes: chosen }) },
+  });
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
+const LOCK_ICON = [
+  ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
+  ['path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' }],
+];
+
+async function unlockMethods() {
+  try {
+    const [can, enabled] = await Promise.all([
+      window.quickUnlock.canUseTouchId(),
+      window.quickUnlock.isEnabled(),
+    ]);
+    return { touchId: Boolean(can && enabled) };
+  } catch {
+    return { touchId: false };
+  }
+}
+
 /**
- * SPEC §6.11: the host's unlock prompt in place of a gated call's own prompt,
- * shown when the call's tab is looked at; an unlock from any other source
- * settles it from main (the prompt is then withdrawn and closed here).
+ * SPEC §6.11: the unlock prompt, drawn in the pane in place of a gated call's
+ * own prompt (or for one of the pane's own controls). It names what the
+ * unlock is for; Touch ID where the device has it, the password always.
+ * An unlock from any other source settles it from main.
  */
 function showUnlockPrompt(prompt) {
   if (!promptIsForActiveTab(prompt)) return;
-  if (prompt.shown) return;
-  prompt.shown = true;
-  switchToDappsTab();
-  showVaultUnlock(prompt.model?.name || 'This dApp').then(
-    () => {
-      if (currentPrompt === prompt) answer({ outcome: 'unlocked' });
-    },
-    () => {
-      if (currentPrompt === prompt) answer({ outcome: 'dismissed' });
+  const model = prompt.model || {};
+  const settle = (outcome) => {
+    if (currentPrompt === prompt) answer({ outcome });
+  };
+  approveBlocked = false;
+  els.title.textContent = 'Unlock';
+  els.sheet.dataset.kind = 'unlock';
+  els.who.hidden = true;
+  els.after.replaceChildren();
+
+  const origin = el('div', 'dapps-origin');
+  const mark = el('span', 'dapps-icon');
+  mark.setAttribute('aria-hidden', 'true');
+  const forDapp = Boolean(model.key) && !model.surface;
+  if (forDapp) renderIcon(mark, model.icon, model.name);
+  else mark.appendChild(icon(LOCK_ICON));
+  origin.append(mark, el('div', 'dapps-origin-title', 'Unlock your identity'));
+  // A dApp's call says whom it is for; one of the pane's controls, what it does.
+  const why = forDapp
+    ? `for ${truncateKey(model.key)}`
+    : model.name && model.name !== 'Unlock'
+      ? model.name
+      : null;
+  if (why) {
+    const line = el('div', 'dapps-origin-sub', why);
+    line.dataset.test = 'dapp-unlock-for';
+    if (forDapp) line.title = model.key;
+    origin.appendChild(line);
+  }
+
+  const error = el('p', 'dapps-unlock-error');
+  error.dataset.test = 'dapp-unlock-error';
+  error.hidden = true;
+  const fail = (message) => {
+    error.textContent = message;
+    error.hidden = false;
+  };
+  const touch = el('button', 'dapps-wide-btn');
+  touch.type = 'button';
+  touch.dataset.test = 'dapp-unlock-touchid';
+  touch.append(icon(ICONS.touchId), document.createTextNode('Unlock with Touch ID'));
+  touch.hidden = true;
+  touch.onclick = async () => {
+    try {
+      const r = await window.quickUnlock.unlock();
+      if (!r.success) throw new Error(r.error || 'Touch ID failed');
+      settle('unlocked');
+    } catch (err) {
+      if (err.message !== 'Touch ID cancelled') fail(err.message || 'Touch ID failed');
     }
-  );
+  };
+  const or = el('div', 'dapps-or', 'or');
+  or.hidden = true;
+  const password = document.createElement('input');
+  password.type = 'password';
+  password.className = 'dapps-input';
+  password.id = 'dapp-unlock-password';
+  password.dataset.test = 'dapp-unlock-password';
+  password.placeholder = 'Password';
+  password.autocomplete = 'off';
+  password.setAttribute('aria-label', 'Password');
+  const submit = async () => {
+    if (!password.value) return;
+    try {
+      const r = await window.identity.unlock(password.value);
+      if (!r.success) throw new Error(r.error || 'Incorrect password');
+      settle('unlocked');
+    } catch (err) {
+      fail(err.message || 'Failed to unlock');
+    }
+  };
+  password.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submit();
+  });
+  setBody([origin, touch, or, password, error]);
+  setActions({
+    reject: { label: 'Cancel', onClick: () => settle('dismissed') },
+    approve: { label: 'Unlock', onClick: submit },
+  });
+  presentSheet();
+  password.focus();
+  unlockMethods().then(({ touchId }) => {
+    touch.hidden = !touchId;
+    or.hidden = !touchId;
+  });
 }
 
 /**
@@ -747,17 +920,64 @@ async function settleCreateIdentity() {
   answer({ outcome: 'created' });
 }
 
+/** The pane's own unlock (not a broker prompt) closes when the vault opened by another route. */
+async function settleLocalUnlock() {
+  const prompt = currentPrompt;
+  if (prompt?.kind !== 'unlock' || !prompt.local) return;
+  const st = await api()
+    .identityState()
+    .catch(() => null);
+  if (!st || st.locked || currentPrompt !== prompt) return;
+  answer({ outcome: 'unlocked' });
+}
+
 const PROVIDER_NAMES = { safe: 'Safe', files: 'Files' };
-const WRITE_VERBS = {
-  set: 'Write to its safe',
-  delete: 'Delete',
-  write: 'Write a file',
-  writeJson: 'Write a file',
-  rename: 'Rename a file',
-  copy: 'Copy a file',
-  setVisibility: 'Change who can read a file',
-  setPublication: 'Record a publication on a file',
+// SPEC §9.2: what a custody prompt says of each write.
+const FILE_WRITES = {
+  write: { title: 'Write a file', sub: 'wants to write a file' },
+  writeJson: { title: 'Write a file', sub: 'wants to write a file' },
+  delete: { title: 'Delete a file', sub: 'wants to delete a file' },
+  rename: { title: 'Rename a file', sub: 'wants to rename a file' },
+  copy: { title: 'Copy a file', sub: 'wants to copy a file' },
+  setVisibility: {
+    title: 'Change visibility',
+    sub: 'wants to change who can read a file',
+    action: 'Change who can read a file',
+  },
+  setPublication: {
+    title: 'Record a publication',
+    sub: 'wants to record a publication',
+    action: 'Record a publication on a file',
+  },
 };
+const SAFE_WRITES = {
+  set: {
+    title: 'Safe write',
+    sub: 'wants to write to its Safe',
+    action: 'Write a value',
+    info: 'Freedom Agent can’t see the key or the value being written, only the size.',
+  },
+  delete: {
+    title: 'Safe delete',
+    sub: 'wants to delete from its Safe',
+    action: 'Delete a value',
+    info: 'Freedom Agent can’t see the key of the value being deleted.',
+  },
+};
+
+const count = (n) => Number(n).toLocaleString('en-US');
+
+/** "First 2,000 of 4,612 characters." under content that is shown cut. */
+function cutCaption(shownChars, total) {
+  return Number.isFinite(total)
+    ? `First ${count(shownChars)} of ${count(total)} characters.`
+    : `First ${count(shownChars)} characters.`;
+}
+
+const custodyActions = () => ({
+  reject: { label: 'Reject', onClick: () => answer({ outcome: 'deny' }) },
+  approve: { label: 'Allow', onClick: () => answer({ outcome: 'allow' }) },
+});
 
 /**
  * SPEC §9.2: a write on a tab Freedom Agent holds. The prompt shows the
@@ -766,68 +986,190 @@ const WRITE_VERBS = {
 function showCustodyWrite(prompt) {
   const { model } = prompt;
   const { write } = model;
-  fillHeader(model, 'Freedom Agent holds this tab');
-  els.intro.textContent = `${model.name} asks to make a change while Freedom Agent is in control of this tab. Allow runs this one.`;
-  els.rows.replaceChildren();
-  const facts = el('dl', 'dapps-summary-grid');
-  facts.dataset.test = 'dapp-custody-write';
-  const fact = (k, v) => {
-    if (v === undefined || v === null || v === '') return;
-    facts.append(el('dt', null, k), el('dd', null, v));
-  };
   const safe = write.provider === 'safe';
-  fact('Provider', PROVIDER_NAMES[write.provider] || write.provider);
-  fact(
-    'Action',
-    write.action === 'delete'
-      ? safe
-        ? 'Delete from its safe'
-        : 'Delete a file'
-      : WRITE_VERBS[write.action] || write.action
+  const words = (safe ? SAFE_WRITES : FILE_WRITES)[write.action] || {
+    title: 'Write',
+    sub: 'wants to make a change',
+    action: write.action,
+  };
+  fillHeader(model, { title: words.title, sub: words.sub, tags: ['agent'] });
+  const facts = kvTable(
+    [
+      {
+        label: 'Provider',
+        value: providerTag(write.provider, PROVIDER_NAMES[write.provider] || write.provider),
+      },
+      {
+        label: 'Action',
+        value: words.action || words.title,
+        info: words.info,
+        infoOn: 'value',
+        infoLabel: 'What this prompt shows',
+      },
+      ...(safe
+        ? []
+        : [
+            { label: 'From', value: write.source, mono: true },
+            { label: 'File', value: write.target, mono: true },
+            { label: 'Type', value: write.type },
+          ]),
+      { label: 'Size', value: Number.isFinite(write.size) ? compactBytes(write.size) : null },
+      ...(safe
+        ? []
+        : [
+            { label: 'Visibility', value: write.mark },
+            { label: 'Publication', value: write.detail },
+          ]),
+    ],
+    { test: 'dapp-custody-write' }
   );
-  if (!safe) {
-    fact('From', write.source);
-    fact('File', write.target);
-    fact('Type', write.type);
-    fact('Visibility', write.mark);
-    fact('Publication', write.detail);
-  }
-  if (Number.isFinite(write.size)) fact('Size', fmtBytes(write.size));
-  els.rows.appendChild(facts);
-  if (!safe && typeof write.content === 'string') {
-    const pre = el('pre', 'dapps-custody-content', write.content);
-    pre.dataset.test = 'dapp-custody-content';
-    els.rows.appendChild(pre);
-    if (write.cut) {
-      const cut = el('p', 'dapps-help', 'Shown cut: the content goes on past this point.');
-      cut.dataset.test = 'dapp-custody-cut';
-      els.rows.appendChild(cut);
-    }
-  }
-  els.notes.replaceChildren();
-  fillCustodyVerbs();
+  const content =
+    !safe && typeof write.content === 'string'
+      ? contentBlock('Content', write.content, {
+          caption: write.cut ? cutCaption(write.content.length, write.total) : null,
+          test: 'dapp-custody-content',
+        })
+      : [];
+  setBody([...facts, ...content]);
+  setActions(custodyActions());
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
 /** SPEC §9.2: the first safe read of a document on a tab Freedom Agent holds. */
 function showCustodySafeRead(prompt) {
   const { model } = prompt;
-  fillHeader(model, 'Safe on an Agent tab');
-  els.intro.textContent = `${model.name} asks to read from its safe. The answer holds for this page until it reloads or Freedom Agent lets go of the tab.`;
-  els.rows.replaceChildren();
-  els.notes.replaceChildren();
-  const warn = el('p', 'dapps-note-warning', SAFE_READ_WARNING);
-  warn.dataset.test = 'dapp-custody-warning';
-  els.notes.appendChild(warn);
-  fillCustodyVerbs();
+  fillHeader(model, { title: 'Safe read', sub: 'wants to read its Safe', tags: ['agent'] });
+  const strong = el('b', null, 'while the tab is under Freedom Agent control');
+  setBody([
+    ...kvTable(
+      [
+        { label: 'Provider', value: providerTag('safe', 'Safe') },
+        {
+          label: 'Action',
+          value: 'Read values',
+          info: 'If granted, reads will be allowed for the full duration that Freedom Agent holds the tab.',
+          infoOn: 'value',
+          infoLabel: 'How long the answer holds',
+        },
+      ],
+      { test: 'dapp-custody-read' }
+    ),
+    warnBox(
+      [
+        [
+          document.createTextNode('If a dApp reads and displays data from its Safe '),
+          strong,
+          document.createTextNode(', Freedom Agent may be able to view the data.'),
+        ],
+        'If this dApp displays sensitive data on-screen, it is recommended that you reject this request.',
+      ],
+      { long: true, test: 'dapp-custody-warning' }
+    ),
+  ]);
+  setActions(custodyActions());
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
-function fillCustodyVerbs() {
-  els.approve.textContent = 'Allow';
-  els.reject.textContent = "Don't allow";
-  els.approve.onclick = () => answer({ outcome: 'allow' });
-  els.reject.onclick = () => answer({ outcome: 'deny' });
+// What a dApp does without asking once Auto-approve is on for the capability.
+const AUTO_APPROVE_WORDS = {
+  'swarm:publish': 'publishes',
+  'swarm:feeds': 'creates and updates Feeds',
+  'swarm:signing': 'signs chunks',
+  'swarm:messaging': 'sends messages',
+  'radicle:node': 'seeds and stops seeding repositories',
+  'radicle:signing': 'writes and comments as you',
+};
+
+/**
+ * SPEC §6.2: one use of a per-call capability. A table: the provider, the
+ * action, the call's own facts and, where main offers it, **Auto-approve**,
+ * off by default. Allow with it on sets always-allow for that capability of
+ * this dApp (main does; the details page shows and clears it).
+ */
+function showPerCall(prompt) {
+  const { model } = prompt;
+  const call = model.perCall;
+  fillHeader(model, {
+    title: call.title || 'Confirm',
+    sub: call.wants || null,
+    tags: [call.agent ? 'agent' : 'version'],
+  });
+  const auto = call.autoApprove
+    ? toggle({ on: false, label: 'Auto-approve', test: 'dapp-percall-auto' })
+    : null;
+  const about = [
+    call.disclosure,
+    // providers/radicle.md §3: never auto-approvable, so the prompt says why it asks.
+    call.seededByHand ? 'You seeded this repository yourself, so stopping it always asks.' : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const facts = kvTable(
+    [
+      { label: 'Provider', value: providerTag(call.provider, call.providerName) },
+      {
+        label: 'Action',
+        value: call.action,
+        info: about || null,
+        infoOn: 'value',
+        infoLabel: 'About this action',
+      },
+      ...(call.facts || []).map((f) => ({ label: f.label, value: f.value, mono: f.mono })),
+      auto
+        ? {
+            label: 'Auto-approve',
+            value: auto.wrap,
+            info: `${model.name} ${AUTO_APPROVE_WORDS[call.capability] || 'does this'} without asking. Turn it off in its settings.`,
+            infoLabel: 'About auto-approve',
+            test: 'dapp-percall-auto-row',
+          }
+        : null,
+    ],
+    { test: 'dapp-percall-facts' }
+  );
+  const content = call.content
+    ? contentBlock(call.contentLabel || 'Content', call.content, {
+        caption: call.cut ? cutCaption(call.content.length, call.total) : null,
+        test: 'dapp-percall-content',
+      })
+    : [];
+  setBody([...facts, ...content]);
+  setActions({
+    reject: { label: 'Reject', onClick: () => answer({ outcome: 'deny' }) },
+    approve: {
+      label: 'Allow',
+      onClick: () => answer({ outcome: 'allow', autoApprove: Boolean(auto?.input.checked) }),
+    },
+  });
+  if (promptIsForActiveTab(prompt)) presentSheet();
+}
+
+/**
+ * SPEC §8.4: Remove dApp, asked in the pane. One table: the action, then
+ * what is deleted with the dApp, each under its provider. What always goes
+ * is ticked and locked; its shared files and the seeding of its repositories
+ * are the user's choice, unticked.
+ */
+function showRemoveSheet(prompt) {
+  const { model } = prompt;
+  fillHeader(model, { title: 'Remove dApp', tags: ['signing', 'version'] });
+  const table = removeTable(model.remove.rows, { format: compactBytes });
+  setBody([
+    table,
+    warnBox(
+      'Deleted data cannot be recovered. Make sure to export any important data from this dApp’s details page before continuing.',
+      { test: 'dapp-remove-warning' }
+    ),
+  ]);
+  setActions({
+    reject: { label: 'Cancel', onClick: () => answer({ outcome: 'cancel' }) },
+    approve: {
+      label: 'Remove',
+      kind: 'danger',
+      onClick: () => answer({ outcome: 'remove', ...readRemoveOptions(table) }),
+    },
+  });
+  if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
 function showPrompt(prompt) {
@@ -837,9 +1179,15 @@ function showPrompt(prompt) {
     'create-identity': showCreateIdentityStep,
     'custody-write': showCustodyWrite,
     'custody-safe-read': showCustodySafeRead,
+    'per-call': showPerCall,
+    remove: showRemoveSheet,
   }[prompt.kind];
   (show || showConsentSheet)(prompt);
 }
+
+// Prompts no indicator can bring back, or that mean nothing once left: Back
+// answers them as their quiet button does.
+const BACK_ANSWERS = { unlock: { outcome: 'dismissed' }, remove: { outcome: 'cancel' } };
 
 /** §6.7: a sheet is bound to its tab; a prompt from another tab waits in the indicator. */
 function promptIsForActiveTab(prompt) {
@@ -870,8 +1218,176 @@ function answer(value) {
 function showCurrentSheet() {
   if (!currentPrompt) return;
   // Re-render rather than re-show: a notice may have reused the sheet's markup.
-  if (currentPrompt.token) showPrompt(currentPrompt);
-  else presentSheet();
+  showPrompt(currentPrompt);
+}
+
+/** `ipfs:bafy…urje` for a long reference; its scheme dropped when `bare`. */
+function shortReference(ref, { bare = false } = {}) {
+  if (!ref) return 'unavailable';
+  const m = /^([a-z0-9]+:(?:\/\/)?)?(.*)$/i.exec(ref);
+  const body = m[2].length > 12 ? `${m[2].slice(0, 4)}…${m[2].slice(-4)}` : m[2];
+  return bare ? body : `${m[1] || ''}${body}`;
+}
+
+/** §5.3: the update notice. What changed, what the new build asks for, what it gave up. */
+function showUpdateNotice(key, model) {
+  fillHeader(model, { title: 'Update', sub: 'was updated', tags: ['signing'] });
+  const signing = el('span', 'dapps-kv-ok');
+  if (!model.signing.to) signing.textContent = 'Not signed';
+  else if (model.signing.rotated) signing.textContent = 'New key, endorsed by the previous';
+  else {
+    signing.textContent = 'Same key';
+    signing.appendChild(icon(ICONS.check, { strokeWidth: 1.5 }));
+  }
+  const build = el('span', 'dapps-copyv');
+  build.appendChild(el('span', 'dapps-mono', shortReference(model.toReference, { bare: true })));
+  if (model.toReference) build.appendChild(copyButton(model.toReference, 'Copy build'));
+  const was = [document.createTextNode('Was '), el('code', null, shortReference(model.fromReference))];
+  if (model.fromReference) was.push(copyButton(model.fromReference, 'Copy previous build'));
+  setBody([
+    ...kvTable(
+      [
+        {
+          label: 'Version',
+          value: `${model.fromVersion || '?'} → ${model.toVersion || '?'}`,
+          test: 'dapp-notice-version',
+        },
+        { label: 'Signing', value: signing, test: 'dapp-notice-signing' },
+        { label: 'Build', value: build, info: was, infoLabel: 'About the build' },
+        // §5.5: a changed scope resets that capability's always-allow.
+        model.autoApproveOff?.length ? { label: 'Auto-approve', value: 'turned off' } : null,
+      ],
+      { test: 'dapp-notice-facts' }
+    ),
+    ...(model.addedRows.length
+      ? permList('requested', 'Requested permissions', model.addedRows)
+      : []),
+    ...(model.removed.length
+      ? permList('relinquished', 'Relinquished permissions', model.removed, { gone: true })
+      : []),
+    sheetWarnings(model),
+    permissionsNote(),
+  ]);
+  setActions({
+    reject: {
+      label: 'Decline',
+      onClick: async () => {
+        await api().resolvePending(key, 'decline');
+        hideSheet();
+        refreshSiteState();
+      },
+    },
+    approve: {
+      label: 'OK',
+      onClick: async () => {
+        await api().resolvePending(key, 'approve', readToggles(els.body));
+        hideSheet();
+        refreshSiteState();
+        refreshSummary();
+      },
+    },
+  });
+}
+
+/** §5.6: the current build serves no manifest, or one that does not validate. */
+function showErrorNotice(key, model) {
+  fillHeader(model, { title: 'Error reading this dApp', sub: 'can’t be read', tags: ['version'] });
+  const invalid = model.kind === 'invalid';
+  setBody([
+    warnBox(
+      `Its new build has ${invalid ? 'an invalid manifest' : 'no manifest'}. Nothing runs until a valid build arrives.`,
+      { kind: 'red', test: 'dapp-notice-error' }
+    ),
+    ...kvTable(
+      [
+        { label: 'Permissions', value: 'kept, unused' },
+        // §5.6: every always-allow is withdrawn.
+        { label: 'Auto-approve', value: 'turned off', test: 'dapp-notice-auto-approve' },
+      ],
+      { test: 'dapp-notice-facts' }
+    ),
+    ...(invalid && model.errors?.length
+      ? contentBlock('Validation errors', model.errors.join('\n'), { test: 'dapp-notice-errors' })
+      : []),
+  ]);
+  setActions({
+    // Dismiss acknowledges the state; nothing else changes.
+    reject: {
+      label: 'Dismiss',
+      onClick: async () => {
+        await api().resolvePending(key, 'approve');
+        hideSheet();
+        refreshSiteState();
+      },
+    },
+    // The arrow says it opens a tab: the dApp's details page.
+    approve: {
+      label: 'Settings',
+      icon: 'newTab',
+      onClick: () => openInternal(dappsPageUrl(key)),
+    },
+  });
+}
+
+/** §5.7: the build is signed by another key. Every grant was withdrawn; Remove or Re-add. */
+function showKeyChangeNotice(key, model) {
+  fillHeader(model, {
+    title: 'Signing key changed',
+    sub: 'is signed by a new key',
+    tags: ['version'],
+  });
+  setBody([
+    warnBox(
+      'This dApp’s latest build is signed by a different key. This new build will have no access to the previous build’s data.',
+      { kind: 'red', test: 'dapp-notice-key-change' }
+    ),
+    ...(model.revokedRows?.length
+      ? permList('revoked', 'Revoked permissions', model.revokedRows, { gone: true })
+      : []),
+  ]);
+  setActions({
+    // SPEC §8.4: removal is asked in the pane, on the Remove dApp sheet.
+    reject: {
+      label: 'Remove…',
+      kind: 'danger',
+      onClick: () => {
+        hideSheet();
+        api()
+          .requestRemove(key)
+          .catch((err) => pushDebug(`[dapps] requestRemove failed: ${err.message}`))
+          .finally(() => {
+            refreshSiteState();
+            refreshSummary();
+          });
+      },
+    },
+    approve: {
+      label: 'Re-add',
+      onClick: async () => {
+        const r = await api()
+          .resolvePending(key, 'readd')
+          .catch(() => ({ ok: false, refused: 'io_error' }));
+        if (r?.refused) {
+          // §5.7: a re-add that cannot set the previous build's data aside
+          // does not happen; the warning stays and says why.
+          els.after.replaceChildren(
+            warnBox('Couldn’t set the old data aside. Free some disk space and try again.', {
+              kind: 'red',
+              test: 'dapp-readd-refused',
+            })
+          );
+          return;
+        }
+        hideSheet();
+        const id = activeTabWebContentsId();
+        if (id !== null)
+          api()
+            .add(id)
+            .catch(() => {});
+        refreshSiteState();
+      },
+    },
+  });
 }
 
 /** Update notice or signing-key warning for an added dapp, driven by the record (§5.3, §5.7). */
@@ -884,137 +1400,9 @@ async function showPendingNotice(key) {
   }
   // The user may have moved on while the record was read.
   if (tabId !== activeTabWebContentsId()) return;
-  const isKeyChange = model.kind === 'key-change';
-  const isMissing = model.kind === 'missing' || model.kind === 'invalid';
-  fillHeader(
-    model,
-    isKeyChange
-      ? 'Signing key changed'
-      : model.kind === 'invalid'
-        ? 'Manifest invalid'
-        : isMissing
-          ? 'Manifest missing'
-          : 'dApp updated'
-  );
-  els.rows.replaceChildren();
-  els.notes.replaceChildren();
-  if (isKeyChange) {
-    els.intro.textContent = `The manifest's signing key changed (${model.signing.from ? 'signed' : 'unsigned'} → ${model.signing.to ? 'signed' : 'unsigned'}). Every grant has been withdrawn. Re-add the dApp from scratch, or remove it.`;
-    const warn = el(
-      'p',
-      'dapps-note-warning',
-      'A name can change hands; treat this build as a new dApp.'
-    );
-    els.notes.appendChild(warn);
-    els.approve.textContent = 'Re-add';
-    els.reject.textContent = 'Remove';
-    els.approve.onclick = async () => {
-      const r = await api()
-        .resolvePending(key, 'readd')
-        .catch(() => ({ ok: false, refused: 'io_error' }));
-      if (r?.refused) {
-        // §5.7: a re-add that cannot set the previous build's data aside does
-        // not happen; the warning stays and says why.
-        const why = el(
-          'p',
-          'dapps-note-warning',
-          "Freedom could not set the previous build's data aside (the disk may be full, or a write failed), so the dApp was not re-added. Free some space and try again."
-        );
-        why.dataset.test = 'dapp-readd-refused';
-        els.notes.replaceChildren(warn, why);
-        return;
-      }
-      hideSheet();
-      const id = activeTabWebContentsId();
-      if (id !== null)
-        api()
-          .add(id)
-          .catch(() => {});
-      refreshSiteState();
-    };
-    // SPEC §8.4: removal always goes through the details page's confirm,
-    // which names the dapp and its bytes, offers an export and asks about
-    // its shared files. The page opens with that confirm already up.
-    els.reject.onclick = () => {
-      hideSheet();
-      openInternal(`${dappsPageUrl(key)}/remove`);
-    };
-  } else if (isMissing) {
-    els.intro.textContent =
-      model.kind === 'invalid'
-        ? 'The current build serves a manifest that does not validate. Every always-allow was withdrawn and the dApp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.'
-        : 'The current build serves no manifest. Every always-allow was withdrawn and the dApp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.';
-    if (model.errors?.length)
-      els.notes.appendChild(
-        el('p', 'dapps-note-warning', `Validation: ${model.errors.join('; ')}`)
-      );
-    els.approve.textContent = 'OK';
-    els.reject.textContent = 'Later';
-    els.approve.onclick = async () => {
-      await api().resolvePending(key, 'approve');
-      hideSheet();
-      refreshSiteState();
-    };
-    els.reject.onclick = () => {
-      hideSheet();
-    };
-  } else {
-    // SPEC §5.3: the notice opens with one plain sentence; an unsigned dapp's
-    // carries the §4.6 warning (also shown in the header).
-    const opening = model.signed
-      ? "This dApp's contents have been changed by its author."
-      : `This dApp has changed since you added it. ${UNSIGNED_WARNING}`;
-    els.intro.textContent = `${opening} Version ${model.fromVersion || '?'} → ${model.toVersion || '?'}. Tick any new access you allow; nothing new is granted silently.`;
-    // Added rows and widened scopes alike: unticked until the user ticks them (§5.3).
-    for (const row of model.addedRows)
-      els.rows.appendChild(rowElement(row, { ticked: false, showAlways: true }));
-    if (model.removed.length) {
-      const p = el('p', null, 'No longer asked for: ');
-      p.appendChild(
-        el('span', 'dapps-sheet-removed', model.removed.map((r) => r.label).join('; '))
-      );
-      els.notes.appendChild(p);
-    }
-    if (model.changedScope.length)
-      els.notes.appendChild(
-        el(
-          'p',
-          null,
-          `Scope changed in the manifest: ${model.changedScope.join(', ')}. A wider scope is a row above to tick; a narrower one bounds the grant on OK. Always-allow is reset either way.`
-        )
-      );
-    // §5.7: the signing state, saying so when the key rotated with the old key's endorsement.
-    els.notes.appendChild(
-      el(
-        'p',
-        null,
-        model.signing.to
-          ? model.signing.rotated
-            ? 'Signing: signed; the signing key rotated, endorsed by the previous key'
-            : 'Signing: signed by the same key'
-          : `Signing: ${UNSIGNED_WARNING}`
-      )
-    );
-    const refs = el(
-      'p',
-      'dapps-diff-refs',
-      `${model.fromReference || 'reference unavailable'} → ${model.toReference || 'reference unavailable'}`
-    );
-    els.notes.appendChild(refs);
-    els.approve.textContent = 'OK';
-    els.reject.textContent = 'Decline';
-    els.approve.onclick = async () => {
-      await api().resolvePending(key, 'approve', readRows());
-      hideSheet();
-      refreshSiteState();
-      refreshSummary();
-    };
-    els.reject.onclick = async () => {
-      await api().resolvePending(key, 'decline');
-      hideSheet();
-      refreshSiteState();
-    };
-  }
+  if (model.kind === 'key-change') showKeyChangeNotice(key, model);
+  else if (model.kind === 'missing' || model.kind === 'invalid') showErrorNotice(key, model);
+  else showUpdateNotice(key, model);
   presentSheet();
   notice = { key, tabId, shown: true };
 }
@@ -1089,17 +1477,16 @@ export function initDappsUi() {
     logEarlier: document.getElementById('dapps-log-earlier'),
     sheet: document.getElementById('sidebar-dapp-sheet'),
     title: document.getElementById('dapp-sheet-title'),
+    who: document.getElementById('dapp-sheet-who'),
     key: document.getElementById('dapp-sheet-key'),
     copy: document.getElementById('dapp-sheet-copy'),
     tags: document.getElementById('dapp-sheet-tags'),
-    unsigned: document.getElementById('dapp-sheet-unsigned'),
     icon: document.getElementById('dapp-sheet-icon'),
     name: document.getElementById('dapp-sheet-name'),
-    description: document.getElementById('dapp-sheet-description'),
-    version: document.getElementById('dapp-sheet-version'),
-    intro: document.getElementById('dapp-sheet-intro'),
-    rows: document.getElementById('dapp-sheet-rows'),
-    notes: document.getElementById('dapp-sheet-notes'),
+    devTag: document.getElementById('dapp-sheet-dev'),
+    sub: document.getElementById('dapp-sheet-sub'),
+    body: document.getElementById('dapp-sheet-body'),
+    after: document.getElementById('dapp-sheet-after'),
     approve: document.getElementById('dapp-sheet-approve'),
     reject: document.getElementById('dapp-sheet-reject'),
   };
@@ -1113,10 +1500,21 @@ export function initDappsUi() {
   // indicator (§6.7).
   registerScreenHider(() => {
     if (notice?.shown) notice = null;
+    // Another screen took the sidebar while the unlock prompt was up: that
+    // is a dismissal (§6.11), as it was for the host's own unlock screen.
+    const unlock = !presenting && sheetVisible() && currentPrompt?.kind === 'unlock';
     els.sheet.classList.add('hidden');
+    if (unlock) answer(BACK_ANSWERS.unlock);
   });
-  // Back on the sheet header dismisses the view only; the request waits.
+  // Back on the sheet header dismisses the view only; the request waits and
+  // the indicator brings it back. The unlock prompt and the Remove dApp
+  // sheet have nothing to come back to: Back is their Cancel.
   document.getElementById('dapp-sheet-back')?.addEventListener('click', () => {
+    const quiet = !notice?.shown && currentPrompt ? BACK_ANSWERS[currentPrompt.kind] : null;
+    if (quiet) {
+      answer(quiet);
+      return;
+    }
     hideSheet();
     refreshSiteState();
   });
@@ -1126,6 +1524,8 @@ export function initDappsUi() {
   // sheet itself is drawn when the tab is looked at.
   api().onPrompt((payload) => {
     if (!payload || !payload.token) return;
+    // The pane's own unlock gives way to a request from main.
+    if (currentPrompt?.local) currentPrompt.local({ outcome: 'dismissed' });
     currentPrompt = payload;
     showPrompt(payload);
     refreshSiteState();
@@ -1134,7 +1534,6 @@ export function initDappsUi() {
     if (currentPrompt && currentPrompt.token === token) {
       const gone = currentPrompt;
       currentPrompt = null;
-      if (gone.kind === 'unlock') closeVaultUnlock();
       if (gone.cleanup) gone.cleanup();
       if (!notice?.shown) hideSheet();
       refreshSiteState();
@@ -1145,6 +1544,7 @@ export function initDappsUi() {
     refreshSummary();
     refreshAddedKeys();
     settleCreateIdentity();
+    settleLocalUnlock();
   });
   setDetailsOpener(openInternal);
   refreshAddedKeys();
@@ -1163,7 +1563,7 @@ export function initDappsUi() {
   els.openLauncher.addEventListener('click', () => openInternal('freedom://dapps'));
   els.openFiles.addEventListener('click', () => openInternal('freedom://files'));
   els.logEarlier?.addEventListener('click', () => openInternal('freedom://dapps/log'));
-  els.unlockScreenBtn?.addEventListener('click', () => raiseUnlock('Freedom'));
+  els.unlockScreenBtn?.addEventListener('click', () => raiseUnlock());
   // §10.7: the host's identity onboarding, with importing a recovery phrase.
   els.identityScreenBtn?.addEventListener('click', () => showOnboarding());
   els.identityImport?.addEventListener('click', () => showOnboardingImport());
@@ -1190,7 +1590,7 @@ export function initDappsUi() {
     if (els.toggleDev.checked) {
       const st = await api().identityState().catch(() => null);
       if (st && (st.locked || !st.exists)) {
-        const r = await api().requestUnlock('Developer setting').catch(() => null);
+        const r = await api().requestUnlock('Turn on the developer setting').catch(() => null);
         if (!r || r.refused) {
           els.toggleDev.checked = false;
           return;
@@ -1226,7 +1626,7 @@ export function initDappsUi() {
     // §6.7: switching tabs hides a sheet bound to another tab (the request
     // keeps waiting) and brings back the one bound to the tab switched to.
     followNotice(activeTabWebContentsId());
-    if (currentPrompt && currentPrompt.token && !notice?.shown) {
+    if (currentPrompt && !notice?.shown) {
       const forThisTab = promptIsForActiveTab(currentPrompt);
       if (sheetVisible() && !forThisTab) hideSheet();
       else if (!sheetVisible() && forThisTab) showPrompt(currentPrompt);
@@ -1256,5 +1656,4 @@ export function initDappsUi() {
   pushDebug('[dapps] UI ready');
 }
 
-export { showPendingNotice, isSidebarVisible as _isSidebarVisible };
-export { standingNote } from './dapps-notes.js';
+export { showPendingNotice, standingNote, isSidebarVisible as _isSidebarVisible };

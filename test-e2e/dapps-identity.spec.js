@@ -143,11 +143,11 @@ test.describe('with an identity vault', () => {
     await evalInGuest(window, url, REQUEST(['safe:store']));
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-approve').click();
-    const unlock = window.locator('#sidebar-vault-unlock');
+    const unlock = window.locator('#sidebar-dapp-sheet[data-kind="unlock"]');
     const enterPassword = async () => {
       await expect(unlock).toBeVisible({ timeout: 10000 });
-      await window.locator('#vault-unlock-password-input').fill(PASSWORD);
-      await window.locator('#vault-unlock-password-submit').click();
+      await window.locator('#dapp-unlock-password').fill(PASSWORD);
+      await window.locator('#dapp-sheet-approve').click();
     };
     await enterPassword();
     await expect.poll(() => evalInGuest(window, url, 'window.__g')).toEqual({ ok: ['safe:store'] });
@@ -186,7 +186,7 @@ test.describe('with an identity vault', () => {
     // A set from the fronted tab: the unlock prompt; dismissed → 4100 locked, cached.
     await evalInGuest(window, url, SET('b'));
     await expect(unlock).toBeVisible({ timeout: 10000 });
-    await window.locator('#vault-unlock-cancel').click();
+    await window.locator('#dapp-sheet-reject').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__w')).toEqual({ err: '4100 locked' });
     await (await run('c')).toEqual({ err: '4100 locked' });
     await expect(unlock).toBeHidden();
@@ -255,10 +255,10 @@ test.describe('with an identity vault', () => {
     await evalInGuest(window, url, REQUEST(['files:own']));
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-approve').click();
-    const unlock = window.locator('#sidebar-vault-unlock');
+    const unlock = window.locator('#sidebar-dapp-sheet[data-kind="unlock"]');
     await expect(unlock).toBeVisible({ timeout: 10000 });
-    await window.locator('#vault-unlock-password-input').fill(PASSWORD);
-    await window.locator('#vault-unlock-password-submit').click();
+    await window.locator('#dapp-unlock-password').fill(PASSWORD);
+    await window.locator('#dapp-sheet-approve').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__g')).toEqual({ ok: ['files:own'] });
     await lockVault(electronApp);
     // Locked: a private file is written and read back with no prompt.
@@ -277,7 +277,7 @@ test.describe('with an identity vault', () => {
     // Sharing it widens, so it asks for the unlock; dismissed, the mark stays.
     await page.locator('[data-test="files-mark-change"]').click();
     await expect(unlock).toBeVisible({ timeout: 10000 });
-    await window.locator('#vault-unlock-cancel').click();
+    await window.locator('#dapp-sheet-reject').click();
     await expect(page.locator('[data-test="files-dev-list"] tbody td').nth(3)).toHaveText('private');
     // Sealed (as a fresh launch is): the files key leaves memory in the harness's hands.
     await electronApp.evaluate(() => {

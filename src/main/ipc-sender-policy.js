@@ -103,6 +103,7 @@ const DAPPS_PAGES_CHANNELS = [
   'dapps:set-always-allow',
   'dapps:revoke',
   'dapps:remove',
+  'dapps:request-remove',
   'dapps:export',
   'dapps:safe-export',
   'dapps:safe-delete',

@@ -13,7 +13,8 @@
 import { getPermissionKey } from './dapp-provider.js';
 import { getDisplayUrlForWebview, getNavigationKeyForWebview, isTabAgentOwned } from './tabs.js';
 import { trackGuestMainFrame, isFromGuestMainFrame } from './guest-main-frame.js';
-import { isAddedDapp, activateDappsTabFor } from './dapps-tab.js';
+import { isAddedDapp } from './dapps-tab.js';
+import { promptPerCall } from './dapps-percall.js';
 import { showSwarmConnect, updateSwarmConnectionBanner, showSwarmPublishApproval, showSwarmFeedApproval, showSwarmMessagingApproval, showVaultUnlock, showPermissionManifest, routeToPublishSetup } from './wallet-ui.js';
 
 const ERRORS = {
@@ -52,11 +53,22 @@ async function approveWrite(webview, permissionKey, method, params, show) {
   try {
     return await new Promise(show);
   } catch (err) {
-    if (err?.code === ERRORS.USER_REJECTED.code) noteRefused(webview, permissionKey, method, params);
-    if (custody && err?.code === ERRORS.USER_REJECTED.code) throw custodyDeclined();
+    // A prompt withdrawn with its document was not answered: nothing was refused.
+    const refused = err?.code === ERRORS.USER_REJECTED.code && !err.unanswered;
+    if (refused) noteRefused(webview, permissionKey, method, params);
+    if (custody && refused) throw custodyDeclined();
     throw err;
   }
 }
+
+// SPEC §6.2: a per-call action of a dapp added through window.dapp is asked
+// in the dApps pane, as a table with the provider, the action, the call's
+// facts and Auto-approve (dapps-percall.js; main names the dapp and records
+// the answer). A site without a dapp record keeps the shipped screen.
+const perCallOr = (webview, permissionKey, method, params, shipped) => (resolve, reject) =>
+  isAddedDapp(permissionKey)
+    ? promptPerCall(guestIdOf(webview), 'swarm', method, params).then(() => resolve(), reject)
+    : shipped(resolve, reject);
 
 // SPEC §6.12: a call the user refused on its prompt is an entry in the dapp
 // activity log. Main names the dapp and the target; what it is sent holds
@@ -202,8 +214,14 @@ async function handleSwarmRequest(webview, request) {
       const autoApproved = Boolean(permission?.autoApprove?.publish) && !isAgentHeld(webview);
 
       if (!autoApproved) {
-        await approveWrite(webview, permissionKey, method, params, (resolve, reject) =>
-          showSwarmPublishApproval(permissionKey, params, resolve, reject, method)
+        await approveWrite(
+          webview,
+          permissionKey,
+          method,
+          params,
+          perCallOr(webview, permissionKey, method, params, (resolve, reject) =>
+            showSwarmPublishApproval(permissionKey, params, resolve, reject, method)
+          )
         );
       }
 
@@ -337,8 +355,14 @@ async function handleMessagingRequest(method, params, permissionKey, webview) {
       });
       await window.swarmPermissions.grantMessaging(permissionKey);
     } else if (isSend && !autoApproved) {
-      await approveWrite(webview, permissionKey, method, params, (resolve, reject) =>
-        showSwarmMessagingApproval(permissionKey, params, resolve, reject, { method, grantMode: false })
+      await approveWrite(
+        webview,
+        permissionKey,
+        method,
+        params,
+        perCallOr(webview, permissionKey, method, params, (resolve, reject) =>
+          showSwarmMessagingApproval(permissionKey, params, resolve, reject, { method, grantMode: false })
+        )
       );
     }
   }
@@ -371,6 +395,24 @@ async function handleFeedSigningRequest(method, params, permissionKey, autoAppro
     await new Promise((resolve, reject) => {
       showSwarmFeedApproval(permissionKey, params, resolve, reject, { method, autoApproveType });
     });
+  } else if (isAddedDapp(permissionKey)) {
+    // SPEC §6.11: a dapp's feed or signing write needs the vault open, and
+    // the unlock prompt comes in place of the call's own prompt (main's
+    // broker, drawn in the dApps pane and bound to the tab); a dismissal is
+    // `4100 locked`. The per-call prompt follows unless the row's
+    // always-allow answers, which it never does for an Agent-held tab.
+    autoApproved =
+      Boolean(await window.swarmPermissions.getAutoApprove(permissionKey, autoApproveType)) &&
+      !isAgentHeld(webview);
+    if (vaultLocked) {
+      const unlocked = await window.dapps.awaitUnlock(guestIdOf(webview));
+      if (unlocked?.error) throw unlocked.error;
+    }
+    if (!autoApproved) {
+      await approveWrite(webview, permissionKey, method, params, (resolve, reject) =>
+        promptPerCall(guestIdOf(webview), 'swarm', method, params).then(() => resolve(), reject)
+      );
+    }
   } else {
     // A locked vault does not stand in for the per-operation approval: only
     // the site's auto-approve rule (never for an Agent-held tab) skips the
@@ -385,29 +427,11 @@ async function handleFeedSigningRequest(method, params, permissionKey, autoAppro
         showSwarmFeedApproval(permissionKey, params, resolve, reject, { method, autoApproveType })
       );
     } else if (vaultLocked) {
-      try {
-        // SPEC §10.2: a dapp-raised unlock is drawn over the dApps pane.
-        activateDappsTabFor(permissionKey);
-        await showVaultUnlock(permissionKey);
-      } catch (err) {
-        // SPEC §6.11: for a dapp added through window.dapp a dismissed unlock
-        // is "the vault is locked", 4100 with data.reason 'locked'; a shipped
-        // origin keeps the unlock prompt's own 4001.
-        if (isAddedDapp(permissionKey)) throw vaultLockedError();
-        throw err;
-      }
+      await showVaultUnlock(permissionKey);
     }
   }
 
   return executeWithPermission(method, params, permissionKey, approvalMeta(webview, autoApproved));
-}
-
-function vaultLockedError() {
-  return {
-    ...ERRORS.UNAUTHORIZED,
-    message: 'The identity vault is locked',
-    data: { reason: 'locked' },
-  };
 }
 
 /** True when the added dapp `key` holds `id` and neither it nor the row is paused. */

@@ -8,6 +8,8 @@
  * Pure: core.js gathers the facts, this module only reads them.
  */
 
+const { requiresFreedomLine } = require('./host-releases');
+
 /** §10.1: the six state colours. The values are fixed by the specification. */
 const STATE_COLOURS = Object.freeze({
   purple: '#8b5cf6',
@@ -81,10 +83,9 @@ const STATES = Object.freeze([
     id: 'update-freedom',
     colour: 'red',
     label: 'Update Freedom',
-    helper: (f) =>
-      f.minSpecVersion
-        ? `Requires Freedom BrowserSpec v${f.minSpecVersion}.`
-        : 'Requires a newer Freedom.',
+    // The release that has the specification the manifest asks for, when
+    // the host can name it; else that specification's number (host-releases.js).
+    helper: (f) => requiresFreedomLine(f.minSpecVersion),
     action: null,
     when: (f) => Boolean(f.dapp) && Boolean(f.needsNewerHost),
   },

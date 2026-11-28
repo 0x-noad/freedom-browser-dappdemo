@@ -188,60 +188,30 @@ function approvePrompts(window, isDone) {
         .locator(id)
         .click({ timeout: 5_000 })
         .catch(() => {});
-    const unlockWith = async (link, input, submit) => {
-      if (await visible(link)) await click(link);
-      await window
-        .locator(input)
-        .fill(VAULT_PASSWORD)
-        .catch(() => {});
-      await click(submit);
-    };
+    // SPEC §6.2, §6.11: an added dapp's per-call prompts and its unlock
+    // prompt are drawn on the dApps pane's sheet. A prompt is recorded as
+    // `<kind>: <what it wants> | <its table's rows>`.
+    const kindOf = (title) =>
+      /publish/i.test(title) ? 'publish' : /message/i.test(title) ? 'messaging' : 'feed';
     while (!isDone()) {
-      if (await visible('#sidebar-swarm-publish-approve')) {
-        seen.push(
-          `publish: ${await text('#swarm-publish-site')} ${await text('#swarm-publish-type')} ${await text('#swarm-publish-size')}`
-        );
-        await click('#swarm-publish-confirm');
-        await window.waitForTimeout(500);
-      } else if (await visible('#sidebar-swarm-feed-approve')) {
-        // The feed screen shows its unlock section until its vault status
-        // check answers; give that a moment so an unlocked vault is not
-        // "unlocked" again.
-        await window.waitForTimeout(400);
-        if (await visible('#swarm-feed-unlock')) {
-          await unlockWith(
-            '#swarm-feed-password-link',
-            '#swarm-feed-password-input',
-            '#swarm-feed-password-submit'
-          );
-          seen.push('feed: unlocked the vault');
-          await window.waitForTimeout(800);
-        } else if (
-          await window
-            .locator('#swarm-feed-approve')
-            .isEnabled()
-            .catch(() => false)
-        ) {
-          seen.push(`feed: ${await text('#swarm-feed-wants')} ${await text('#swarm-feed-name')}`);
-          await click('#swarm-feed-approve');
-          await window.waitForTimeout(500);
-        } else {
-          await window.waitForTimeout(200);
-        }
-      } else if (await visible('#sidebar-swarm-messaging-approve')) {
-        seen.push(
-          `messaging: ${await text('#swarm-messaging-title')} ${await text('#swarm-messaging-wants')} ${await text('#swarm-messaging-topic')}`
-        );
-        await click('#swarm-messaging-confirm');
-        await window.waitForTimeout(500);
-      } else if (await visible('#sidebar-vault-unlock')) {
-        await unlockWith(
-          '#vault-unlock-password-link',
-          '#vault-unlock-password-input',
-          '#vault-unlock-password-submit'
-        );
+      if (await visible('#sidebar-dapp-sheet[data-kind="unlock"]')) {
+        await window
+          .locator('#dapp-unlock-password')
+          .fill(VAULT_PASSWORD)
+          .catch(() => {});
+        await click('#dapp-sheet-approve');
         seen.push('vault: unlocked');
         await window.waitForTimeout(800);
+      } else if (await visible('[data-test="dapp-percall-facts"]')) {
+        const rows = await window
+          .locator('[data-test="dapp-percall-facts"] .dapps-kv-row')
+          .allTextContents()
+          .catch(() => []);
+        seen.push(
+          `${kindOf(await text('#dapp-sheet-title'))}: ${await text('[data-test="dapp-sheet-sub"]')} | ${rows.join(' | ')}`
+        );
+        await click('#dapp-sheet-approve');
+        await window.waitForTimeout(700);
       } else {
         await window.waitForTimeout(200);
       }
@@ -257,16 +227,14 @@ function approvePrompts(window, isDone) {
  */
 async function approveSheet(window) {
   await window.locator('#dapp-sheet-approve').click();
-  const unlock = window.locator('#sidebar-vault-unlock');
+  const unlock = window.locator('#sidebar-dapp-sheet[data-kind="unlock"]');
   const shown = await unlock
     .waitFor({ state: 'visible', timeout: 3_000 })
     .then(() => true)
     .catch(() => false);
   if (!shown) return;
-  const link = window.locator('#vault-unlock-password-link');
-  if (await link.isVisible().catch(() => false)) await link.click();
-  await window.locator('#vault-unlock-password-input').fill(VAULT_PASSWORD);
-  await window.locator('#vault-unlock-password-submit').click();
+  await window.locator('#dapp-unlock-password').fill(VAULT_PASSWORD);
+  await window.locator('#dapp-sheet-approve').click();
   await unlock.waitFor({ state: 'hidden', timeout: 10_000 });
 }
 
@@ -316,23 +284,20 @@ test.describe('live window.dapp on bzz://', () => {
     // Request: the unified sheet carries files:own and the four Swarm rows.
     await evalInActiveWebview(window, 'document.querySelector("#connect").click(); "clicked"');
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 15_000 });
-    await expect(
-      window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id^="swarm:"]')
-    ).toHaveCount(4);
-    await expect(
-      window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id="files:own"]')
-    ).toHaveCount(1);
-    // Each Swarm row carries an always-allow toggle, off by default; the
-    // sheet says publishing spends postage (providers/swarm.md §9.1).
+    await expect(window.locator('#dapp-sheet-body .dapps-perm[data-id^="swarm:"]')).toHaveCount(4);
+    await expect(window.locator('#dapp-sheet-body .dapps-perm[data-id="files:own"]')).toHaveCount(
+      1
+    );
+    // Each row is its provider's tag, its words and one toggle, on: there is
+    // no always-allow on a sheet. The publish row's (i) says it spends postage.
     for (const id of SWARM_ROWS) {
-      const toggle = window.locator(
-        `#dapp-sheet-rows .dapps-sheet-row[data-id="${id}"] input[data-role="always-allow"]`
-      );
-      await expect(toggle).toHaveCount(1);
-      await expect(toggle).not.toBeChecked();
+      const row = window.locator(`.dapps-perm[data-id="${id}"]`);
+      await expect(row.locator('.dapps-provider')).toHaveText('Swarm');
+      await expect(row.locator('input')).toHaveCount(1);
+      await expect(row.locator('input[data-role="grant"]')).toBeChecked();
     }
-    await expect(window.locator('#dapp-sheet-notes')).toContainText(
-      'Publishing spends your Swarm postage'
+    await expect(window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-note')).toHaveText(
+      'Publishes to the Swarm network from your node, using your postage.'
     );
     await approveSheet(window);
     await expect
@@ -433,26 +398,35 @@ test.describe('live window.dapp on bzz://', () => {
       // site, the type and the size (providers/swarm.md §9.1).
       const publishPrompts = seen.filter((s) => s.startsWith('publish:'));
       expect(publishPrompts).toHaveLength(3);
-      expect(publishPrompts[0]).toMatch(/^publish: bzz:\/\/[0-9a-f]{64} text\/plain \d+ B$/);
-      expect(publishPrompts[1]).toMatch(/^publish: bzz:\/\/[0-9a-f]{64} Swarm chunk \d+ B$/);
-      // publishFiles: the collection's prompt names the site and its size too.
-      expect(publishPrompts[2]).toMatch(/^publish: bzz:\/\/[0-9a-f]{64} .+ \d+(\.\d+)? (B|KB)$/);
+      // Each prompt's table starts with the provider and the action and ends
+      // with Auto-approve (row 108 of the agreed mocks).
+      for (const prompt of publishPrompts) {
+        expect(prompt).toMatch(/^publish: wants to publish \| ProviderSwarm \| Action/);
+        expect(prompt).toMatch(/ \| Auto-approvei$/);
+      }
+      expect(publishPrompts[0]).toMatch(/Typetext\/plain \| Size\d+(\.\d+)? (B|KB) /);
+      expect(publishPrompts[1]).toMatch(/ActionPublish a chunki \| TypeSwarm chunk \| Size\d+ B /);
+      // publishFiles: the collection's prompt names its files and its size too.
+      expect(publishPrompts[2]).toMatch(/ActionPublish filesi \| Files\d+ files? .* Size\d+(\.\d+)? (B|KB) /);
       // The feed prompts name the feed; the vault is already open, since the
       // sheet's Add unlocked it (SPEC.md §6.11), so no feed prompt met a
       // locked vault; the signing-identity prompt names the identity.
-      expect(seen).not.toContain('feed: unlocked the vault');
+      expect(seen).not.toContain('vault: unlocked');
       // createFeed, writeFeedEntry and updateFeed each prompted; the signing
       // identity and the single-owner chunk write prompted too.
       expect(
-        seen.filter((s) => /^feed: wants to create and manage feeds spec-check$/.test(s)).length
+        seen.filter((s) => /^feed: wants to (create|write to|update) a Feed \| /.test(s)).length
       ).toBeGreaterThanOrEqual(3);
+      expect(seen.some((s) => /^feed: wants to create a Feed .*Feedspec-check/.test(s))).toBe(true);
       expect(
-        seen.filter((s) => /^feed: wants to use your publisher identity/.test(s)).length
+        seen.filter((s) => /^feed: wants to (sign a chunk|read its signing identity) \| /.test(s))
+          .length
       ).toBeGreaterThanOrEqual(2);
       // Every GSOC send prompted (always-allow is off), naming the kind and topic.
       const sends = seen.filter((s) => s.startsWith('messaging:'));
       expect(sends.length).toBeGreaterThanOrEqual(1);
-      for (const m of sends) expect(m).toMatch(/\(GSOC\) freedom-dapp-spec\/check\//);
+      for (const m of sends)
+        expect(m).toMatch(/ActionBroadcast a message \| Topicfreedom-dapp-spec\/check\//);
     } else {
       console.log(`[dapps-swarm live] write checks skipped: ${caps.detail}`);
     }
@@ -508,7 +482,7 @@ test.describe('live window.dapp on bzz://', () => {
     for (const id of SWARM_ROWS) {
       await window
         .locator(
-          `#dapp-sheet-rows .dapps-sheet-row[data-id="${id}"] input[type="checkbox"]:not([data-role])`
+          `#dapp-sheet-body .dapps-perm[data-id="${id}"] input[data-role="grant"]`
         )
         .setChecked(false);
     }
@@ -527,9 +501,7 @@ test.describe('live window.dapp on bzz://', () => {
     );
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10_000 });
     await expect(window.locator('#sidebar-swarm-connect')).toBeHidden();
-    await expect(
-      window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id^="swarm:"]')
-    ).toHaveCount(4);
+    await expect(window.locator('#dapp-sheet-body .dapps-perm[data-id^="swarm:"]')).toHaveCount(4);
     // Nothing settles the sheet but the user.
     await window.waitForTimeout(6_000);
     expect(await evalInActiveWebview(window, 'window.__a')).toBeUndefined();
@@ -543,24 +515,24 @@ test.describe('live window.dapp on bzz://', () => {
   }, testInfo) => {
     test.skip(!(LOCAL_NODE || FUNDED_NODE), 'needs a node with a usable batch');
     test.setTimeout(RUN_TIMEOUT_MS + 60_000);
-    // providers/swarm.md §9.1 manual check: with every row ticked and
-    // always-allow on, publish, feed and send run without a prompt. The vault
-    // unlock for the publisher key is the one screen that may still appear.
+    // providers/swarm.md §9.1 manual check: with every row granted and
+    // always-allow on (set after the Add, as the details page sets it: the
+    // sheet carries none), publish, feed and send run without a prompt. The
+    // vault unlock for the publisher key is the one screen that may still appear.
     await waitForSwarmNode(window);
     await openDapp(window, `bzz://${FIXTURE_REF}/`);
     await evalInActiveWebview(window, 'document.querySelector("#connect").click(); "clicked"');
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 15_000 });
-    for (const id of SWARM_ROWS) {
-      await window
-        .locator(
-          `#dapp-sheet-rows .dapps-sheet-row[data-id="${id}"] input[data-role="always-allow"]`
-        )
-        .check();
-    }
     await approveSheet(window);
     await expect
       .poll(() => evalInActiveWebview(window, READ_ROWS), { timeout: 15_000 })
       .toMatchObject([{ result: 'pass' }]);
+    for (const id of SWARM_ROWS) {
+      await window.evaluate(([k, i]) => window.dapps.setAlwaysAllow(k, i, true), [
+        `bzz://${FIXTURE_REF}`,
+        id,
+      ]);
+    }
     await evalInActiveWebview(window, 'document.querySelector("#run").click(); "clicked"');
     let finished = false;
     const prompts = approvePrompts(window, () => finished);
@@ -600,7 +572,7 @@ test.describe('live window.dapp on bzz://', () => {
       expect(rows.find((r) => r.name.startsWith(prefix))).toMatchObject({ result: 'pass' });
     }
     // No publish, feed or messaging prompt: only the vault unlock, if any.
-    const perCall = seen.filter((p) => !/^(vault: unlocked|feed: unlocked the vault)$/.test(p));
+    const perCall = seen.filter((p) => p !== 'vault: unlocked');
     expect(perCall).toEqual([]);
   });
 });

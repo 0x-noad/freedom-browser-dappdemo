@@ -63,8 +63,8 @@
   };
 
   // `#<encodedKey>` is the details page; `#<encodedKey>/remove` is the same
-  // page with the §8.4 remove confirm already up (the chrome's key-change
-  // warning sends its Remove here). An encoded key never contains a raw '/'.
+  // page asking at once for the §8.4 Remove dApp sheet, which the dApps pane
+  // draws. An encoded key never contains a raw '/'.
   // `#log` is the session log's page.
   let routing = 0;
   async function route() {
@@ -78,7 +78,6 @@
     if (identity && (!identity.exists || identity.sealed)) {
       currentKey = null;
       details = null;
-      $('remove-confirm').classList.add('hidden');
       show(identity.exists ? 'unlock' : 'no-identity');
       return;
     }
@@ -86,11 +85,8 @@
     currentKey = encodedKey && !onLog ? decodeURIComponent(encodedKey) : null;
     show(onLog ? 'log' : currentKey ? 'details' : 'launcher');
     if (currentKey) loadDetails({ openRemove: intent === 'remove' });
-    else {
-      $('remove-confirm').classList.add('hidden');
-      if (onLog) loadLog();
-      else loadLauncher();
-    }
+    else if (onLog) loadLog();
+    else loadLauncher();
   }
 
   function tile(d) {
@@ -234,12 +230,11 @@
     const d = details;
     // The not-found state toggles its own element and leaves the details
     // markup in place: the page is routed again on every dapps:changed.
+    // A dApp the pane is removing right now is on its way to the launcher.
+    if (!d && removing === key) return;
     $('d-missing').classList.toggle('hidden', Boolean(d));
     $('d-body').classList.toggle('hidden', !d);
-    if (!d) {
-      $('remove-confirm').classList.add('hidden');
-      return;
-    }
+    if (!d) return;
     paintIcon($('d-icon'), d.icon, d.name);
     $('d-name').textContent = d.name;
     $('d-key').textContent = d.key;
@@ -334,7 +329,11 @@
     }
 
     renderActivity(d);
-    if (openRemove) openRemoveConfirm();
+    if (openRemove) {
+      // Asked once: a later re-route of this page must not ask again.
+      history.replaceState(null, '', `#${encodeURIComponent(key)}`);
+      requestRemove();
+    }
   }
 
   /**
@@ -758,59 +757,30 @@
       logExpanded.clear();
       loadLog();
     });
-    $('d-remove').addEventListener('click', () => openRemoveConfirm());
-    $('rc-cancel').addEventListener('click', () => {
-      $('remove-confirm').classList.add('hidden');
-      if (location.hash.endsWith('/remove')) location.hash = encodeURIComponent(currentKey);
-    });
-    $('rc-export').addEventListener('click', async () => {
+    $('d-remove').addEventListener('click', () => requestRemove());
+    $('d-export').addEventListener('click', async () => {
       await api().dappsExport(currentKey);
-    });
-    $('rc-ok').addEventListener('click', async () => {
-      const key = currentKey;
-      const removeShared = $('rc-shared').checked;
-      const unseed = $('rc-unseed').checked;
-      $('remove-confirm').classList.add('hidden');
-      // Back to the launcher first: main broadcasts dapps:changed before the
-      // removal resolves, and the re-route must not land on a removed key.
-      location.hash = '';
-      await api().dappsRemove(key, removeShared, unseed);
     });
     window.addEventListener('hashchange', route);
     if (api().onDappsChanged) api().onDappsChanged(() => route());
   }
 
-  /** The §8.4 confirm: names the dapp and what it holds under each provider, offers an export, asks about shared files. */
-  function openRemoveConfirm() {
-    const d = details;
-    if (!d) return;
-    $('rc-title').textContent = `Remove ${d.name}?`;
-    const { safe, files } = d.usage;
-    const held = d.sections.find((s) => s.id === 'safe')?.held || [];
-    const parts = [
-      `${fmtBytes(safe.used)} in its safe (${plural(safe.count, 'key')})`,
-      `${fmtBytes(files.privateUsed)} in private files (${files.privateCount})`,
-      `${fmtBytes(files.sharedUsed)} in shared files (${files.sharedCount})`,
-    ];
-    if (held.length || files.heldCount)
-      parts.push(
-        `${fmtBytes(held.reduce((n, h) => n + h.used, 0) + files.heldUsed)} held from a previous build`
-      );
-    const previous = d.sections.find((s) => s.previous)?.previous;
-    if (previous)
-      parts.push(
-        `${fmtBytes(previous.used)} in a safe from a previous identity, which cannot be exported`
-      );
-    $('rc-body').textContent =
-      `${d.key} holds ${parts.join(', ')}. Its safe, its private files, anything held from a previous build and any safe a previous identity left are deleted, with its grants, wallet connection and record. This cannot be undone. What it did stays in the session log, under its name and key, until it ages out or you clear the log.`;
-    $('rc-shared').checked = false;
-    $('rc-shared-label').textContent =
-      `Also remove its ${plural(files.sharedCount, 'shared file')} (${fmtBytes(files.sharedUsed)}); other dApps may be reading them`;
-    $('rc-unseed-row').classList.toggle('hidden', d.seeds.length === 0);
-    $('rc-unseed').checked = false;
-    $('rc-unseed-label').textContent =
-      `Also stop seeding the ${plural(d.seeds.length, 'Radicle repository', 'Radicle repositories')} it asked for (kept by default)`;
-    $('remove-confirm').classList.remove('hidden');
+  /**
+   * §8.4: Remove dApp is asked in the dApps pane. This page asks its window
+   * for the sheet, which names the dApp and lists what goes with it; the
+   * removal happens in main when the user answers Remove there.
+   */
+  let removing = null;
+  async function requestRemove() {
+    const key = currentKey;
+    if (!key || removing) return;
+    removing = key;
+    try {
+      const r = await api().dappsRequestRemove(key);
+      if (r?.removed && currentKey === key) location.hash = '';
+    } finally {
+      removing = null;
+    }
   }
 
   if (!api()) {

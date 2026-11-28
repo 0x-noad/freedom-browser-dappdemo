@@ -20,7 +20,14 @@ test.afterAll(async () => {
   await new Promise((r) => server.close(r));
 });
 
-const { allowRealHttp, navigate, waitForGuest, evalInGuest, pageFor } = require('./dapps-helpers');
+const {
+  allowRealHttp,
+  navigate,
+  waitForGuest,
+  evalInGuest,
+  pageFor,
+  addDapp,
+} = require('./dapps-helpers');
 
 test.describe('window.dapp in the development realm', () => {
   test('detection, consent sheet, Files fixture, decline cache and pause', async ({
@@ -67,22 +74,48 @@ test.describe('window.dapp in the development realm', () => {
     const sheet = window.locator('#sidebar-dapp-sheet');
     await expect(sheet).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-key')).toHaveText(`dev:files:${port}`);
-    // providers/files.md §9.1: two rows, each with its string and disclosure verbatim.
-    await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(2);
-    for (const text of [
-      'Store files on this device',
-      'Files this dApp stores go in your shared folder, where dApps you allow can read them, unless the dApp marks them private.',
-      'Read files other dApps shared',
-      'Everything in your shared folder, including which dApp added each file, is visible to every dApp you allow to read it.',
-    ])
-      await expect(window.locator('#dapp-sheet-rows')).toContainText(text);
-    // SPEC §4.6: the fixture is unsigned, and the header says so.
-    await expect(window.locator('[data-test="dapp-sheet-unsigned"]')).toHaveText(
-      'This dApp is not signed by its author.'
+    // providers/files.md §9.1: two rows under Requested permissions, each
+    // tagged with its provider, its string verbatim, its toggle on, and its
+    // disclosure behind the row's (i).
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Add dApp');
+    const requested = window.locator('[data-test="dapp-sheet-list-requested"] .dapps-perm');
+    await expect(requested).toHaveCount(2);
+    for (const [id, label, disclosure] of [
+      [
+        'files:own',
+        'Store files on this device',
+        'Files this dApp stores go in your shared folder, where dApps you allow can read them, unless the dApp marks them private.',
+      ],
+      [
+        'files:read',
+        'Read files other dApps shared',
+        'Everything in your shared folder, including which dApp added each file, is visible to every dApp you allow to read it.',
+      ],
+    ]) {
+      const row = window.locator(`.dapps-perm[data-id="${id}"]`);
+      await expect(row.locator('.dapps-provider')).toHaveText('Files');
+      await expect(row.locator('.dapps-perm-text')).toContainText(label);
+      await expect(row.locator('input[data-role="grant"]')).toBeChecked();
+      await expect(row.locator('.dapps-note')).toBeHidden();
+      await row.locator('.dapps-info').click();
+      await expect(row.locator('.dapps-note')).toBeVisible();
+      await expect(row.locator('.dapps-note')).toHaveText(disclosure);
+    }
+    // SPEC §4.6: the fixture is unsigned: a red tag in the header and the
+    // warning after the list. A dev dApp carries the DEV tag beside its name.
+    await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
+    await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveText(
+      'Not signed by its author'
     );
-    expect(await window.locator('#dapp-sheet-rows input[data-role="always-allow"]').count()).toBe(
-      0
+    await expect(window.locator('[data-test="dapp-sheet-dev"]')).toBeVisible();
+    // No always-allow anywhere on the sheet: a row's one control is its toggle.
+    expect(await window.locator('#dapp-sheet-body input').count()).toBe(2);
+    // The standing note, and the sheet's own verbs.
+    await expect(window.locator('[data-test="dapps-note-permissions-settings"]')).toContainText(
+      'You can update permissions at any time in this dApp’s settings.'
     );
+    await expect(window.locator('#dapp-sheet-reject')).toHaveText('Decline');
+    await expect(window.locator('#dapp-sheet-approve')).toHaveText('Add');
     // A prompt waiting: orange, Action required (the waiting dot is gone, §10.1).
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-colour', 'orange');
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('aria-label', 'Action required');
@@ -291,14 +324,22 @@ test.describe('window.dapp in the development realm', () => {
       expect(m.updatePending).toBe(true);
       expect(m.pendingVersion).toBe('1.1.0');
 
-      // Review in the pane: the new row is unticked; OK applies the update.
+      // Review in the pane: the row the new build asks for starts on (it is
+      // switched off here, to refuse it); OK applies the update.
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-      await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.1.0');
-      const newRow = window.locator(
-        '#dapp-sheet-rows .dapps-sheet-row[data-id="files:read"] input[type="checkbox"]:not([data-role])'
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Update');
+      await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('was updated');
+      await expect(window.locator('[data-test="dapp-notice-version"]')).toContainText(
+        '1.0.0 → 1.1.0'
       );
-      await expect(newRow).not.toBeChecked();
+      const newRow = window.locator(
+        '[data-test="dapp-sheet-list-requested"] .dapps-perm[data-id="files:read"] input[data-role="grant"]'
+      );
+      await expect(newRow).toBeChecked();
+      await newRow.uncheck();
+      await expect(window.locator('#dapp-sheet-reject')).toHaveText('Decline');
+      await expect(window.locator('#dapp-sheet-approve')).toHaveText('OK');
       await window.locator('#dapp-sheet-approve').click();
       await expect
         .poll(
@@ -428,12 +469,11 @@ test.describe('window.dapp in the development realm', () => {
         .toBe(true);
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-      await expect(window.locator('#dapp-sheet-title')).toHaveText('dApp updated');
-      // SPEC §5.3: a signed dapp's notice opens with the same-author sentence.
-      await expect(window.locator('#dapp-sheet-intro')).toContainText(
-        "This dApp's contents have been changed by its author."
-      );
-      await expect(window.locator('[data-test="dapp-sheet-unsigned"]')).toBeHidden();
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Update');
+      // SPEC §5.3, §5.7: a signed dapp's notice says the key is the same one.
+      await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText('Same key');
+      await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('signed');
+      await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveCount(0);
       await window.locator('#dapp-sheet-approve').click();
       await expect
         .poll(() =>
@@ -461,9 +501,11 @@ test.describe('window.dapp in the development realm', () => {
         .toBe('update');
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-      await expect(window.locator('#dapp-sheet-title')).toHaveText('dApp updated');
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Update');
       await expect(window.locator('#dapp-sheet-tags')).toContainText('key rotated');
-      await expect(window.locator('#dapp-sheet-notes')).toContainText('signing key rotated');
+      await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText(
+        'New key, endorsed by the previous'
+      );
       await window.locator('#dapp-sheet-approve').click();
       await expect
         .poll(() =>
@@ -524,6 +566,27 @@ test.describe('window.dapp in the development realm', () => {
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Signing key changed');
+      await expect(window.locator('[data-test="dapp-notice-key-change"]')).toHaveText(
+        'This dApp’s latest build is signed by a different key. This new build will have no access to the previous build’s data.'
+      );
+      // What the change withdrew, struck, with no toggle.
+      const revoked = window.locator('[data-test="dapp-sheet-list-revoked"] .dapps-perm');
+      await expect(revoked).toHaveCount(1);
+      await expect(revoked.locator('.dapps-provider')).toHaveText('Files');
+      await expect(revoked.locator('s')).toHaveText('Store files on this device');
+      expect(await window.locator('#dapp-sheet-body input').count()).toBe(0);
+      // Remove… asks in the pane, on the Remove dApp sheet; Cancel leaves the warning waiting.
+      await expect(window.locator('#dapp-sheet-reject')).toHaveText('Remove…');
+      await window.locator('#dapp-sheet-reject').click();
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Remove dApp');
+      await window.locator('#dapp-sheet-reject').click(); // Cancel
+      await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
+      expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({
+        pending: 'key-change',
+      });
+      await window.locator('#dapp-indicator').click();
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Signing key changed');
+      await expect(window.locator('#dapp-sheet-approve')).toHaveText('Re-add');
       await window.locator('#dapp-sheet-approve').click(); // Re-add
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Add dApp', { timeout: 10000 });
       await window.locator('#dapp-sheet-approve').click();
@@ -583,22 +646,69 @@ test.describe('window.dapp in the development realm', () => {
     );
     const sheet = window.locator('#sidebar-dapp-sheet');
     await expect(sheet).toBeVisible({ timeout: 10000 });
-    await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(3);
-    await expect(window.locator('#dapp-sheet-notes')).toContainText(
-      'Publishing spends your Swarm postage'
+    await expect(window.locator('#dapp-sheet-body .dapps-perm')).toHaveCount(3);
+    // Each row is tagged with its provider; the postage is said behind the
+    // publish row's (i), not in a note of its own; no always-allow on a sheet.
+    await expect(
+      window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-provider')
+    ).toHaveText('Swarm');
+    await expect(window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-note')).toHaveText(
+      'Publishes to the Swarm network from your node, using your postage.'
     );
-    // Always-allow on publish only.
-    await window
-      .locator(
-        '#dapp-sheet-rows .dapps-sheet-row[data-id="swarm:publish"] input[data-role="always-allow"]'
-      )
-      .check();
+    await expect(window.locator('#dapp-sheet-body')).not.toContainText('Publishing spends');
+    expect(await window.locator('#dapp-sheet-body input').count()).toBe(3);
     await window.locator('#dapp-sheet-approve').click();
     const grant = await evalInGuest(window, url, 'window.__g');
     const publish = grant.capabilities.find((c) => c.id === 'swarm:publish');
     expect(publish.tier).toBe('per-call');
-    expect(publish.alwaysAllow).toBe(true);
+    expect(publish.alwaysAllow).toBe(false);
     expect(grant.capabilities.find((c) => c.id === 'swarm:messaging').alwaysAllow).toBe(false);
+
+    // SPEC §6.2: a publish is asked in the dApps pane, as a table that starts
+    // with the provider and the action and ends with Auto-approve, off. The
+    // shipped Confirm Publish screen is for sites without a dapp record.
+    const publishOnce =
+      'window.__p = undefined; window.swarm.publishData({ data: "hello", contentType: "text/plain", name: "a.txt" }).then(() => { window.__p = "published"; }, (e) => { window.__p = e.code + " " + (e.data && e.data.reason); }); "sent"';
+    await evalInGuest(window, url, publishOnce);
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Confirm publish');
+    await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('wants to publish');
+    await expect(window.locator('#sidebar-swarm-publish-approve')).toBeHidden();
+    const facts = window.locator('[data-test="dapp-percall-facts"] .dapps-kv-row');
+    await expect(facts).toHaveText([
+      'ProviderSwarm',
+      'ActionPublish a filei',
+      'Namea.txt',
+      'Typetext/plain',
+      'Size5 B',
+      'Auto-approvei',
+    ]);
+    const auto = window.locator('[data-test="dapp-percall-auto"]');
+    await expect(auto).not.toBeChecked();
+    await expect(window.locator('#dapp-sheet-reject')).toHaveText('Reject');
+    await expect(window.locator('#dapp-sheet-approve')).toHaveText('Allow');
+    // Reject: the call fails as the user's refusal, and nothing is set.
+    await window.locator('#dapp-sheet-reject').click();
+    await expect.poll(() => evalInGuest(window, url, 'window.__p')).toBe('4001 undefined');
+    const row = async (id) =>
+      (await window.evaluate((k) => window.dapps.get(k), `dev:swarm:${port}`)).sections
+        .flatMap((s) => s.rows)
+        .find((r) => r.id === id);
+    expect((await row('swarm:publish')).alwaysAllow).toBe(false);
+    // Allow with Auto-approve on: always-allow is set for that capability of
+    // this dapp, in the dapp's grant and in the shipped store alike.
+    await evalInGuest(window, url, publishOnce);
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await auto.check();
+    await window.locator('#dapp-sheet-approve').click();
+    await expect(sheet).toBeHidden();
+    await expect.poll(async () => (await row('swarm:publish')).alwaysAllow).toBe(true);
+    expect((await row('swarm:messaging')).alwaysAllow).toBe(false);
+    // The next publish asks nothing.
+    await expect.poll(() => evalInGuest(window, url, 'window.__p')).toBeTruthy();
+    await evalInGuest(window, url, publishOnce);
+    await expect.poll(() => evalInGuest(window, url, 'window.__p')).toBeTruthy();
+    await expect(sheet).toBeHidden();
 
     // The shipped store holds the projected grant and the key is connected.
     const shippedKey = `http://swarm.localhost:${port}`;
@@ -641,15 +751,29 @@ test.describe('window.dapp in the development realm', () => {
     );
     await expect(sheet).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#sidebar-swarm-connect')).toBeHidden();
-    await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(4);
+    // A later sheet: what it still holds apart from what it asks for.
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Permissions update');
+    await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText(
+      'is requesting additional permissions'
+    );
+    const existing = window.locator('[data-test="dapp-sheet-list-existing"] .dapps-perm');
+    await expect(existing).toHaveCount(1);
+    await expect(existing).toHaveAttribute('data-id', 'files:own');
+    // A held row is listed without the manifest's reason.
+    await expect(existing.locator('.dapps-perm-why')).toHaveCount(0);
+    await expect(window.locator('[data-test="dapp-sheet-list-requested"] .dapps-perm')).toHaveCount(4);
+    await expect(
+      window.locator('[data-test="dapp-sheet-list-requested"] .dapps-perm-why')
+    ).toHaveCount(4);
+    await expect(window.locator('.dapps-sheet-heading .dapps-tag')).toHaveText('new');
     // The sheet waits for the user: nothing else settles it.
     await window.waitForTimeout(6000);
     expect(await evalInGuest(window, url, 'window.__a')).toBeUndefined();
     await window.locator('#dapp-sheet-reject').click();
     expect(await evalInGuest(window, url, 'window.__a')).toBe(4001);
 
-    // A fresh document asks again. On a later sheet new rows start unticked
-    // (§6.5); ticking them and Add connects the key.
+    // A fresh document asks again. On a later sheet, as on every sheet, the
+    // rows asked for start on (§6.5); Add connects the key.
     await navigate(window, url);
     await waitForGuest(electronApp, url);
     await evalInGuest(
@@ -659,18 +783,93 @@ test.describe('window.dapp in the development realm', () => {
     );
     await expect(sheet).toBeVisible({ timeout: 10000 });
     const rowTicks = window.locator(
-      '#dapp-sheet-rows .dapps-sheet-row input[type="checkbox"]:not([data-role])'
+      '[data-test="dapp-sheet-list-requested"] input[data-role="grant"]'
     );
     await expect(rowTicks).toHaveCount(4);
-    for (let i = 0; i < 4; i++) {
-      await expect(rowTicks.nth(i)).not.toBeChecked();
-      await rowTicks.nth(i).check();
-    }
+    for (let i = 0; i < 4; i++) await expect(rowTicks.nth(i)).toBeChecked();
     await window.locator('#dapp-sheet-approve').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__a')).toBe('connected');
     expect(
       await window.evaluate((k) => window.swarmPermissions.getPermission(k), shippedKey)
     ).toBeTruthy();
+  });
+
+  test('Radicle per-call prompts are asked in the pane: a seed, an unseed of a hand-seeded repository, a signed write', async ({
+    electronApp,
+    window,
+  }) => {
+    test.setTimeout(90000);
+    await allowRealHttp(electronApp);
+    const url = `http://radicle.localhost:${port}/`;
+    const rid = 'rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5';
+    const sheet = window.locator('#sidebar-dapp-sheet');
+    const shipped = window.locator('#sidebar-radicle-consent');
+    await addDapp(electronApp, window, url, [{ id: 'radicle:signing' }]);
+    // A later sheet for the other row: the signing grant the first one
+    // projected into the Radicle store survives it.
+    await addDapp(electronApp, window, url, [{ id: 'radicle:signing' }, { id: 'radicle:node' }]);
+    const call = (code) =>
+      evalInGuest(
+        window,
+        url,
+        `window.__r = undefined; ${code}.then(() => { window.__r = "ok"; }, (e) => { window.__r = e.code + " " + (e.data && e.data.reason); }); "sent"`
+      );
+    const rows = window.locator('[data-test="dapp-percall-facts"] .dapps-kv-row');
+
+    await call(`window.radicle.request({ method: "radicle_seed", params: { rid: "${rid}" } })`);
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await expect(shipped).toBeHidden();
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Confirm seeding');
+    await expect(rows).toHaveText([
+      'ProviderRadicle',
+      'ActionSeed a repository',
+      `Repository${rid}`,
+      'Auto-approvei',
+    ]);
+    await expect(window.locator('[data-test="dapp-percall-auto"]')).not.toBeChecked();
+    await window.locator('#dapp-sheet-reject').click();
+    await expect.poll(() => evalInGuest(window, url, 'window.__r')).toBe('4001 undefined');
+
+    // providers/radicle.md §3: no dapp's seed is recorded against this
+    // repository, so its unseed is never auto-approvable: no such row.
+    await call(`window.radicle.request({ method: "radicle_unseed", params: { rid: "${rid}" } })`);
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await expect(rows).toHaveText([
+      'ProviderRadicle',
+      'ActionStop seeding a repositoryi',
+      `Repository${rid}`,
+    ]);
+    await expect(window.locator('[data-test="dapp-percall-auto"]')).toHaveCount(0);
+    await rows.nth(1).locator('.dapps-info').click();
+    await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
+      'You seeded this repository yourself, so stopping it always asks.'
+    );
+    await window.locator('#dapp-sheet-reject').click();
+    await expect.poll(() => evalInGuest(window, url, 'window.__r')).toBe('4001 undefined');
+
+    // A signed write: every parameter, the text whole, and that it cannot be recalled.
+    await call(
+      `window.radicle.request({ method: "radicle_createIssue", params: { rid: "${rid}", title: "A bug", description: "Line one\\nLine two", labels: ["bug"] } })`
+    );
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await expect(shipped).toBeHidden();
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Confirm issue');
+    await expect(rows).toHaveText([
+      'ProviderRadicle',
+      'ActionOpen an issuei',
+      `Repository${rid}`,
+      'TitleA bug',
+      'Labelsbug',
+      'Auto-approvei',
+    ]);
+    await expect(window.locator('[data-test="dapp-percall-content"]')).toHaveText('Line one\nLine two');
+    await rows.nth(1).locator('.dapps-info').click();
+    await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toContainText(
+      'Writes can’t be recalled once announced.'
+    );
+    await window.locator('#dapp-sheet-reject').click();
+    await expect.poll(() => evalInGuest(window, url, 'window.__r')).toBe('4001 undefined');
+    await expect(sheet).toBeHidden();
   });
 
   test('details page: per-capability pause and revoke, then Remove dapp', async ({
@@ -757,13 +956,27 @@ test.describe('window.dapp in the development realm', () => {
       )
     ).toBe('4100 unauthorized');
 
-    // Remove: the confirm names the bytes and keeps shared files by default.
+    // Remove: asked in the dApps pane. The sheet names what goes, under each
+    // provider, and keeps shared files by default.
     await page.locator('#d-remove').click();
-    await expect(page.locator('#rc-body')).toContainText('0 B in its safe (0 keys)');
-    await expect(page.locator('#rc-body')).toContainText('1 B in private files (1)');
-    await expect(page.locator('#rc-body')).toContainText('1 B in shared files (1)');
-    await expect(page.locator('#rc-shared')).not.toBeChecked();
-    await page.locator('#rc-ok').click();
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Remove dApp');
+    await expect(window.locator('[data-test="dapp-remove-table"] .dapps-kv-row')).toHaveText([
+      'ActionDelete dApp & data',
+      'Safe0 keys0 B',
+      'Files1 private file1 B',
+      'Files1 shared file1 B',
+    ]);
+    await expect(window.locator('[data-test="dapp-remove-safe"]')).toBeChecked();
+    await expect(window.locator('[data-test="dapp-remove-private"]')).toBeDisabled();
+    await expect(window.locator('[data-test="dapp-remove-shared"]')).not.toBeChecked();
+    await expect(window.locator('[data-test="dapp-remove-shared"]')).toBeEnabled();
+    await expect(window.locator('[data-test="dapp-remove-warning"]')).toHaveText(
+      'Deleted data cannot be recovered. Make sure to export any important data from this dApp’s details page before continuing.'
+    );
+    await expect(window.locator('#dapp-sheet-reject')).toHaveText('Cancel');
+    await expect(window.locator('#dapp-sheet-approve')).toHaveText('Remove');
+    await window.locator('#dapp-sheet-approve').click();
     await expect(page.locator('#launcher')).toBeVisible();
     await expect(page.locator('[data-test="dapp-tile"]')).toHaveCount(0);
     expect((await evalInGuest(window, url, 'window.dapp.getCapabilities()')).capabilities).toEqual(
@@ -780,7 +993,7 @@ test.describe('window.dapp in the development realm', () => {
 // waits — the indicator and the pane say so — until that tab is looked at,
 // and switching away hides the sheet again without settling the request.
 test.describe('the consent sheet is bound to its tab', () => {
-  test('a background request waits until its tab is active; the remove intent opens the §8.4 confirm', async ({
+  test('a background request waits until its tab is active; the remove intent asks in the pane (§8.4)', async ({
     electronApp,
     window,
   }) => {
@@ -814,7 +1027,7 @@ test.describe('the consent sheet is bound to its tab', () => {
     await expect(sheet).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-key')).toHaveText(`dev:files:${port}`);
     await expect(window.locator('#dapp-sheet-approve')).toHaveText('Add');
-    await expect(window.locator('#dapp-sheet-reject')).toHaveText("Don't add");
+    await expect(window.locator('#dapp-sheet-reject')).toHaveText('Decline');
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-colour', 'orange');
 
     // Switching away hides it; the request still waits.
@@ -830,18 +1043,25 @@ test.describe('the consent sheet is bound to its tab', () => {
     await expect.poll(() => evalInGuest(window, files, 'window.__done')).toBe('ok');
 
     // The details page survives a key it does not know, and the remove
-    // intent (what the key-change warning's Remove opens) brings up the
-    // §8.4 confirm with the dapp named.
+    // intent asks its window for the §8.4 Remove dApp sheet, with the dapp
+    // named; Cancel (or Back) leaves the dapp and the page as they were.
     await navigate(window, `freedom://dapps/${encodeURIComponent(`dev:nothing:${port}`)}`);
     const page = await pageFor(electronApp, '/pages/dapps.html');
     await expect(page.locator('[data-test="dapp-missing"]')).toBeVisible();
     await navigate(window, `freedom://dapps/${encodeURIComponent(`dev:files:${port}`)}/remove`);
     await expect(page.locator('#d-key')).toHaveText(`dev:files:${port}`);
-    await expect(page.locator('#remove-confirm')).toBeVisible();
-    await expect(page.locator('#rc-title')).toContainText('Remove');
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Remove dApp');
+    await expect(window.locator('#dapp-sheet-key')).toHaveText(`dev:files:${port}`);
     await expect(page.locator('#d-allowance')).toBeVisible();
-    await page.locator('#rc-cancel').click();
-    await expect(page.locator('#remove-confirm')).toBeHidden();
+    await window.locator('#dapp-sheet-back').click();
+    await expect(sheet).toBeHidden();
+    await expect(page.locator('#d-key')).toHaveText(`dev:files:${port}`);
+    // Asked once: the page's own Remove dApp button asks again.
+    await page.locator('#d-remove').click();
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Remove dApp');
+    await window.locator('#dapp-sheet-reject').click();
+    await expect(sheet).toBeHidden();
     await expect(page.locator('#d-key')).toHaveText(`dev:files:${port}`);
   });
 });

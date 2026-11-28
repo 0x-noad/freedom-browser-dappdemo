@@ -136,6 +136,7 @@
         <section id="d-wallet" class="hidden" data-test="dapp-section-wallet"></section>
 
         <footer class="details-footer" data-test="dapp-section-remove">
+          <button type="button" class="btn" id="d-export">Export its data…</button>
           <button type="button" class="btn danger" id="d-remove">Remove dApp</button>
         </footer>
       </div>
@@ -176,26 +177,6 @@
       </div>
       <div class="log-sessions dlog" id="log-sessions" data-test="log-sessions"></div>
     </main>
-
-    <div id="remove-confirm" class="modal hidden" role="dialog" aria-modal="true">
-      <div class="modal-card">
-        <h2 id="rc-title">Remove dApp</h2>
-        <p id="rc-body"></p>
-        <label class="check"
-          ><input type="checkbox" id="rc-shared" />
-          <span id="rc-shared-label">Also remove its shared files</span></label
-        >
-        <label class="check" id="rc-unseed-row"
-          ><input type="checkbox" id="rc-unseed" />
-          <span id="rc-unseed-label">Also stop seeding its repositories</span></label
-        >
-        <div class="modal-actions">
-          <button type="button" class="btn" id="rc-export">Export its data first…</button>
-          <button type="button" class="btn" id="rc-cancel">Cancel</button>
-          <button type="button" class="btn danger" id="rc-ok">Remove</button>
-        </div>
-      </div>
-    </div>
 
     <script src="scripts/dapp-log-view.js"></script>
     <script src="scripts/dapps.js"></script>

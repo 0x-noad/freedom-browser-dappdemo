@@ -11,6 +11,7 @@
 import { getPermissionKey } from './dapp-provider.js';
 import { getDisplayUrlForWebview, isTabAgentOwned } from './tabs.js';
 import { isAddedDapp } from './dapps-tab.js';
+import { promptPerCall } from './dapps-percall.js';
 import { trackGuestMainFrame, isFromGuestMainFrame } from './guest-main-frame.js';
 import {
   showRadicleConnect,
@@ -100,7 +101,9 @@ async function approveWrite(webview, permissionKey, method, params, show) {
   } catch (err) {
     // SPEC §6.12: a call the user refused on its prompt is an entry in the
     // dapp activity log; main names the dapp and the target (never a body).
-    if (err?.code === 4001 && !err.busy && isAddedDapp(permissionKey) && window.dapps?.noteRefused) {
+    // A prompt that was busy, or withdrawn with its document, was not answered.
+    const refused = err?.code === 4001 && !err.busy && !err.unanswered;
+    if (refused && isAddedDapp(permissionKey) && window.dapps?.noteRefused) {
       const names = {};
       for (const k of ['rid', 'issueId', 'patchId'])
         if (typeof params?.[k] === 'string') names[k] = params[k];
@@ -108,7 +111,7 @@ async function approveWrite(webview, permissionKey, method, params, show) {
     () => {}
   );
     }
-    if (custody && err?.code === 4001 && !err.busy) {
+    if (custody && refused) {
       throw {
         ...ERRORS.UNAUTHORIZED,
         message: 'Declined on a tab Freedom Agent holds',
@@ -182,8 +185,13 @@ async function handleRadicleRequest(webview, request) {
       if (!autoApproved) {
         const showApproval =
           method === 'radicle_seed' ? showRadicleSeedApproval : showRadicleUnseedApproval;
+        // SPEC §6.2: an added dapp's seed and unseed are asked in the dApps
+        // pane (dapps-percall.js); main decides whether Auto-approve is
+        // offered, never for a repository the user seeded by hand.
         await approveWrite(webview, permissionKey, method, params, () =>
-          showApproval(permissionKey, params?.rid ?? '', webview, { userSeeded })
+          isAddedDapp(permissionKey)
+            ? promptPerCall(guestIdOf(webview), 'radicle', method, params)
+            : showApproval(permissionKey, params?.rid ?? '', webview, { userSeeded })
         );
       }
       assertSameDocument();
@@ -218,7 +226,9 @@ async function handleRadicleRequest(webview, request) {
             !(await window.radiclePermissions.getAutoApprove(permissionKey, 'signing')));
         if (prompted) {
           await approveWrite(webview, permissionKey, method, params, () =>
-            showRadicleSignedWriteApproval(permissionKey, method, params, webview, { agentHeld })
+            isAddedDapp(permissionKey)
+              ? promptPerCall(guestIdOf(webview), 'radicle', method, params)
+              : showRadicleSignedWriteApproval(permissionKey, method, params, webview, { agentHeld })
           );
           assertSameDocument();
         }

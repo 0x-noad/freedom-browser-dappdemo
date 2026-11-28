@@ -64,12 +64,12 @@ test('an update notice hides with its tab, returns with it, and goes when the ta
   const sheet = window.locator('#sidebar-dapp-sheet');
   const title = window.locator('#dapp-sheet-title');
   await review.click();
-  await expect(title).toHaveText('dApp updated');
+  await expect(title).toHaveText('Update');
   await front(window, other);
   await expect(sheet).toBeHidden();
   await front(window, url);
   await expect(sheet).toBeVisible();
-  await expect(title).toHaveText('dApp updated');
+  await expect(title).toHaveText('Update');
 
   // Back keeps it pending; closed by the user, it does not return by itself.
   await window.locator('#dapp-sheet-back').click();
@@ -80,7 +80,7 @@ test('an update notice hides with its tab, returns with it, and goes when the ta
 
   // A request from another tab is drawn there, and the notice is back here.
   await review.click();
-  await expect(title).toHaveText('dApp updated');
+  await expect(title).toHaveText('Update');
   await newTab(window, electronApp, asking);
   await evalInGuest(
     window,
@@ -92,7 +92,7 @@ test('an update notice hides with its tab, returns with it, and goes when the ta
   await window.locator('#dapp-sheet-approve').click();
   await expect.poll(() => evalInGuest(window, asking, 'window.__g')).toBe('ok');
   await front(window, url);
-  await expect(title).toHaveText('dApp updated');
+  await expect(title).toHaveText('Update');
   await expect(sheet).toBeVisible();
 
   // The tab leaves the dapp: the notice goes with it.

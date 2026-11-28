@@ -66,10 +66,18 @@ const loadProvider = async (options = {}) => {
   const execute = jest.fn(async () => ({ result: 'ok' }));
   let providerEventHandler = null;
 
+  // SPEC §6.2: a per-call action of a dapp added through window.dapp is asked
+  // in the dApps pane, by main's prompt (dapps-percall.js).
+  const dapps = {
+    perCallPrompt: jest.fn(async () => ({ result: { approved: true, autoApprove: false } })),
+    noteRefused: jest.fn(async () => true),
+  };
+
   global.window = {
     electronAPI: {
     },
     addEventListener: jest.fn(),
+    ...(options.addedDapp ? { dapps } : {}),
     radiclePermissions: permissions,
     radicleProvider: {
       execute,
@@ -126,6 +134,7 @@ const loadProvider = async (options = {}) => {
     consentMocks,
     permissions,
     execute,
+    dapps,
     emitProviderEvent: (event) => providerEventHandler(event),
   };
 };
@@ -191,25 +200,37 @@ describe('radicle-provider', () => {
       });
     });
 
-    test('a dapp added through window.dapp is prompted per write with the content', async () => {
-      const { webview, sendRequest, consentMocks, execute } = await loadProvider({
+    test('a dapp added through window.dapp is prompted per write with the content, in the dApps pane', async () => {
+      const { sendRequest, consentMocks, execute, dapps } = await loadProvider({
         permission: { origin: 'https://app.example' },
         signingGrant: true,
         addedDapp: true,
       });
-      const params = { rid: 'rad:zExample', title: 'Bug', description: 'Steps' };
+      const params = { rid: 'rad:zExample', title: 'Bug', description: 'Steps', labels: ['bug'] };
 
       sendRequest({ id: 14, method: 'radicle_createIssue', params });
       await flushMicrotasks();
 
       expect(consentMocks.showRadicleSigningApproval).not.toHaveBeenCalled();
-      expect(consentMocks.showRadicleSignedWriteApproval).toHaveBeenCalledWith(
-        'https://app.example',
-        'radicle_createIssue',
-        params,
-        webview,
-        { agentHeld: false }
-      );
+      expect(consentMocks.showRadicleSignedWriteApproval).not.toHaveBeenCalled();
+      // Every parameter main signs with is on the prompt.
+      expect(dapps.perCallPrompt).toHaveBeenCalledWith(41, {
+        provider: 'radicle',
+        method: 'radicle_createIssue',
+        rid: 'rad:zExample',
+        view: {
+          title: 'Confirm issue',
+          wants: 'wants to open an issue as you',
+          action: 'Open an issue',
+          facts: [
+            { label: 'Repository', value: 'rad:zExample', mono: true },
+            { label: 'Title', value: 'Bug' },
+            { label: 'Labels', value: 'bug' },
+          ],
+          contentLabel: 'Description',
+          content: 'Steps',
+        },
+      });
       expect(execute).toHaveBeenCalledWith('radicle_createIssue', params, 'https://app.example', {
         webContentsId: 41,
         approval: 'user',
@@ -307,29 +328,53 @@ describe('radicle-provider', () => {
     });
 
     test.each([
-      ['radicle_createIssue', 'showRadicleSignedWriteApproval', { title: 'Bug' }],
-      ['radicle_seed', 'showRadicleSeedApproval', { rid: 'rad:zExample' }],
-      ['radicle_unseed', 'showRadicleUnseedApproval', { rid: 'rad:zExample' }],
-    ])('refusing %s of an added dapp on an Agent-held tab is agent_custody', async (method, prompt, params) => {
+      ['radicle_createIssue', { title: 'Bug' }],
+      ['radicle_seed', { rid: 'rad:zExample' }],
+      ['radicle_unseed', { rid: 'rad:zExample' }],
+    ])('refusing %s of an added dapp on an Agent-held tab is agent_custody', async (method, params) => {
       const held = { permission: { origin: 'https://app.example' }, signingGrant: true, addedDapp: true, agentOwnedTabId: 3 };
-      const declined = { code: 4001, message: 'User rejected the request' };
-      const refuse = async (options, err) => {
-        const { webview, sendRequest, consentMocks, execute } = await loadProvider(options);
-        consentMocks[prompt].mockRejectedValue(err);
+      const declined = { code: 4001, message: 'User rejected the request', data: { reason: 'user_rejected' } };
+      const refuse = async (options, error) => {
+        const { webview, sendRequest, consentMocks, execute, dapps } = await loadProvider(options);
+        dapps.perCallPrompt.mockResolvedValue({ error });
         sendRequest({ id: 15, method, params });
         await flushMicrotasks();
         expect(execute).not.toHaveBeenCalled();
-        return webview.send.mock.calls.at(-1)[1].error;
+        // The pane asks: none of the shipped screens is drawn for an added dapp.
+        for (const shown of Object.values(consentMocks)) expect(shown).not.toHaveBeenCalled();
+        return { error: webview.send.mock.calls.at(-1)[1].error, dapps };
       };
-      expect(await refuse(held, declined)).toEqual({
+      const onAgentTab = await refuse(held, declined);
+      expect(onAgentTab.error).toEqual({
         code: 4100,
         message: 'Declined on a tab Freedom Agent holds',
         data: { reason: 'agent_custody' },
       });
-      // Another prompt being up is no answer of the user's, and off the
-      // Agent's tab a refusal is the prompt's own.
-      expect((await refuse(held, { ...declined, busy: true })).code).toBe(4001);
-      expect((await refuse({ ...held, agentOwnedTabId: undefined }, declined)).code).toBe(4001);
+      expect(onAgentTab.dapps.noteRefused).toHaveBeenCalledTimes(1);
+      // A prompt withdrawn with its document is no answer of the user's, and
+      // off the Agent's tab a refusal is the prompt's own.
+      const withdrawn = await refuse(held, { ...declined, data: { reason: 'navigated' } });
+      expect(withdrawn.error.code).toBe(4001);
+      expect(withdrawn.dapps.noteRefused).not.toHaveBeenCalled();
+      expect((await refuse({ ...held, agentOwnedTabId: undefined }, declined)).error.code).toBe(4001);
+    });
+
+    test('a site without a dapp record keeps the shipped seed prompt', async () => {
+      const { webview, sendRequest, consentMocks, execute } = await loadProvider({
+        permission: { origin: 'https://app.example' },
+      });
+      sendRequest({ id: 16, method: 'radicle_seed', params: { rid: 'rad:zExample' } });
+      await flushMicrotasks();
+      expect(consentMocks.showRadicleSeedApproval).toHaveBeenCalledWith(
+        'https://app.example',
+        'rad:zExample',
+        webview,
+        { userSeeded: false }
+      );
+      expect(execute).toHaveBeenCalledWith('radicle_seed', { rid: 'rad:zExample' }, 'https://app.example', {
+        webContentsId: 41,
+        approval: 'user',
+      });
     });
 
     test('disclosing the identity on an Agent-held tab stays on the grant', async () => {

@@ -1419,6 +1419,10 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   dappsRemove: guardDappsPage('dappsRemove', (key, removeShared, unseed) =>
     ipcRenderer.invoke('dapps:remove', { key, removeShared, unseed })
   ),
+  // §8.4: asks this page's window for the Remove dApp sheet in the dApps pane.
+  dappsRequestRemove: guardDappsPage('dappsRequestRemove', (key) =>
+    ipcRenderer.invoke('dapps:request-remove', key)
+  ),
   dappsRadicleUnseed: guardDappsPage('dappsRadicleUnseed', (key, rid) =>
     ipcRenderer.invoke('dapps:radicle-unseed', { key, rid })
   ),

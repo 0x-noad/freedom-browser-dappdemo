@@ -251,7 +251,7 @@ test.describe('live window.dapp on ipfs:// and ipns://', () => {
 
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 15_000 });
-      await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.0.1');
+      await expect(window.locator('[data-test="dapp-notice-version"]')).toContainText('1.0.0 → 1.0.1');
       await window.locator('#dapp-sheet-approve').click();
       await expect.poll(listOwn, { timeout: 15_000 }).toBe('resolved');
       const after = await evalInActiveWebview(window, 'window.dapp.getManifest()');

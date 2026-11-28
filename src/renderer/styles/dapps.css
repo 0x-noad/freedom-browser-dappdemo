@@ -1,5 +1,7 @@
-/* Dapps pane, consent sheet and the d indicator (SPEC.md §10; lib/dapps-ui.js).
-   Tokens only; a plain first pass of the layout. */
+/* dApps pane, sheet, notices, prompts and the indicator (SPEC.md §10;
+   lib/dapps-ui.js, lib/dapps-sheet.js). Tokens only. The pane, its screens
+   and everything drawn on the sheet follow the agreed boards (docs/dapps.md,
+   "After the agreed mocks"). */
 
 /* ---- the state colours (§10.1) ----
    One attribute carries a state's colour to whatever shows it: the indicator,
@@ -114,28 +116,33 @@
   color: var(--muted);
 }
 
+/* A small pill beside a name or under a key (the "Beta" pill of the start page). */
 .dapps-tag {
   display: inline-block;
+  padding: 1px 7px;
   font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
+  font-weight: 500;
+  line-height: 1.25;
   color: var(--muted);
-  margin-left: 6px;
-  vertical-align: middle;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
 }
 
-.dapps-tag[data-kind='dev'] {
-  border-color: var(--dapp-state-yellow);
-  color: var(--dapp-state-yellow);
+.dapps-tag[data-kind='signed'],
+.dapps-tag[data-kind='new'] {
+  color: var(--dapp-ok);
+  border-color: var(--dapp-ok);
 }
 
-.dapps-tag[data-kind='signed'] {
-  border-color: var(--secure-fg);
-  color: var(--secure-fg);
+.dapps-tag[data-kind='unsigned'] {
+  color: var(--dapp-state-red);
+  border-color: color-mix(in srgb, var(--dapp-state-red) 50%, transparent);
+}
+
+.dapps-tag[data-kind='agent'] {
+  color: var(--dapp-state-blue);
+  border-color: color-mix(in srgb, var(--dapp-state-blue) 60%, transparent);
 }
 
 /* §10.8: the DEV tag, beside a `dev:` dApp's name wherever it is shown and on
@@ -400,26 +407,6 @@
 
 .dapps-link:hover {
   text-decoration: underline;
-}
-
-/* The sheet's facts (a custody prompt's label and value pairs). */
-.dapps-summary-grid {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 12px;
-  margin: 0 0 10px;
-  font-size: 12px;
-}
-
-.dapps-summary-grid dt {
-  color: var(--muted);
-}
-
-.dapps-summary-grid dd {
-  margin: 0;
-  color: var(--text);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 /* ---- sections (§10.2): five headers that fold ---- */
@@ -778,229 +765,893 @@ button.dapps-tile:hover {
   font-family: var(--font-mono);
 }
 
-/* ---- sheet (§6.5) ---- */
-.dapps-sheet-header {
+/* ---- the sheet: consent, notices and every prompt drawn in the pane
+        (SPEC §6.5, §5.3–§5.7, §6.2, §8.4, §9.2; lib/dapps-sheet.js).
+        One gap between every group; a note an (i) opens sits close under
+        its line. ---- */
+.dapps-sheet-content {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 0 16px;
+  padding: 16px 14px;
 }
 
-.dapps-sheet-key {
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.dapps-sheet-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.dapps-sheet-row {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 10px;
-  align-items: start;
-}
-
-.dapps-sheet-row[data-ungrantable='true'] {
-  opacity: 0.6;
-}
-
-.dapps-sheet-row input[type='checkbox'] {
-  margin-top: 3px;
-}
-
-.dapps-sheet-row-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.dapps-sheet-row-provider {
-  font-size: 11px;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-
-.dapps-sheet-row-why,
-.dapps-sheet-row-disclosure {
-  grid-column: 2;
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.4;
-}
-
-.dapps-sheet-row-disclosure {
-  color: var(--warning-fg);
-}
-
-.dapps-sheet-row-always {
-  grid-column: 2;
+/* The header: icon left, then name, what the sheet is about, key and tags. */
+.dapps-who {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text);
+  gap: 12px;
+  margin-bottom: 20px;
 }
 
-.dapps-sheet-notes {
-  margin-top: 12px;
+.dapps-who[hidden] {
+  display: none;
+}
+
+.dapps-who .dapps-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.dapps-who-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dapps-who-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dapp-text-strong);
+}
+
+.dapps-who-name > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dapps-who-name .dapps-dev-tag {
+  flex: none;
+}
+
+.dapps-who-sub {
   font-size: 12px;
   color: var(--muted);
-  line-height: 1.5;
 }
 
-.dapps-sheet-notes .dapps-note-warning {
-  color: var(--danger);
+.dapps-who-sub[hidden],
+.dapps-tags[hidden] {
+  display: none;
 }
 
-.dapps-sheet-removed {
-  text-decoration: line-through;
-}
-
-.dapps-diff-refs {
+.dapps-who-key {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: 11px;
-  word-break: break-all;
+  color: var(--muted);
 }
 
-.dapps-sheet-actions {
+.dapps-who-key > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dapps-tags {
   display: flex;
-  gap: 12px;
-  margin-top: 24px;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
-.dapps-sheet-reject-btn,
-.dapps-sheet-approve-btn {
-  flex: 1;
-  padding: 10px 16px;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
+/* A small icon-only button (copy) in muted ink. */
+.dapps-iconbtn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
   cursor: pointer;
-  border: 1px solid transparent;
 }
 
-.dapps-sheet-reject-btn {
-  background: var(--toolbar);
-  color: var(--text);
-  border-color: var(--border);
-}
-
-.dapps-sheet-reject-btn:hover {
+.dapps-iconbtn:hover,
+.dapps-iconbtn.copied {
+  color: var(--accent);
   background: var(--hover);
 }
 
-.dapps-sheet-approve-btn {
+.dapps-iconbtn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dapps-sheet-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.dapps-sheet-body > * {
+  margin: 0 0 20px;
+}
+
+.dapps-sheet-body > [hidden] {
+  display: none;
+}
+
+/* A list's heading, in small capitals; a tag or an (i) may follow its words. */
+.dapps-sheet-body > .dapps-sheet-heading {
+  margin-bottom: 8px;
+}
+
+.dapps-sheet-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.dapps-sheet-heading .dapps-tag {
+  margin-left: 6px;
+  letter-spacing: 0;
+  text-transform: lowercase;
+}
+
+.dapps-sheet-heading .dapps-info {
+  margin-left: 5px;
+  vertical-align: -2px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* What an (i) of the sheet opens: close under the line it explains. */
+.dapps-sheet-body > .dapps-note-inline,
+.dapps-sheet-body > .dapps-sheet-caption {
+  margin-top: -12px;
+}
+
+/* The note of a heading's own (i) sits between the heading and its list. */
+.dapps-sheet-body > .dapps-sheet-heading + .dapps-note-inline {
+  margin: -2px 0 14px;
+}
+
+.dapps-sheet-caption {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dapps-note .dapps-iconbtn {
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  vertical-align: -4px;
+}
+
+.dapps-note .dapps-iconbtn svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* SPEC §11 N12: manifest text is the author's words, set apart from the
+   host's: italics, in quotes, behind a light bar. */
+.dapps-author-text {
+  font-style: italic;
+}
+
+.dapps-author-text::before,
+.dapps-perm-why::before {
+  content: '\201C';
+}
+
+.dapps-author-text::after,
+.dapps-perm-why::after {
+  content: '\201D';
+}
+
+.dapps-description {
+  padding: 2px 0 2px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  border-left: 3px solid var(--dapp-quote-bar);
+}
+
+/* A provider's tag: its icon and name, in the provider's colour. */
+.dapps-provider {
+  --dapp-pc: var(--dapp-state-grey);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 13px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--dapp-pc);
+}
+
+.dapps-provider[data-provider='safe'] {
+  --dapp-pc: var(--dapp-provider-safe);
+}
+
+.dapps-provider[data-provider='files'] {
+  --dapp-pc: var(--dapp-provider-files);
+}
+
+.dapps-provider[data-provider='swarm'] {
+  --dapp-pc: var(--dapp-provider-swarm);
+}
+
+.dapps-provider[data-provider='radicle'] {
+  --dapp-pc: var(--dapp-provider-radicle);
+}
+
+.dapps-provider svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+/* The permission list: one bordered row each. The tag on its own line, then
+   the capability in words with the toggle on its right, then the reason. */
+.dapps-perm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dapps-perm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  padding: 10px 11px;
+  background: var(--dapp-row-bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.dapps-perm > * {
+  grid-column: 1 / -1;
+}
+
+.dapps-perm > .dapps-provider {
+  grid-row: 1;
+  margin-bottom: -1px;
+}
+
+.dapps-perm > .dapps-perm-text {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.dapps-perm > .dapps-switch {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  margin-top: -1px;
+}
+
+.dapps-perm-text {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--dapp-text-strong);
+}
+
+.dapps-perm-text code {
+  font-family: var(--font-mono);
+}
+
+.dapps-perm-tail {
+  white-space: nowrap;
+}
+
+.dapps-perm-text .dapps-info {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.dapps-perm-why {
+  display: block;
+  padding-left: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  font-style: italic;
+  color: var(--muted);
+  border-left: 2px solid var(--dapp-quote-bar);
+}
+
+.dapps-perm > .dapps-note {
+  margin: 2px 0 0;
+}
+
+/* A row that is no longer held: struck, with no toggle. */
+.dapps-perm.gone {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dapps-perm.gone > .dapps-provider {
+  margin-bottom: 4px;
+}
+
+.dapps-perm.gone > .dapps-perm-text {
+  grid-row: auto;
+}
+
+.dapps-perm-text s {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* The chrome's pill toggle (toggle-switch.css) at the sheet's size. Its
+   input covers the pill, so the switch itself takes the click. */
+.toggle-switch.dapps-switch {
+  width: 34px;
+  height: 20px;
+}
+
+.toggle-switch.dapps-switch .toggle-slider {
+  border-radius: 10px;
+}
+
+.toggle-switch.dapps-switch .toggle-slider::before {
+  width: 14px;
+  height: 14px;
+}
+
+.toggle-switch.dapps-switch input:checked + .toggle-slider::before {
+  transform: translateX(14px);
+}
+
+.toggle-switch.dapps-switch input {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.toggle-switch.dapps-switch input:disabled {
+  cursor: not-allowed;
+}
+
+.toggle-switch.dapps-switch input:disabled + .toggle-slider {
+  opacity: 0.5;
+}
+
+/* The bordered label and value table of a notice or a prompt (the sidebar's
+   Confirm Transaction box). */
+.dapps-kv {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.dapps-kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: 13px;
+}
+
+.dapps-kv-row + .dapps-kv-row {
+  border-top: 1px solid var(--border);
+}
+
+.dapps-kv-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: 60%;
+  color: var(--muted);
+}
+
+.dapps-kv-label > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dapps-kv-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.dapps-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.dapps-kv-ok,
+.dapps-copyv {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dapps-kv-ok {
+  gap: 6px;
+}
+
+.dapps-kv-ok svg {
+  width: 14px;
+  height: 14px;
+  color: var(--dapp-ok);
+}
+
+.dapps-copyv {
+  gap: 2px;
+  margin-right: -4px;
+}
+
+/* The warning boxes (the approval callouts of sidebar.css): amber for the
+   consequence of what is being confirmed, red for a build that cannot be
+   trusted or read. The sign is in the markup. */
+.dapps-warn {
+  --dapp-wc: var(--dapp-warn);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  background: color-mix(in srgb, var(--dapp-wc) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dapp-wc) 30%, transparent);
+  border-radius: 8px;
+}
+
+.dapps-warn[data-kind='red'] {
+  --dapp-wc: var(--dapp-state-red);
+  border-color: color-mix(in srgb, var(--dapp-wc) 35%, transparent);
+}
+
+.dapps-warn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--dapp-wc);
+}
+
+/* One box, a sign lined up with each issue. */
+.dapps-warn.list {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.dapps-warn.list.long {
+  gap: 10px;
+}
+
+.dapps-warn-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dapps-warn.list svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* A preview of content: monospace on the page colour, scrolling in its own height. */
+.dapps-pre {
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--dapp-term-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* The storage allowance slider (providers/files.md §8.8): it starts from the
+   current allowance. A native range input lies over the drawn track. */
+.dapps-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 12px;
+}
+
+.dapps-slider-value {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--dapp-text-strong);
+}
+
+.dapps-slider-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dapps-slider-track {
+  position: relative;
+  height: 6px;
+  margin: 0 8px;
+  border-radius: 3px;
+  background: var(--border);
+}
+
+.dapps-slider-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
   background: var(--accent);
+}
+
+.dapps-slider-thumb {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  /* theme-literal: the thumb's white face, on the accent ring in both themes */
+  background: #fff;
+  border: 3px solid var(--accent);
+  transform: translate(-50%, -50%);
+  /* theme-literal: drop shadow under the thumb */
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.dapps-slider-input {
+  position: absolute;
+  left: -9px;
+  right: -9px;
+  top: -8px;
+  width: calc(100% + 18px);
+  height: 22px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.dapps-slider-ticks {
+  position: relative;
+  height: 28px;
+  margin: 8px 8px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dapps-slider-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.dapps-slider-ticks span:first-child {
+  transform: none;
+  text-align: left;
+}
+
+.dapps-slider-ticks span:last-child:not(:first-child) {
+  transform: translateX(-100%);
+  text-align: right;
+}
+
+.dapps-slider-ticks small {
+  display: block;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.dapps-slider-ticks .on {
+  font-weight: 600;
+  color: var(--dapp-text-strong);
+}
+
+/* Remove dApp (§8.4): provider tag, figures centred, checkbox on the right. */
+.dapps-remove-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.dapps-remove-row.locked {
+  cursor: default;
+}
+
+.dapps-remove-provider {
+  display: inline-flex;
+}
+
+.dapps-remove-what {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+  text-align: center;
+}
+
+.dapps-remove-size {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.dapps-remove-size::before {
+  content: '·';
+  margin-right: 6px;
+}
+
+.dapps-check {
+  appearance: none;
+  position: relative;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+  border: 1px solid var(--dapp-check-edge);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.dapps-check:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.dapps-check:checked::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  /* theme-literal: fixed contrast pair, the tick on the filled accent box */
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.dapps-check:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* The two buttons at the sheet's foot (the approvals' pair of sidebar.css):
+   one filled accent primary, one outlined; destructive is outlined danger. */
+.dapps-sheet-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.dapps-sheet-btn {
+  flex: 1;
+  padding: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--toolbar);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dapps-sheet-btn[hidden] {
+  display: none;
+}
+
+.dapps-sheet-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.dapps-sheet-btn[data-kind='primary'] {
+  background: var(--accent);
+  border-color: var(--accent);
   /* theme-literal: fixed contrast pair on the filled accent button */
   color: #fff;
 }
 
-.dapps-sheet-approve-btn:hover:not(:disabled) {
+.dapps-sheet-btn[data-kind='primary']:hover:not(:disabled) {
+  background: var(--accent);
   opacity: 0.9;
+}
+
+.dapps-sheet-btn[data-kind='danger'] {
+  color: var(--danger);
+  background: transparent;
+  border-color: var(--danger);
+}
+
+.dapps-sheet-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A button that opens a new tab carries the arrow. */
+.dapps-sheet-btn svg {
+  width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+
+.dapps-sheet-after:not(:empty) {
+  margin-top: 20px;
+}
+
+/* ---- the unlock prompt (§6.11): the approvals' origin block, then Touch ID
+        where the device has it, the password, Cancel and Unlock ---- */
+[data-kind='unlock'] .dapps-sheet-content {
+  padding: 20px 16px;
+}
+
+[data-kind='unlock'] .dapps-sheet-body > * {
+  margin: 0;
+}
+
+.dapps-origin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 8px 0 20px;
+}
+
+.dapps-origin .dapps-icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 14px;
+  border-radius: 16px;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.dapps-origin .dapps-icon svg {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+}
+
+.dapps-origin-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dapps-origin-sub {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.dapps-wide-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--toolbar);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dapps-wide-btn:hover {
+  background: var(--hover);
+}
+
+.dapps-wide-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+[data-kind='unlock'] .dapps-sheet-body > .dapps-or {
+  margin: 14px 0;
+}
+
+.dapps-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dapps-or::before,
+.dapps-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.dapps-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--dapp-term-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.dapps-input::placeholder {
+  color: var(--muted);
+}
+
+[data-kind='unlock'] .dapps-sheet-body > .dapps-unlock-error {
+  margin-top: 8px;
+}
+
+.dapps-unlock-error {
+  font-size: 12px;
+  color: var(--danger);
+}
+
+[data-kind='unlock'] .dapps-sheet-actions {
+  margin-top: 8px;
+}
+
+[data-kind='unlock'] .dapps-sheet-btn {
+  padding: 14px;
+  font-size: 14px;
 }
 
 /* Tabs the setup view hides (Nodes and Settings need an identity). */
 .sidebar-tab.hidden {
   display: none;
-}
-
-/* §6.5: the key, truncated for a raw reference, with the full key one click away. */
-.dapps-sheet-key-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.dapps-sheet-key-row .dapps-sheet-key {
-  flex: 1;
-  min-width: 0;
-}
-
-.dapps-copy-btn {
-  flex: none;
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.dapps-copy-btn:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-/* §4.2: the manifest asks for a newer host; shown, never blocking. */
-.dapps-needs-newer {
-  color: var(--warning-fg);
-}
-
-/* SPEC §11 N12: manifest text is the author's words, set apart from the host's. */
-.dapps-author-text {
-  font-style: italic;
-}
-.dapps-author-text::before {
-  content: '\201C';
-}
-.dapps-author-text::after {
-  content: '\201D';
-}
-.dapps-description {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--text-secondary, inherit);
-}
-.dapps-tag[data-kind='needs-newer'] {
-  background: color-mix(in srgb, var(--warning-fg) 18%, transparent);
-}
-
-/* SPEC §4.6: the unsigned warning in the sheet header. */
-.dapps-unsigned {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--danger);
-}
-/* SPEC §9.2: the content of a write on a tab Freedom Agent holds. */
-.dapps-custody-content {
-  margin: 8px 0;
-  padding: 8px;
-  max-height: 240px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-/* providers/files.md §8.8: the storage prompt's presets. */
-.dapps-storage-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0;
-}
-.dapps-storage-preset {
-  font: inherit;
-  font-size: 13px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.dapps-storage-preset:hover {
-  border-color: var(--accent, currentColor);
 }
 
 /* ---- the two screens (SPEC §6.11, §10.7): the create identity screen while no

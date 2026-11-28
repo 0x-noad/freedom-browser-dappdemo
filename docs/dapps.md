@@ -15,14 +15,15 @@ granted access on one consent sheet in the Dapps sidebar pane.
 | Safe provider (`dapp-safe/`: one encrypted key-value store per dapp)                        | `src/main/dapps/safe-service.js`                                                                                                                                             |
 | Files provider (`dapp-files/`: one encrypted pool, files marked shared or private)          | `src/main/dapps/files-service.js`, `files-worker.js`, `cid.js`, `mime-sniff.js`, `file-names.js`                                                                             |
 | Decrypted exports with an `index.json`                                                      | `src/main/dapps/dapp-export.js`                                                                                                                                              |
-| Prompts drawn by the chrome, one per window                                                | `src/main/dapps/prompt-broker.js`, `src/renderer/lib/dapps-ui.js`                                                                                                            |
+| Prompts drawn by the chrome, one per window                                                | `src/main/dapps/prompt-broker.js`, `src/renderer/lib/dapps-ui.js`; the sheet's parts in `dapps-sheet.js`; what a per-call prompt says of a call in `dapps-percall.js`         |
+| The release a manifest's `minSpecVersion` needs                                            | `src/main/dapps/host-releases.js`                                                                                                                                            |
 | The state of a tab and of a dapp away from its tab (six colours, thirteen states)          | `src/main/dapps/dapp-state.js` (pure; `core.js` gathers the facts)                                                                                                           |
 | Dismissed standing notes (`dapp-ui.json`)                                                  | `src/main/dapps/ui-store.js`, `src/renderer/lib/dapps-notes.js`                                                                                                              |
 | Shipped-provider integration (Swarm, Radicle, wallet)                                      | `src/main/dapps/shipped-providers.js`; hooks in `src/main/swarm/swarm-provider-ipc.js`, `src/main/swarm/permission-manifests.js`, `src/main/radicle/radicle-provider-ipc.js` |
 | Page shim (`window.dapp`) and the internal pages' API                                      | `src/main/webview-preload.js` (`DAPP_INJECT_SOURCE`, `freedomAPI.dapps*` / `files*`)                                                                                         |
 | Chrome bridge                                                                              | `src/main/preload.js` (`window.dapps`)                                                                                                                                       |
 | Freedom Agent's shared-pool tools (`dapp_files_list` / `read` / `add`)                     | `src/main/dapps/agent-files.js`, `src/main/agent/pi-dapp-files-tools.js`; wired in `src/main/agent/freedom-agent-service.js`                                                 |
-| Dapps tab under the shipped prompt screens; Swarm permission screen hand-off               | `src/renderer/lib/dapps-tab.js`; callers in `wallet/swarm-connect.js`, `radicle-consent.js`, `wallet/permission-manage.js`                                                   |
+| The added keys the Swarm and Radicle chrome paths consult; Swarm permission screen hand-off | `src/renderer/lib/dapps-tab.js`; callers in `swarm-provider.js`, `radicle-provider.js`, `wallet/permission-manage.js`                                                       |
 | Surfaces                                                                                   | Dapps pane and sheet in `src/renderer/index.html` + `styles/dapps.css`; `src/renderer/pages/dapps.html` (launcher and details), `files.html` (explorer)                      |
 | Capability registry                                                                        | `src/main/dapps/registry.json` (a copy of the specification's)                                                                                                               |
 
@@ -36,6 +37,8 @@ granted access on one consent sheet in the Dapps sidebar pane.
   `safe:changed`).
 - Main → chrome: `dapps:prompt` with a token; chrome answers with
   `dapps:prompt-answer`. One sheet per window; a sheet dies with its tab.
+  Kinds: `consent`, `storage`, `unlock`, `create-identity`, `custody-write`,
+  `custody-safe-read`, `per-call`, `remove`.
 - Chrome and the internal pages read and change grants over `dapps:*`
   (allow-listed per page in `src/main/ipc-sender-policy.js`).
 
@@ -483,6 +486,121 @@ look; only their wording and what the changes below needed was touched.
 - **Data for the pages**: `tileFor().state` and `realm`, `summary().dev`,
   `devSummary` on `dapps:files-list` (the development pool's usage).
 
+## After the agreed mocks (2026-11-28): stage 2, the sheet, the notices and every prompt
+
+Built from the agreed boards `S4-Sheet`, `R2-06A` to `R2-11A`, `Prompt-Unlock`,
+`R2-13A`, `R2-14D`, `R2-21A` and `R2-16R` (FEEDBACK rows 90–92, 98–108, 111).
+Where a board and the spec differ the board was followed. The pages (stage 3)
+keep their first-pass look; the details page lost its on-page remove confirm
+and gained an **Export its data…** button beside **Remove dApp**.
+
+- **One sub-screen** (`#sidebar-dapp-sheet`): the chrome's sub-screen header;
+  a header naming the dApp (icon, name with the **DEV** tag for a `dev:` dApp,
+  a line saying what the sheet is about, the key with a copy button, tags:
+  signed or unsigned, the version, **Agent in control**); a body built by
+  `dapps-sheet.js` from what main sent (a provider's tag, a permission row
+  with its toggle, a list under a heading, the label and value table, the
+  warning boxes, the content block, the allowance slider, the Remove dApp
+  table); two buttons. Every sheet ignores its buttons for 500 ms after it
+  appears, as the shipped approvals do (`PROMPT_ARM_DELAY_MS`).
+- **The consent sheet** (§6.5). Main sends each row with `group`
+  (`requested` or `existing`), `on`, `locked`, and `isNew`; the renderer
+  paints them. A first sheet is one list, **Requested permissions**, each
+  row tagged with its provider, its toggle **on**, the manifest's `why`
+  beneath and the registry's disclosure behind an (i). A later sheet is
+  titled **Permissions update**: **Existing permissions** is every row the
+  dApp holds (the ones the request did not name too), on, without the `why`;
+  switched off, a row is revoked on the answer. **Requested permissions**,
+  with a green "new" tag, is what it asks for and does not hold. A held row
+  left on is not written again, so its always-allow and its pause stay; a
+  row asked for with another scope and switched off keeps what is held.
+  Footer **Decline** / **Add**. There is no always-allow on a sheet: an
+  answer that carries one is granted without it (`applyAdd`), and the
+  provider's `sheetNote` (the postage line) is no longer sent.
+- **Sheet edges** (§4.2, §4.3, §4.6). An unsigned dApp has a red
+  **unsigned** tag and, after the list, one amber box with a line per issue:
+  "Not signed by its author", then the marker for a manifest that asks for a
+  newer specification. `host-releases.js` keeps the host's own releases with
+  the specVersion each implements: the marker is "Requires Freedom Browser
+  v<release>^" when the table names a release with that specification and
+  "Requires Freedom BrowserSpec v<n>." when it does not (always, today: a
+  build knows no release newer than itself). The **Update Freedom** state's
+  helper is the same function. A row of a provider this host does not have
+  is tagged **Other** under the warning sign, reads the manifest's capability
+  name, and has only its toggle disabled (off, `locked`); its (i) names the
+  provider. A first sheet lists the manifest's such rows whether or not the
+  request named them.
+- **The update notice** (§5.3): titled **Update**; a table with Version,
+  Signing ("Same key" with a check, "New key, endorsed by the previous",
+  "Not signed") and Build (the new reference shortened, with a copy button;
+  its (i) opens "Was <previous>"); **Requested permissions**, on (the user
+  switches off what they refuse; OK grants the rest, without always-allow);
+  **Relinquished permissions**, struck. **Decline** / **OK**. Where a changed
+  scope resets an always-allow the table says "Auto-approve: turned off".
+- **Error reading this dApp** (§5.6), for a missing or an invalid manifest: a
+  red box saying which, "Permissions: kept, unused", "Auto-approve: turned
+  off", the validation errors, and two buttons: **Dismiss** (acknowledges,
+  as OK did) and **Settings ↗** (the details page, in a new tab).
+- **Signing key changed** (§5.7): the red warning and **Revoked
+  permissions**, the grants the change withdrew (kept in `pending.revoked`
+  when the notice is raised), struck. **Remove…** asks on the Remove dApp
+  sheet; **Re-add** as before, with a red box under the buttons when the old
+  data cannot be set aside.
+- **The storage prompt** (files.md §8.8): **More storage**; a table with
+  Provider, Action "Increase storage", the file and what is used; a slider
+  whose first stop is the current allowance and whose others are the figures
+  main offered, resting on the smallest that fits; **Reject** / **Allow**
+  (disabled while the slider is on the current allowance).
+- **The unlock prompt** (§6.11) is drawn on the sheet, not on the wallet's
+  Unlock Vault screen: the dApp's icon, "Unlock your identity", "for <key>",
+  Touch ID where the device has it, the password, **Cancel** / **Unlock**.
+  The pane's own Unlock and the widening controls use it too (a padlock, and
+  the control's label in place of the key). Back is Cancel. A Swarm feed or
+  signing write of an added dApp asks for the unlock through
+  `dapps:await-unlock` (main's broker, bound to the tab) before its own
+  prompt. Sites without a dApp record keep the wallet's screen.
+- **Agent custody prompts** (§9.2): **Write a file** (Provider, Action,
+  File, Type, Size, Visibility, the content, "First 2,000 of n characters."),
+  **Safe write** (Provider, Action with an (i) saying the Agent cannot see
+  the key or the value, Size) and **Safe read** (Provider, Action "Read
+  values" with an (i) on how long the answer holds, and the two-sentence
+  warning). **Reject** / **Allow**. The answer to a Safe read still ends
+  with the document as well as with the hold.
+- **Per-call prompts** (§6.2). For a dApp added through `window.dapp`, the
+  chrome's Swarm and Radicle paths no longer draw the shipped approval
+  screens: `swarm-provider.js` and `radicle-provider.js` work out what the
+  call says of itself (`dapps-percall.js`: a title, the action, the facts, a
+  signed write's text whole) and ask main over `dapps:per-call-prompt`. Main
+  names the dApp from the tab, finds the capability from the registry's
+  method lists, and raises a `per-call` prompt: a table with **Provider**,
+  **Action** (the capability's disclosure behind its (i)), the facts and an
+  **Auto-approve** row with a toggle, off. **Reject** / **Allow**. Allow
+  with the toggle on sets always-allow for that capability of that dApp in
+  the grant and in the shipped store, logs it, and needs the vault open (a
+  dismissed unlock runs the call once and leaves it off). No Auto-approve
+  row on a tab Freedom Agent holds, nor for `radicle_unseed` of a repository
+  no dApp's seed is recorded against (radicle.md §3). A site without a dApp
+  record keeps upstream's screens unchanged. `projectGrants` no longer
+  re-grants a connection the key already has: that reset the Radicle signing
+  grant, the seed records and the auto-approve flags when a later sheet
+  added one row.
+- **Remove dApp** (§8.4) is asked in the pane. A details page asks its
+  window through `dapps:request-remove` (`freedomAPI.dappsRequestRemove`),
+  the key-change warning through `window.dapps.requestRemove`; main builds
+  the sheet (`removeModel`): one table, **Action: Delete dApp & data**, then
+  a row per thing deleted, provider tag, figures, checkbox. Safe keys,
+  private files, a previous build and a previous identity's safe are ticked
+  and locked; its shared files and stopping the seeding of its repositories
+  are unticked. **Cancel** / **Remove**; the removal is
+  `removeDappWithAnswers`, as before. `freedom://dapps/<key>/remove` asks
+  for the sheet once.
+- **Standing note**: "You can update permissions at any time in this dApp's
+  settings." on the consent sheets and the update notice, through
+  `standingNote('permissions-settings', …)`.
+- **Tokens** (`variables.css`): `--dapp-provider-safe|files|swarm|radicle`,
+  `--dapp-text-strong`, `--dapp-quote-bar`, `--dapp-row-bg`,
+  `--dapp-check-edge`, `--dapp-ok`, `--dapp-warn`.
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in
@@ -517,7 +635,7 @@ the summary lands in `test-results/dapps-suite.md`.
   `test-dapps/_tools/bee-dev-shim.js`, so the whole Swarm write battery runs
   unattended with no postage. Radicle signed writes are covered on the
   isolated node.
-- The shipped Radicle seed and unseed prompts name the RID only, not the
+- The Radicle seed and unseed prompts name the RID only, not the
   repository's name (providers/radicle.md §9.1); the Agent's `dapp_files_read`
   returns text inline only up to 256 KiB and attaches larger text files.
 - Not automated: the pane prompt for an Agent add and a Radicle write from a
@@ -540,9 +658,12 @@ the summary lands in `test-results/dapps-suite.md`.
 - Upstream has no Settings-page list of Swarm or Radicle grants; the per-site
   Swarm permission screen (Wallet tab → Manage) is where SPEC.md §10.6's
   hand-off to the details page lives.
-- Styling of the sheet, the notices and prompts, the launcher, the details
-  page and the explorer is a plain first pass (the pane and its two screens
-  follow the agreed boards).
+- Styling of the launcher, the details page and the explorer is a plain
+  first pass (the pane, its two screens, the sheet, the notices and the
+  prompts follow the agreed boards).
+- The marker "Requires Freedom Browser v<release>^" cannot appear until a
+  later build's `host-releases.js` names a release with a newer
+  specification; this build always prints the specification's number.
 
 Implementation feedback on the specification itself is kept in
 `FreedomBrowserDappSpec/FEEDBACK.md`.
