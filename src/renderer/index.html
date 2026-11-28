@@ -617,14 +617,14 @@
               id="dapp-indicator"
               class="icon-btn input-action-btn dapp-indicator hidden"
               type="button"
-              aria-label="dApp"
-              title="dApp"
-              data-state="grey"
+              aria-label="Not a dApp"
+              title="Not a dApp"
+              data-state="not-a-dapp"
+              data-colour="grey"
               data-test="dapp-indicator"
             >
-              <!-- The label dApp, d alone on a narrow bar: this site is a dapp (SPEC.md §10.1) -->
+              <!-- The label dApp, d alone on a narrow bar, in the colour of the tab's state (SPEC.md §10.1) -->
               <span class="dapp-indicator-letter" aria-hidden="true"><span class="dapp-indicator-d">d</span><span class="dapp-indicator-rest">App</span></span>
-              <span class="dapp-indicator-waiting" aria-hidden="true"></span>
             </button>
             <button
               id="permission-indicator"
@@ -2352,29 +2352,47 @@
                  in the setup view too. -->
             <!-- Dapps Tab Panel (SPEC.md §10.2; lib/dapps-ui.js) -->
               <div id="tab-dapps" class="tab-panel hidden" data-test="tab-dapps">
+                <!-- SPEC §10.7: while no identity vault exists the pane shows this
+                     screen and nothing else; no prompt is drawn over it. -->
+                <section class="dapps-screen" id="dapps-identity-screen" data-test="dapps-identity-screen" hidden>
+                  <svg class="dapps-screen-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m10.8 12.2 9.2-9.2" /><path d="m17 6 3 3" /><path d="m14 9 2 2" /></svg>
+                  <h3 class="dapps-screen-title">Identity needed</h3>
+                  <p class="dapps-screen-text">Create an identity to use dApps</p>
+                  <button type="button" class="dapps-btn primary" id="dapps-identity-screen-btn" data-test="dapps-identity-screen-btn">Create identity</button>
+                  <button type="button" class="dapps-link" id="dapps-identity-import" data-test="dapps-identity-import">Import a recovery phrase</button>
+                </section>
                 <!-- SPEC §6.11, §10.7: before the first unlock of a session the pane
                      shows this screen and nothing else; prompts are drawn over it. -->
-                <section class="dapps-unlock-screen" id="dapps-unlock-screen" data-test="dapps-unlock-screen" hidden>
-                  <h2 class="dapps-unlock-title">Unlock to use dapps</h2>
-                  <p class="dapps-unlock-text">Dapps wait for your identity to be unlocked. Until then no dapp is connected and nothing here opens.</p>
+                <section class="dapps-screen" id="dapps-unlock-screen" data-test="dapps-unlock-screen" hidden>
+                  <svg class="dapps-screen-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                  <h3 class="dapps-screen-title">Locked</h3>
+                  <p class="dapps-screen-text">Unlock your identity to use dApps</p>
                   <button type="button" class="dapps-btn primary" id="dapps-unlock-screen-btn" data-test="dapps-unlock-screen-btn">Unlock</button>
                 </section>
                 <div id="dapps-open" class="dapps-open">
-                <section class="dapps-banner" id="dapps-banner" data-test="dapps-banner">
-                  <div class="dapps-banner-head">
-                    <span class="dapps-dot" id="dapps-banner-dot"></span>
-                    <span class="dapps-banner-state" id="dapps-banner-state">This site is not a dapp</span>
-                  </div>
-                  <div class="dapps-banner-body hidden" id="dapps-banner-body">
-                    <div class="dapps-identity">
-                      <span class="dapps-icon" id="dapps-banner-icon"></span>
-                      <div class="dapps-identity-text">
-                        <div class="dapps-key" id="dapps-banner-key"></div>
-                        <div class="dapps-name" id="dapps-banner-name"></div>
-                      </div>
+                <!-- SPEC §10.1, §10.2: the fronted tab's state: its colour, its exact
+                     label, its helper line and its one action; for a dApp, its key,
+                     name and three buttons. -->
+                <section class="dapps-banner" id="dapps-banner" data-test="dapps-banner" data-colour="grey" data-state="not-a-dapp" aria-label="This tab">
+                  <div class="dapps-banner-id hidden" id="dapps-banner-body">
+                    <span class="dapps-icon" id="dapps-banner-icon" aria-hidden="true"></span>
+                    <div class="dapps-id-text">
+                      <span class="dapps-key" id="dapps-banner-key"></span>
+                      <span class="dapps-name" id="dapps-banner-name"></span>
                     </div>
-                    <ul class="dapps-provider-lines" id="dapps-banner-lines"></ul>
-                    <div class="dapps-banner-actions" id="dapps-banner-actions"></div>
+                    <div class="dapps-ibtns" id="dapps-banner-actions">
+                      <button type="button" class="dapps-ibtn" id="dapps-banner-details" data-test="dapps-banner-details" aria-label="Details" title="Details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6" /><path d="m20 4-9 9" /><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></svg></button>
+                      <button type="button" class="dapps-ibtn" id="dapps-banner-pause" data-test="dapps-banner-pause" aria-label="Pause" title="Pause"><svg data-icon="pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg><svg data-icon="play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M7 5v14l11-7z" /></svg></button>
+                      <button type="button" class="dapps-ibtn" id="dapps-banner-files" data-test="dapps-banner-files" aria-label="Files" title="Files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg></button>
+                    </div>
+                  </div>
+                  <div class="dapps-banner-state-row">
+                    <span class="dapps-dot" id="dapps-banner-dot" aria-hidden="true"></span>
+                    <div class="dapps-banner-text">
+                      <span class="dapps-banner-label" id="dapps-banner-state" data-test="dapps-banner-label">Not a dApp</span>
+                      <span class="dapps-banner-help" id="dapps-banner-help" data-test="dapps-banner-help" hidden></span>
+                    </div>
+                    <button type="button" class="dapps-go" id="dapps-banner-go" data-test="dapps-banner-go" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7" /><path d="M8 7h9v9" /></svg></button>
                   </div>
                 </section>
                 <!-- SPEC §10.2: five sections under collapsible headers; each one's
@@ -2382,71 +2400,88 @@
                 <section class="dapps-section" data-section="summary" id="dapps-summary">
                   <button type="button" class="dapps-section-header" aria-expanded="true" aria-controls="dapps-section-summary" data-test="dapps-header-summary">
                     <span class="dapps-section-title">Summary</span>
+                    <svg class="dapps-section-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
                   <div class="dapps-section-body" id="dapps-section-summary">
-                    <dl class="dapps-summary-grid" id="dapps-summary-grid"></dl>
-                    <!-- SPEC §10.2: whether the identity vault is locked, with Unlock; Create identity before one exists. -->
-                    <p class="dapps-warning" id="dapps-identity-line" data-test="dapps-identity" hidden></p>
-                    <div class="dapps-links">
-                      <button type="button" class="dapps-link-btn" id="dapps-open-launcher">Open freedom://dapps</button>
-                      <button type="button" class="dapps-link-btn" id="dapps-open-files">Open freedom://files</button>
-                      <button type="button" class="dapps-link-btn" id="dapps-open-log" data-test="dapps-open-log">Open freedom://dapps/log</button>
+                    <!-- SPEC §10.2: three figures and nothing else; the first opens
+                         freedom://dapps and the third freedom://files. -->
+                    <div class="dapps-tiles" id="dapps-summary-grid" data-test="dapps-summary">
+                      <button type="button" class="dapps-tile" id="dapps-open-launcher" data-test="dapps-open-launcher" title="Open freedom://dapps"><span class="dapps-tile-k">Added dApps</span><span class="dapps-tile-v" id="dapps-figure-added" data-test="dapps-figure-added">0</span></button>
+                      <div class="dapps-tile"><span class="dapps-tile-k">Safe storage</span><span class="dapps-tile-v" id="dapps-figure-safe" data-test="dapps-figure-safe">0 B</span></div>
+                      <button type="button" class="dapps-tile wide" id="dapps-open-files" data-test="dapps-open-files" title="Open freedom://files"><span class="dapps-tile-k">Files storage</span><span class="dapps-tile-v" data-test="dapps-figure-files"><span id="dapps-figure-files">0 B</span> <small id="dapps-figure-cap">of 8 GB</small></span><span class="dapps-meter" aria-hidden="true"><i id="dapps-figure-meter"></i></span></button>
                     </div>
                   </div>
                 </section>
                 <section class="dapps-section" data-section="dapps" id="dapps-list-section">
                   <button type="button" class="dapps-section-header" aria-expanded="true" aria-controls="dapps-section-dapps" data-test="dapps-header-dapps">
-                    <span class="dapps-section-title">Dapps</span>
+                    <span class="dapps-section-title">dApps</span>
+                    <svg class="dapps-section-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
                   <div class="dapps-section-body" id="dapps-section-dapps">
-                    <!-- SPEC §10.2: every added dapp by name, scrolling within its own height. -->
+                    <!-- SPEC §10.2: every added dApp by name, scrolling within its own height;
+                         a dot over each icon in the colour of the dApp's state. -->
                     <div class="dapps-list" id="dapps-list" data-test="dapps-list"></div>
                   </div>
                 </section>
                 <section class="dapps-section" data-section="log" id="dapps-log-section">
                   <button type="button" class="dapps-section-header" aria-expanded="true" aria-controls="dapps-section-log" data-test="dapps-header-log">
                     <span class="dapps-section-title">Session log</span>
+                    <svg class="dapps-section-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
                   <div class="dapps-section-body" id="dapps-section-log">
                     <!-- SPEC §10.2, §6.12: everything that has happened this session, oldest
-                         first with the newest in view, scrolling within its own height. -->
-                    <button type="button" class="dapps-link-btn" id="dapps-log-earlier" data-test="dapps-log-earlier" hidden>View previous session logs</button>
-                    <div class="dapps-log dlog" id="dapps-log" data-test="dapps-log"></div>
+                         first with the newest in view, scrolling within its own height. Its
+                         first line opens freedom://dapps/log when an earlier session is kept. -->
+                    <div class="dapps-term" id="dapps-term" role="log" aria-label="Session log">
+                      <button type="button" class="dapps-term-earlier" id="dapps-log-earlier" data-test="dapps-log-earlier" hidden>› view previous session logs</button>
+                      <div class="dapps-log dlog" id="dapps-log" data-test="dapps-log"></div>
+                    </div>
                   </div>
                 </section>
                 <section class="dapps-section" data-section="settings" id="dapps-settings">
                   <button type="button" class="dapps-section-header" aria-expanded="false" aria-controls="dapps-section-settings" data-test="dapps-header-settings">
                     <span class="dapps-section-title">Settings</span>
+                    <svg class="dapps-section-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
                   <div class="dapps-section-body" id="dapps-section-settings" hidden>
-                    <label class="dapps-toggle-row">
-                      <span>Freedom Agent can read the shared folder</span>
-                      <input type="checkbox" id="dapps-toggle-agent-read" />
-                    </label>
-                    <label class="dapps-toggle-row">
-                      <span>Freedom Agent can add to the shared folder</span>
-                      <input type="checkbox" id="dapps-toggle-agent-add" />
-                    </label>
+                    <div class="dapps-row">
+                      <span class="dapps-row-label">Agent can read shared files <button type="button" class="dapps-info" aria-expanded="false" aria-controls="dapps-note-agent" aria-label="About Freedom Agent and shared files" data-test="dapps-info-agent">i</button></span>
+                      <label class="toggle-switch"><input type="checkbox" id="dapps-toggle-agent-read" data-test="dapps-toggle-agent-read" aria-label="Agent can read shared files" /><span class="toggle-slider"></span></label>
+                    </div>
+                    <p class="dapps-note" id="dapps-note-agent" data-test="dapps-note-agent" hidden>Freedom Agent lists shared files by type and reads the ones it names. It never sees a private file or a safe. What it reads is in the session log.</p>
+                    <div class="dapps-row">
+                      <span class="dapps-row-label">Agent can add shared files</span>
+                      <label class="toggle-switch"><input type="checkbox" id="dapps-toggle-agent-add" data-test="dapps-toggle-agent-add" aria-label="Agent can add shared files" /><span class="toggle-slider"></span></label>
+                    </div>
                     <!-- providers/files.md §8.1: the pool cap. -->
-                    <label class="dapps-toggle-row">
-                      <span>Total dapp storage</span>
+                    <div class="dapps-row">
+                      <span class="dapps-row-label">Total dApp storage</span>
                       <span id="dapps-pool-cap-slot"></span>
-                    </label>
+                    </div>
+                    <!-- Standing info notes the user dismissed come back with Restore. -->
+                    <div class="dapps-row">
+                      <span class="dapps-row-label">Dismissed messages</span>
+                      <button type="button" class="dapps-btn small" id="dapps-restore-notes" data-test="dapps-restore-notes">Restore</button>
+                    </div>
                   </div>
                 </section>
                 <section class="dapps-section" data-section="developer" id="dapps-developer">
-                  <!-- SPEC §3.6, §10.2: the developer setting's only home; its tag shows on the header, collapsed or not. -->
+                  <!-- SPEC §3.6, §10.2, §10.8: the developer setting's only home; the DEV tag shows on the header while it is on, collapsed or not. -->
                   <button type="button" class="dapps-section-header" aria-expanded="false" aria-controls="dapps-section-developer" data-test="dapps-dev-group">
                     <span class="dapps-section-title">Developer settings</span>
-                    <span class="dapps-tag" data-kind="dev" id="dapps-dev-on-tag" data-test="dapps-dev-on-tag" hidden>Development realm on</span>
+                    <span class="dapps-dev-tag" id="dapps-dev-on-tag" data-test="dapps-dev-on-tag" title="The development realm is on" hidden>DEV</span>
+                    <svg class="dapps-section-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
                   <div class="dapps-section-body" id="dapps-section-developer" hidden>
-                    <label class="dapps-toggle-row">
-                      <span>Development realm</span>
-                      <input type="checkbox" id="dapps-toggle-dev" data-test="dapps-toggle-dev" />
-                    </label>
-                    <p class="dapps-help">Admits http://&lt;label&gt;.localhost:&lt;port&gt; pages as dapps, keyed <code>dev:&lt;label&gt;:&lt;port&gt;</code>, with their own data.</p>
-                    <button type="button" class="dapps-link-btn hidden" id="dapps-wipe-dev">Wipe dev data</button>
+                    <div class="dapps-row">
+                      <span class="dapps-row-label">Development realm <button type="button" class="dapps-info" aria-expanded="false" aria-controls="dapps-note-dev" aria-label="About the development realm" data-test="dapps-info-dev">i</button></span>
+                      <label class="toggle-switch"><input type="checkbox" id="dapps-toggle-dev" data-test="dapps-toggle-dev" aria-label="Development realm" /><span class="toggle-slider"></span></label>
+                    </div>
+                    <p class="dapps-note" id="dapps-note-dev" data-test="dapps-note-dev" hidden>Admits http://&lt;label&gt;.localhost:&lt;port&gt; pages as dApps, keyed <code>dev:&lt;label&gt;:&lt;port&gt;</code>, with their own data.</p>
+                    <div class="dapps-row" id="dapps-dev-row" data-test="dapps-dev-row" hidden>
+                      <span class="dapps-row-label" id="dapps-dev-figures" data-test="dapps-dev-figures"></span>
+                      <button type="button" class="dapps-btn danger" id="dapps-wipe-dev" data-test="dapps-wipe-dev">Wipe dev data</button>
+                    </div>
                   </div>
                 </section>
                 </div>
@@ -5130,7 +5165,7 @@
               <div
                 class="subscreen-header"
                 data-back="dapp-sheet-back"
-                data-title="Add dapp"
+                data-title="Add dApp"
                 data-title-id="dapp-sheet-title"
               ></div>
               <div class="subscreen-content">
@@ -5141,16 +5176,16 @@
                   </div>
                   <div class="dapps-sheet-tags" id="dapp-sheet-tags"></div>
                   <!-- SPEC §4.6, §6.5: an unsigned dapp carries this wherever its signing state is named. -->
-                  <p class="dapps-note-warning dapps-unsigned" id="dapp-sheet-unsigned" data-test="dapp-sheet-unsigned" hidden>This dapp is not signed by its author.</p>
+                  <p class="dapps-note-warning dapps-unsigned" id="dapp-sheet-unsigned" data-test="dapp-sheet-unsigned" hidden>This dApp is not signed by its author.</p>
                   <div class="dapps-identity">
                     <span class="dapps-icon" id="dapp-sheet-icon"></span>
                     <div class="dapps-identity-text">
-                      <div class="dapps-name dapps-author-text" id="dapp-sheet-name" title="The dapp's own words"></div>
+                      <div class="dapps-name dapps-author-text" id="dapp-sheet-name" title="The dApp's own words"></div>
                       <div class="dapps-version" id="dapp-sheet-version"></div>
                     </div>
                   </div>
                   <!-- SPEC §6.5, §11 N12: the manifest description, as the author's words. -->
-                  <p class="dapps-description dapps-author-text" id="dapp-sheet-description" data-test="dapp-sheet-description" title="The dapp's own words" hidden></p>
+                  <p class="dapps-description dapps-author-text" id="dapp-sheet-description" data-test="dapp-sheet-description" title="The dApp's own words" hidden></p>
                   <p class="dapps-help" id="dapp-sheet-intro"></p>
                 </div>
                 <div class="dapps-sheet-rows" id="dapp-sheet-rows" data-test="dapp-sheet-rows"></div>
@@ -5291,12 +5326,12 @@
               <div class="subscreen-content">
                 <div class="perms-site" id="swarm-perms-site">site.eth</div>
                 <div class="perms-section hidden" id="swarm-perms-dapp-section" data-test="swarm-perms-dapp-section">
-                  <div class="perms-section-header">Managed in Dapps</div>
+                  <div class="perms-section-header">Managed in dApps</div>
                   <p class="dapps-help">
-                    <span id="swarm-perms-dapp-name"></span> is an added dapp. Its Swarm access, along with
+                    <span id="swarm-perms-dapp-name"></span> is an added dApp. Its Swarm access, along with
                     everything else it was granted, is managed on its details page.
                   </p>
-                  <button type="button" class="dapps-link-btn" id="swarm-perms-dapp-open">Open dapp details</button>
+                  <button type="button" class="dapps-link-btn" id="swarm-perms-dapp-open">Open dApp details</button>
                 </div>
                 <div class="perms-section" data-dapp-managed="hide">
                   <div class="perms-toggle-row">

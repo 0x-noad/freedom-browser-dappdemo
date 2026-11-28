@@ -6,7 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none';"
     />
-    <title>Dapps</title>
+    <title>dApps</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -18,9 +18,16 @@
   <body>
     <!-- SPEC.md §6.11, §10.7: before the first unlock of a session the page shows this and nothing else. -->
     <main id="unlock" class="view unlock-screen hidden" data-test="dapps-page-unlock">
-      <h1>Unlock to use dapps</h1>
-      <p>Dapps wait for your identity to be unlocked. Until then no dapp is connected and nothing here opens.</p>
+      <h1>Unlock to use dApps</h1>
+      <p>dApps wait for your identity to be unlocked. Until then no dApp is connected and nothing here opens.</p>
       <button type="button" class="btn primary" id="unlock-btn" data-test="dapps-page-unlock-btn">Unlock</button>
+    </main>
+
+    <!-- SPEC.md §10.7: while no identity vault exists the page shows this and nothing else. -->
+    <main id="no-identity" class="view unlock-screen hidden" data-test="dapps-page-identity">
+      <h1>Identity needed</h1>
+      <p>Create an identity to use dApps</p>
+      <button type="button" class="btn primary" id="identity-btn" data-test="dapps-page-identity-btn">Create identity</button>
     </main>
 
     <!-- Launcher (SPEC.md §10.3) -->
@@ -40,10 +47,10 @@
           <rect x="3" y="14" width="7" height="7" rx="1" />
           <rect x="14" y="14" width="7" height="7" rx="1" />
         </svg>
-        Dapps
+        dApps
       </h1>
       <p class="subtitle">
-        Dapps you have added. Click a tile for its details.
+        dApps you have added. Click a tile for its details.
         <a href="#log" class="back-link" data-test="dapps-open-log">Session log</a>
       </p>
       <section id="tiles" class="tiles" data-test="dapps-tiles"></section>
@@ -64,28 +71,28 @@
           <rect x="3" y="14" width="7" height="7" rx="1" />
           <rect x="14" y="14" width="7" height="7" rx="1" />
         </svg>
-        <p>No dapps yet</p>
+        <p>No dApps yet</p>
       </div>
     </main>
 
     <!-- Details (SPEC.md §10.4) -->
     <main id="details" class="view hidden" data-test="dapp-details">
-      <a href="#" id="back-link" class="back-link">← All dapps</a>
+      <a href="#" id="back-link" class="back-link">← All dApps</a>
       <!-- The not-found state keeps the details markup below in place: the page
            is routed again on every dapps:changed, including the one a removal
            broadcasts before the removal resolves. -->
       <div id="d-missing" class="empty hidden" data-test="dapp-missing">
-        <p>No such dapp</p>
+        <p>No such dApp</p>
       </div>
       <div id="d-body">
         <!-- SPEC.md §10.4: a title bar, then sections: Dapp, one per provider, Wallet, Remove dapp. -->
         <header class="details-header" data-test="dapp-title-bar">
           <span class="big-icon" id="d-icon"></span>
           <div class="details-head-text">
-            <h1 id="d-name" class="author-text" title="The dapp's own words"></h1>
+            <h1 id="d-name" class="author-text" title="The dApp's own words"></h1>
             <div class="key" id="d-key"></div>
             <!-- §4.2, §11 N12: the manifest description, as the author's words. -->
-            <p class="description author-text" id="d-description" data-test="dapp-description" title="The dapp's own words"></p>
+            <p class="description author-text" id="d-description" data-test="dapp-description" title="The dApp's own words"></p>
             <div class="meta" id="d-meta"></div>
           </div>
           <div class="details-actions">
@@ -95,13 +102,13 @@
         <div id="d-pending" class="notice hidden"></div>
 
         <section id="d-dapp" data-test="dapp-section-dapp">
-          <h2 class="section-title">Dapp</h2>
+          <h2 class="section-title">dApp</h2>
           <dl class="facts" id="d-facts"></dl>
           <div class="rows">
             <div class="row" data-test="dapp-enabled-row">
               <div class="row-main">
                 <div class="row-title">Enabled</div>
-                <div class="row-help">Off pauses the whole dapp: its calls reject until it is on again; nothing is deleted.</div>
+                <div class="row-help">Off pauses the whole dApp: its calls reject until it is on again; nothing is deleted.</div>
               </div>
               <div class="row-controls">
                 <label><input type="checkbox" id="d-enabled" data-test="dapp-enabled" /> enabled</label>
@@ -129,22 +136,22 @@
         <section id="d-wallet" class="hidden" data-test="dapp-section-wallet"></section>
 
         <footer class="details-footer" data-test="dapp-section-remove">
-          <button type="button" class="btn danger" id="d-remove">Remove dapp</button>
+          <button type="button" class="btn danger" id="d-remove">Remove dApp</button>
         </footer>
       </div>
     </main>
 
     <!-- The session log's own page (SPEC.md §10.9): freedom://dapps/log. -->
     <main id="log" class="view hidden" data-test="dapps-log-page">
-      <a href="#" class="back-link" id="log-back">← All dapps</a>
+      <a href="#" class="back-link" id="log-back">← All dApps</a>
       <h1>Session log</h1>
       <p class="subtitle">
-        Everything your dapps did and everything that changed about them, by session. Entries are
+        Everything your dApps did and everything that changed about them, by session. Entries are
         kept for 90 days.
       </p>
       <div class="toolbar">
         <label class="inline"
-          >Dapp
+          >dApp
           <select id="log-filter-dapp" data-test="log-filter-dapp">
             <option value="">All</option>
           </select></label
@@ -153,7 +160,7 @@
           >Type
           <select id="log-filter-type" data-test="log-filter-type">
             <option value="">All</option>
-            <option value="visit">Dapp activity</option>
+            <option value="visit">dApp activity</option>
             <option value="change">Changes</option>
             <option value="agent">Freedom Agent</option>
             <option value="session">Session</option>
@@ -172,7 +179,7 @@
 
     <div id="remove-confirm" class="modal hidden" role="dialog" aria-modal="true">
       <div class="modal-card">
-        <h2 id="rc-title">Remove dapp</h2>
+        <h2 id="rc-title">Remove dApp</h2>
         <p id="rc-body"></p>
         <label class="check"
           ><input type="checkbox" id="rc-shared" />

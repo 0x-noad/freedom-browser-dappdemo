@@ -128,6 +128,9 @@ const DAPPS_PAGES_CHANNELS = [
   'dapps:files-purge-previous',
   'dapps:identity-state',
   'dapps:request-unlock',
+  'dapps:request-identity',
+  'dapps:notes',
+  'dapps:dismiss-note',
 ];
 
 // freedomAPI methods wrapped in guardInternal (plus the internal-page theme

@@ -43,7 +43,7 @@
     const ids = Object.keys(pubs);
     if (!ids.length) return 'local';
     return ids
-      .map((id) => `${providerName(id)}${pubs[id].verified ? '' : ' (dapp-reported)'}`)
+      .map((id) => `${providerName(id)}${pubs[id].verified ? '' : ' (dApp-reported)'}`)
       .join(', ');
   }
 
@@ -84,7 +84,7 @@
       dl.appendChild(ref);
       dl.appendChild(el('dt', null, 'Recorded'));
       dl.appendChild(
-        el('dd', null, `${fmtTime(rec.at)} · ${rec.verified ? 'verified by Freedom' : 'dapp-reported'}`)
+        el('dd', null, `${fmtTime(rec.at)} · ${rec.verified ? 'verified by Freedom' : 'dApp-reported'}`)
       );
       const link = PROVIDERS[id]?.link?.(rec.ref);
       if (link) {
@@ -116,7 +116,7 @@
     notice.replaceChildren();
     const text = {
       'no-identity':
-        'No identity yet: dapp files are kept under your identity, and nothing can be added until one exists.',
+        'No identity yet: dApp files are kept under your identity, and nothing can be added until one exists.',
       unavailable: 'The files store is damaged and could not be opened.',
     }[r.state];
     notice.classList.toggle('hidden', !text);
@@ -322,7 +322,7 @@
     $('pool-usage').textContent =
       `${fmtBytes(u.poolUsed)} of ${fmtBytes(u.poolCap)} used · ${u.poolCount} files`;
     $('pool-cap-line').textContent =
-      `${fmtBytes(u.poolCap)} cap · ${fmtBytes(u.poolUsed)} used · set in the dApps pane (Total dapp storage)`;
+      `${fmtBytes(u.poolCap)} cap · ${fmtBytes(u.poolUsed)} used · set in the dApps pane (Total dApp storage)`;
     renderAuthorOptions();
     render();
   }
@@ -331,7 +331,7 @@
     const shared = list.some((f) => f.visibility === 'shared');
     if (
       !window.confirm(
-        `Delete ${list.length === 1 ? list[0].name : `${list.length} files`}? This cannot be undone.${shared ? ' Dapps reading a shared file will see it disappear.' : ''}`
+        `Delete ${list.length === 1 ? list[0].name : `${list.length} files`}? This cannot be undone.${shared ? ' dApps reading a shared file will see it disappear.' : ''}`
       )
     )
       return;
@@ -369,7 +369,7 @@
       row.appendChild(ctl);
       box.appendChild(row);
     }
-    if (!list.length) box.appendChild(el('p', 'muted', 'No dapps added'));
+    if (!list.length) box.appendChild(el('p', 'muted', 'No dApps added'));
   }
 
   async function loadAgent() {
@@ -393,10 +393,13 @@
    */
   async function sealed() {
     const st = await api().dappsIdentityState().catch(() => null);
+    // §10.7: while no identity exists, the create identity screen instead.
+    const none = Boolean(st && !st.exists);
     const on = Boolean(st && st.exists && st.sealed);
+    $('no-identity').classList.toggle('hidden', !none);
     $('unlock').classList.toggle('hidden', !on);
-    $('explorer').classList.toggle('hidden', on);
-    return on;
+    $('explorer').classList.toggle('hidden', on || none);
+    return on || none;
   }
 
   async function refresh() {
@@ -428,7 +431,12 @@
     );
     $('delete-selected').addEventListener('click', () => confirmDelete(chosen()));
     $('unlock-btn').addEventListener('click', async () => {
-      await requestUnlock('Open your dapp files');
+      await requestUnlock('Open your dApp files');
+      refresh();
+    });
+    // §10.7: Create identity is the host's onboarding, opened by the chrome.
+    $('identity-btn').addEventListener('click', async () => {
+      await api().dappsRequestIdentity().catch(() => null);
       refresh();
     });
     $('open-log').addEventListener('click', (e) => {

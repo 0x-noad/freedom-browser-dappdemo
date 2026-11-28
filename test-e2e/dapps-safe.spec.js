@@ -157,7 +157,7 @@ test('the details page: keys without values, Delete, Export, Delete all, the log
   await section.locator('[data-test="safe-delete-all"]').click();
   await expect(section).toContainText('0 B of 64 MB · 0 keys');
   // The pane's figure follows (SPEC §10.2).
-  await expect(window.locator('#dapps-summary-grid')).toContainText('Safes0 B');
+  await expect(window.locator('#dapps-summary-grid')).toContainText('Safe storage0 B');
 });
 
 test('on a tab Freedom Agent holds: safe reads ask once, safe writes show no key, the answers hold', async ({
@@ -177,7 +177,7 @@ test('on a tab Freedom Agent holds: safe reads ask once, safe writes show no key
   await expect(sheet).toBeVisible({ timeout: 10000 });
   await expect(window.locator('#dapp-sheet-name')).toHaveText('Safe check');
   await expect(window.locator('[data-test="dapp-custody-warning"]')).toHaveText(
-    'Freedom Agent is in control of this tab and may see what this dapp reads from its Safe.'
+    'Freedom Agent is in control of this tab and may see what this dApp reads from its Safe.'
   );
   await expect(window.locator('#dapp-sheet-approve')).toHaveText('Allow');
   await expect(window.locator('#dapp-sheet-reject')).toHaveText("Don't allow");

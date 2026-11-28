@@ -95,6 +95,17 @@ export function showOnboarding() {
 }
 
 /**
+ * Show the onboarding modal on its import step: the dApps pane's create
+ * identity screen offers "Import a recovery phrase" beside Create identity
+ * (SPEC.md §10.7), which is the welcome step's own import link.
+ */
+export function showOnboardingImport() {
+  showStep('import');
+  modal.showModal();
+  document.getElementById('import-mnemonic')?.focus();
+}
+
+/**
  * Hide the onboarding modal
  */
 export function hideOnboarding() {

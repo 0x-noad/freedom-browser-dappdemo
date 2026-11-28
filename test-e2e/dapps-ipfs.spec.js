@@ -114,7 +114,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(window.locator('#dapp-sheet-intro')).toContainText('1.0.0 → 1.1.0');
     // SPEC §5.3: an unsigned dapp's notice opens with the changed-since sentence and the §4.6 warning.
     await expect(window.locator('#dapp-sheet-intro')).toContainText(
-      'This dapp has changed since you added it. This dapp is not signed by its author.'
+      'This dApp has changed since you added it. This dApp is not signed by its author.'
     );
     await window.locator('#dapp-sheet-approve').click();
     await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('resolved');
@@ -256,7 +256,13 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await navigate(window, url);
     await waitForGuest(electronApp, url);
     await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('4100 no_manifest');
-    await expect(window.locator('#dapps-banner-state')).toHaveText('Manifest missing');
+    // SPEC §10.1: red, with the exact label and neither helper line nor action.
+    await expect(window.locator('#dapps-banner-state')).toHaveText('Error reading this dApp');
+    await expect(window.locator('#dapps-banner')).toHaveAttribute('data-colour', 'red');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-colour', 'red');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('aria-label', 'Error reading this dApp');
+    await expect(window.locator('#dapps-banner-help')).toBeHidden();
+    await expect(window.locator('#dapps-banner-go')).toBeHidden();
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
     await expect(dappsPage.locator('[data-test="dapp-tile"] .badges')).toHaveText(
@@ -283,7 +289,8 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await navigate(window, url);
     await waitForGuest(electronApp, url);
     await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('4100 no_manifest');
-    await expect(window.locator('#dapps-banner-state')).toHaveText('Manifest invalid');
+    await expect(window.locator('#dapps-banner-state')).toHaveText('Error reading this dApp');
+    await expect(window.locator('#dapps-banner')).toHaveAttribute('data-colour', 'red');
     await navigate(window, 'freedom://dapps');
     const dappsPage2 = await pageFor(electronApp, '/pages/dapps.html');
     await expect(dappsPage2.locator('[data-test="dapp-tile"] .badges')).toHaveText(

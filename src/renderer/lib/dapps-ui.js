@@ -2,7 +2,8 @@
  * dApps pane, consent sheet and the dApp indicator (SPEC.md §6.5, §5.3, §5.7,
  * §10.1, §10.2). Main owns every decision (src/main/dapps/core.js); this
  * module draws what it is sent through `window.dapps` (src/main/preload.js)
- * and reports the user's answer. UI is a plain first pass.
+ * and reports the user's answer. The pane, its banner and its two screens
+ * follow the agreed boards (docs/dapps.md, "After the agreed mocks").
  */
 
 import { getActiveWebview, openInNewTabWithTarget } from './tabs.js';
@@ -12,10 +13,11 @@ import {
 } from './sidebar.js';
 import { walletState, registerScreenHider, hideAllSubscreens } from './wallet/wallet-state.js';
 import { showVaultUnlock, closeVaultUnlock } from './wallet/vault-unlock.js';
-import { showOnboarding } from './onboarding.js';
+import { showOnboarding, showOnboardingImport } from './onboarding.js';
 import { pushDebug } from './debug.js';
 import { formatBytes } from './wallet/wallet-utils.js';
 import { setAddedDappKeys, setDetailsOpener } from './dapps-tab.js';
+import { setDismissedNotes, refreshDismissedNotes, restoreNotes } from './dapps-notes.js';
 
 const api = () => window.dapps;
 
@@ -42,10 +44,10 @@ const truncateKey = (key) =>
 const monogram = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?';
 
 // SPEC §4.6: the one warning an unsigned dapp carries wherever its signing state is named.
-const UNSIGNED_WARNING = 'This dapp is not signed by its author.';
+const UNSIGNED_WARNING = 'This dApp is not signed by its author.';
 // SPEC §9.2, verbatim.
 const SAFE_READ_WARNING =
-  'Freedom Agent is in control of this tab and may see what this dapp reads from its Safe.';
+  'Freedom Agent is in control of this tab and may see what this dApp reads from its Safe.';
 
 /** SPEC §4.2: the host is older than the manifest's minSpecVersion. */
 const needsNewerLine = (minSpecVersion) =>
@@ -95,45 +97,37 @@ function openInternal(url) {
 // Indicator (§10.1)
 // ---------------------------------------------------------------------------
 
-/** §6.11: the vault exists and has not been unlocked once this session. */
-const sealedState = (state) => Boolean(state?.identity?.exists && state.identity.sealed);
+// §10.1: what main sends for a tab it cannot describe (no window, a failed read).
+const NOT_A_DAPP = Object.freeze({
+  id: 'not-a-dapp',
+  colour: 'grey',
+  label: 'Not a dApp',
+  helper: null,
+  action: null,
+  actionLabel: null,
+});
 
-/** §10.1: connected is purple; anything else is grey, with a dot for what waits on the user. */
-function connectionOf(state) {
-  if (!state || state.kind !== 'dapp') return null;
-  if (state.promptWaiting) return 'waiting';
-  // §10.7: before the first unlock an added dapp waits on it, whatever else is true of it.
-  if (state.added && sealedState(state)) return 'locked';
-  if (state.pending) return 'update';
-  if (!state.added) return 'not-added';
-  if (!state.enabled) return 'paused';
-  return 'connected';
-}
+/** The tab's state as main resolved it (the first true row of §10.1's table). */
+const stateOf = (site) => site?.state || NOT_A_DAPP;
 
-const INDICATOR_WORDS = {
-  connected: 'connected',
-  waiting: 'a request is waiting',
-  update: 'an update is waiting',
-  'not-added': 'not added',
-  paused: 'paused',
-  locked: 'waiting for you to unlock your identity',
-};
-
-function paintIndicator(state) {
+/**
+ * §10.1: the label dApp on every dapp-scheme and `dev:` tab, in the colour of
+ * the tab's state; no label on any other site. No dot: the colour says what
+ * waits. Its accessible name is the state's label.
+ */
+function paintIndicator(site) {
   const btn = els.indicator;
   if (!btn) return;
-  // Always shown on a dapp's tab: no setting hides it (§10.1).
-  const conn = connectionOf(state);
-  btn.classList.toggle('hidden', !conn);
-  if (!conn) return;
-  btn.dataset.state = conn === 'connected' ? 'connected' : 'grey';
-  // The dot marks what waits on the user: a request, an update, or (for an
-  // added dapp, before anything else) the first unlock of the session (§10.1).
-  btn.dataset.waiting = String(['waiting', 'update', 'locked'].includes(conn));
+  // Always shown on such a tab: no setting hides it (§10.1).
+  const shown = Boolean(site) && site.kind !== 'none';
+  btn.classList.toggle('hidden', !shown);
+  if (!shown) return;
+  const state = stateOf(site);
+  btn.dataset.state = state.id;
+  btn.dataset.colour = state.colour;
   // Colour alone does not say the state: the accessible name does.
-  const words = `dApp ${state.key}: ${INDICATOR_WORDS[conn]}`;
-  btn.title = words;
-  btn.setAttribute('aria-label', words);
+  btn.title = state.label;
+  btn.setAttribute('aria-label', state.label);
 }
 
 // ---------------------------------------------------------------------------
@@ -157,138 +151,94 @@ async function refreshSiteState() {
   renderBanner(state);
 }
 
-function renderBanner(state) {
-  const {
-    bannerState,
-    bannerBody,
-    bannerDot,
-    bannerKey,
-    bannerName,
-    bannerIcon,
-    bannerLines,
-    bannerActions,
-  } = els;
-  if (!bannerState) return;
-  bannerActions.replaceChildren();
-  bannerLines.replaceChildren();
-  if (!state || state.kind === 'none' || state.kind === 'not-dapp') {
-    bannerDot.dataset.state = 'grey';
-    bannerState.textContent = 'This site is not a dapp';
-    bannerBody.classList.add('hidden');
-    return;
-  }
-  if (state.kind === 'loading') {
-    bannerDot.dataset.state = 'grey';
-    bannerState.textContent = 'Checking for a manifest…';
-    bannerBody.classList.add('hidden');
-    return;
-  }
-  bannerBody.classList.remove('hidden');
-  bannerKey.textContent = truncateKey(state.key);
-  bannerKey.title = state.key;
-  if (state.realm === 'dev') {
-    const tag = el('span', 'dapps-tag', 'dev');
-    tag.dataset.kind = 'dev';
-    bannerKey.appendChild(tag);
-  }
-  bannerName.replaceChildren();
-  const bannerAuthor = el('span', 'dapps-author-text', state.name || '');
-  bannerAuthor.title = "The dapp's own words";
-  bannerName.appendChild(bannerAuthor);
-  if (state.version) bannerName.appendChild(document.createTextNode(` · ${state.version}`));
-  renderIcon(bannerIcon, state.icon, state.name);
-  if (state.needsNewerHost) {
-    const line = el('li', 'dapps-needs-newer', needsNewerLine(state.minSpecVersion));
-    line.dataset.test = 'dapps-banner-needs-newer';
-    bannerLines.appendChild(line);
-  }
-  const tabId = activeTabWebContentsId();
+/** §10.1: what the state's one action does. */
+const BANNER_ACTIONS = {
+  'create-identity': () => showOnboarding(),
+  unlock: () => raiseUnlock('Freedom'),
+  review: (site) => showPendingNotice(site.key),
+  show: () => showCurrentSheet(),
+  add: async (site, btn) => {
+    const tabId = activeTabWebContentsId();
+    btn.disabled = true;
+    try {
+      await api().add(tabId);
+    } finally {
+      btn.disabled = false;
+      refreshSiteState();
+    }
+  },
+};
 
-  if (!state.added && state.identity && state.identity.exists === false) {
-    // SPEC §10.2: no identity vault yet, so nothing can be added; the banner
-    // offers the host's identity onboarding in place of Add (§6.11).
-    bannerDot.dataset.state = 'grey';
-    bannerState.textContent = 'Dapp, not added';
-    const line = el('li', null, 'Dapps keep their data under your identity.');
-    line.dataset.test = 'dapps-banner-identity-line';
-    bannerLines.appendChild(line);
-    const btn = el('button', 'dapps-btn primary', 'Create identity');
-    btn.type = 'button';
-    btn.dataset.test = 'dapps-banner-create-identity';
-    btn.onclick = () => showOnboarding();
-    bannerActions.appendChild(btn);
-    return;
+/**
+ * §10.1, §10.2: the banner for the fronted tab. A dot in the state's colour,
+ * the state's exact label, its helper line and its one action; for a dApp,
+ * its key and name (the version once it is added) and its three buttons,
+ * Details, Pause or Resume, and Files: enabled for every added dApp whatever
+ * its state, disabled before it is added. A site that is not a dApp has the
+ * state row alone.
+ */
+function renderBanner(site) {
+  const { banner, bannerBody, bannerState, bannerHelp, bannerGo } = els;
+  if (!banner || !bannerState) return;
+  const state = stateOf(site);
+  banner.dataset.colour = state.colour;
+  banner.dataset.state = state.id;
+  bannerState.textContent = state.label;
+  bannerHelp.textContent = state.helper || '';
+  bannerHelp.hidden = !state.helper;
+  const run = state.action ? BANNER_ACTIONS[state.action] : null;
+  bannerGo.hidden = !run;
+  bannerGo.onclick = run ? () => run(site, bannerGo) : null;
+  if (run) {
+    bannerGo.setAttribute('aria-label', state.actionLabel);
+    bannerGo.title = state.actionLabel;
+    bannerGo.dataset.action = state.action;
+  } else {
+    bannerGo.removeAttribute('aria-label');
+    bannerGo.removeAttribute('title');
+    delete bannerGo.dataset.action;
   }
-  if (state.promptWaiting) {
-    bannerDot.dataset.state = 'waiting';
-    bannerState.textContent = 'A request is waiting';
-    const btn = el('button', 'dapps-btn primary', 'Show request');
-    btn.type = 'button';
-    btn.onclick = () => showCurrentSheet();
-    bannerActions.appendChild(btn);
-    return;
+
+  const isDapp = Boolean(site) && site.kind === 'dapp';
+  bannerBody.classList.toggle('hidden', !isDapp);
+  if (!isDapp) return;
+  const { bannerKey, bannerName, bannerIcon, bannerDetails, bannerPause, bannerFiles } = els;
+  bannerKey.textContent = truncateKey(site.key);
+  bannerKey.title = site.key;
+  bannerName.replaceChildren();
+  // The name is the manifest's (the author's words, as its title says); the
+  // version follows once the dApp is added (§10.2).
+  const nameText = el(
+    'span',
+    'dapps-banner-name-text',
+    site.added && site.version ? `${site.name || ''} · ${site.version}` : site.name || ''
+  );
+  nameText.title = "The dApp's own words";
+  bannerName.appendChild(nameText);
+  // §10.8: a `dev:` dApp carries the DEV tag beside its name.
+  if (site.realm === 'dev') {
+    const tag = el('span', 'dapps-dev-tag', 'DEV');
+    tag.dataset.test = 'dapps-banner-dev';
+    bannerName.appendChild(tag);
   }
-  if (state.pending) {
-    bannerDot.dataset.state = 'waiting';
-    bannerState.textContent =
-      state.pending === 'key-change'
-        ? 'Signing key changed'
-        : state.pending === 'update'
-          ? 'Update pending'
-          : state.pending === 'invalid'
-            ? 'Manifest invalid'
-            : 'Manifest missing';
-    const btn = el('button', 'dapps-btn primary', 'Review');
-    btn.type = 'button';
-    btn.onclick = () => showPendingNotice(state.key);
-    bannerActions.appendChild(btn);
-    return;
-  }
-  if (!state.added) {
-    bannerDot.dataset.state = 'grey';
-    bannerState.textContent = 'Dapp, not added';
-    const btn = el('button', 'dapps-btn primary', 'Add');
-    btn.type = 'button';
-    btn.dataset.test = 'dapps-banner-add';
-    btn.onclick = async () => {
-      btn.disabled = true;
-      try {
-        await api().add(tabId);
-      } finally {
-        btn.disabled = false;
-        refreshSiteState();
-      }
-    };
-    bannerActions.appendChild(btn);
-    return;
-  }
-  bannerDot.dataset.state = state.enabled ? 'connected' : 'grey';
-  bannerState.textContent = state.enabled ? 'Connected' : 'Paused';
-  const byProvider = new Map();
-  for (const c of state.capabilities || []) {
-    const [provider, name] = c.id.split(':');
-    if (!byProvider.has(provider)) byProvider.set(provider, []);
-    byProvider
-      .get(provider)
-      .push(`${name}${c.enabled ? '' : ' (off)'}${c.alwaysAllow ? ' (always)' : ''}`);
-  }
-  for (const [provider, names] of byProvider)
-    bannerLines.appendChild(el('li', null, `${provider}: ${names.join(', ')}`));
-  if (byProvider.size === 0) bannerLines.appendChild(el('li', null, 'No capabilities granted'));
-  const details = el('button', 'dapps-btn', 'Details');
-  details.type = 'button';
-  details.onclick = () => openInternal(dappsPageUrl(state.key));
-  const pause = el('button', 'dapps-btn', state.enabled ? 'Pause' : 'Resume');
-  pause.type = 'button';
-  pause.onclick = async () => {
-    await api().setEnabled(state.key, !state.enabled);
+  renderIcon(bannerIcon, site.icon, site.name);
+
+  const added = Boolean(site.added);
+  for (const btn of [bannerDetails, bannerPause, bannerFiles]) btn.disabled = !added;
+  bannerDetails.onclick = () => openInternal(dappsPageUrl(site.key));
+  const paused = added && !site.enabled;
+  const pauseWord = paused ? 'Resume' : 'Pause';
+  bannerPause.setAttribute('aria-label', pauseWord);
+  bannerPause.title = pauseWord;
+  bannerPause.querySelector('[data-icon="pause"]').toggleAttribute('hidden', paused);
+  bannerPause.querySelector('[data-icon="play"]').toggleAttribute('hidden', !paused);
+  bannerPause.onclick = async () => {
+    await api().setEnabled(site.key, paused);
     refreshSiteState();
   };
-  const files = el('button', 'dapps-btn', 'Files');
-  files.type = 'button';
-  // The explorer filtered to this dapp (providers/files.md §9.2).
-  files.onclick = () => openInternal(`freedom://files/author/${encodeURIComponent(state.key)}`);
-  bannerActions.append(details, pause, files);
+  // The explorer filtered to this dApp (providers/files.md §9.2).
+  bannerFiles.onclick = () =>
+    openInternal(`freedom://files/author/${encodeURIComponent(site.key)}`);
 }
 
 // providers/files.md §8.8: the pool cap's presets. A figure that is none of
@@ -318,14 +268,18 @@ function poolCapChooser(current) {
 }
 
 /**
- * §6.11, §10.7: before the first unlock of a session the pane shows the
- * unlock screen and nothing else: no banner, list, figure or control.
+ * §6.11, §10.7: while no identity vault exists the pane shows the create
+ * identity screen, and before the first unlock of a session the unlock
+ * screen, and nothing else: no banner, list, figure or control.
  */
 let paneSealed = false;
-function showUnlockScreen(sealed) {
+let paneNoIdentity = false;
+function showScreen({ sealed = false, noIdentity = false } = {}) {
   paneSealed = sealed;
-  if (els.unlockScreen) els.unlockScreen.hidden = !sealed;
-  if (els.open) els.open.hidden = sealed;
+  paneNoIdentity = noIdentity;
+  if (els.identityScreen) els.identityScreen.hidden = !noIdentity;
+  if (els.unlockScreen) els.unlockScreen.hidden = !sealed || noIdentity;
+  if (els.open) els.open.hidden = sealed || noIdentity;
 }
 
 async function refreshSummary() {
@@ -337,74 +291,75 @@ async function refreshSummary() {
     pushDebug(`[dapps] summary failed: ${err.message}`);
     return;
   }
-  showUnlockScreen(Boolean(s.sealed));
-  if (s.sealed) return;
+  showScreen({ sealed: Boolean(s.sealed), noIdentity: Boolean(s.noIdentity) });
+  if (s.sealed || s.noIdentity) return;
   refreshLog();
-  const grid = els.summaryGrid;
-  grid.replaceChildren();
-  const row = (k, v) => {
-    grid.appendChild(el('dt', null, k));
-    grid.appendChild(el('dd', null, v));
-  };
-  row('Added dapps', String(s.added));
-  row('Safes', fmtBytes(s.safeTotal));
-  row('Files', `${fmtBytes(s.poolUsed)} of ${fmtBytes(s.poolCap)}`);
+  // §10.2: three figures and nothing else.
+  els.figureAdded.textContent = String(s.added);
+  els.figureSafe.textContent = fmtBytes(s.safeTotal);
+  els.figureFiles.textContent = fmtBytes(s.poolUsed);
+  els.figureCap.textContent = `of ${fmtBytes(s.poolCap)}`;
+  const share = s.poolCap > 0 ? Math.min(100, (s.poolUsed / s.poolCap) * 100) : 0;
+  els.figureMeter.style.width = `${s.poolUsed > 0 ? Math.max(1, share) : 0}%`;
   els.poolCapSlot?.replaceChildren(poolCapChooser(s.poolCap));
-  row('Updates pending', String(s.pendingUpdates));
-  row('Paused', String(s.paused));
-  row(
-    'Freedom Agent shared access',
-    s.agent.read.enabled
-      ? s.agent.add.enabled
-        ? 'read + add'
-        : 'read'
-      : s.agent.add.enabled
-        ? 'add'
-        : 'off'
-  );
-  if (s.previousIdentity)
-    row('Previous identity', `${fmtBytes(s.previousIdentity.used)} of files (see freedom://files)`);
-  renderIdentityLine(els.identityLine, s.identity);
   renderList(s.dapps || []);
-  els.toggleDev.checked = Boolean(s.settings.developerRealm);
-  els.devOnTag.hidden = !s.settings.developerRealm;
-  els.wipeDev.classList.toggle('hidden', !s.settings.developerRealm);
+  const devOn = Boolean(s.settings.developerRealm);
+  els.toggleDev.checked = devOn;
+  // §10.2, §10.8: the DEV tag on the header while the setting is on, collapsed or not.
+  els.devOnTag.hidden = !devOn;
+  els.devRow.hidden = !devOn;
+  const dev = s.dev || { count: s.devCount || 0, used: 0 };
+  els.devFigures.textContent = `${dev.count} dev ${dev.count === 1 ? 'dApp' : 'dApps'} · ${fmtBytes(dev.used)}`;
   els.toggleAgentRead.checked = Boolean(s.agent.read.enabled);
   els.toggleAgentAdd.checked = Boolean(s.agent.add.enabled);
+  setDismissedNotes(s.dismissedNotes);
 }
 
 /**
- * §10.2: every added dapp by name, each row opening its details page; a dapp
- * connected in an open tab is marked in the connected colour, and `dev:`
- * dapps sit under the Development heading (§10.8).
+ * §10.2: every added dApp by name, each row opening its details page. A row
+ * carries a dot over its icon in the colour of the dApp's state (none for an
+ * added dApp that is idle), the state's label being the dot's accessible
+ * name; a `dev:` dApp sits among the rest with the DEV tag (§10.8).
  */
 function renderList(dapps) {
   const list = els.list;
   if (!list) return;
   list.replaceChildren();
   if (!dapps.length) {
-    list.appendChild(el('p', 'dapps-list-empty', 'No dapps added yet'));
+    list.appendChild(el('p', 'dapps-list-empty', 'No dApps added yet'));
     return;
   }
-  const row = (d) => {
+  for (const d of dapps) {
     const b = el('button', 'dapps-list-row');
     b.type = 'button';
     b.dataset.key = d.key;
     b.dataset.connected = String(Boolean(d.connected));
+    b.dataset.state = d.state ? d.state.id : 'idle';
     b.dataset.test = 'dapps-list-row';
+    const wrap = el('span', 'dapps-icon-wrap');
     const icon = el('span', 'dapps-icon');
+    icon.setAttribute('aria-hidden', 'true');
     renderIcon(icon, d.icon, d.name);
-    b.append(icon, el('span', 'dapps-list-name', d.name));
-    b.title = d.connected ? `${d.key}: connected in an open tab` : d.key;
+    wrap.appendChild(icon);
+    if (d.state) {
+      const dot = el('span', 'dapps-badge');
+      dot.dataset.colour = d.state.colour;
+      dot.dataset.test = 'dapps-list-dot';
+      dot.setAttribute('role', 'img');
+      dot.setAttribute('aria-label', d.state.label);
+      wrap.appendChild(dot);
+    }
+    const name = el('span', 'dapps-list-name', d.name);
+    if (d.realm === 'dev') {
+      const tag = el('span', 'dapps-dev-tag', 'DEV');
+      tag.dataset.test = 'dapps-list-dev';
+      name.appendChild(tag);
+    }
+    b.append(wrap, name);
+    b.title = d.state ? `${d.key}: ${d.state.label}` : d.key;
+    b.setAttribute('aria-label', d.state ? `${d.name}, ${d.state.label}` : d.name);
     b.onclick = () => openInternal(dappsPageUrl(d.key));
-    return b;
-  };
-  const web = dapps.filter((d) => d.realm !== 'dev');
-  const dev = dapps.filter((d) => d.realm === 'dev');
-  for (const d of web) list.appendChild(row(d));
-  if (dev.length) {
-    list.appendChild(el('div', 'dapps-list-heading', 'Development'));
-    for (const d of dev) list.appendChild(row(d));
+    list.appendChild(b);
   }
 }
 
@@ -434,7 +389,10 @@ async function refreshLog() {
     logSessionId = session.id;
     expandedRows.clear();
   }
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 24 || !box.childElementCount;
+  // The terminal box scrolls; the session sits in it under its first line.
+  const term = els.term || box;
+  const atBottom =
+    term.scrollHeight - term.scrollTop - term.clientHeight < 24 || !box.childElementCount;
   if (els.logEarlier) els.logEarlier.hidden = !session.earlier;
   box.replaceChildren(
     view.sessionElement(session, {
@@ -442,11 +400,11 @@ async function refreshLog() {
       onToggle: (row, on) => (on ? expandedRows.add(row.id) : expandedRows.delete(row.id)),
     })
   );
-  if (atBottom) box.scrollTop = box.scrollHeight;
+  if (atBottom) term.scrollTop = term.scrollHeight;
 }
 
 // §10.2: each header collapses its section; the state is kept per profile
-// (the chrome's storage is the profile's). Summary, Dapps and Session log
+// (the chrome's storage is the profile's). Summary, dApps and Session log
 // start open.
 const SECTION_STORE = 'freedom.dappsPane.sections';
 const SECTION_DEFAULTS = { summary: true, dapps: true, log: true, settings: false, developer: false };
@@ -505,46 +463,6 @@ async function refreshAddedKeys() {
   } catch (err) {
     pushDebug(`[dapps] list failed: ${err.message}`);
   }
-}
-
-/**
- * SPEC §10.2, §6.11: the identity vault's standing in the pane summary.
- * Locked shows with an Unlock button (the host's unlock prompt); before any
- * vault exists the line offers Create identity. Before the first unlock of a
- * session the pane shows the unlock screen instead (§10.7).
- */
-export function renderIdentityLine(target, identity) {
-  if (!target) return;
-  target.replaceChildren();
-  if (!identity) {
-    target.hidden = true;
-    return;
-  }
-  if (identity.exists === false) {
-    target.hidden = false;
-    target.appendChild(
-      document.createTextNode('No identity yet: dapps keep their data under your identity. ')
-    );
-    const btn = el('button', 'dapps-link-btn', 'Create identity');
-    btn.type = 'button';
-    btn.dataset.test = 'dapps-create-identity';
-    btn.onclick = () => showOnboarding();
-    target.appendChild(btn);
-    return;
-  }
-  if (!identity.locked) {
-    target.hidden = true;
-    return;
-  }
-  target.hidden = false;
-  target.appendChild(
-    document.createTextNode('Identity locked: dapp safes stay closed until you unlock. ')
-  );
-  const btn = el('button', 'dapps-link-btn', 'Unlock');
-  btn.type = 'button';
-  btn.dataset.test = 'dapps-unlock';
-  btn.onclick = () => raiseUnlock('Freedom');
-  target.appendChild(btn);
 }
 
 async function saveSetting(patch) {
@@ -613,7 +531,7 @@ function rowElement(row, { ticked, showAlways }) {
   if (row.why) {
     // SPEC §11 N12: the manifest's `why` is the author's words.
     const why = el('div', 'dapps-sheet-row-why dapps-author-text', row.why);
-    why.title = "The dapp's own words";
+    why.title = "The dApp's own words";
     wrap.appendChild(why);
   }
   if (row.disclosure) wrap.appendChild(el('div', 'dapps-sheet-row-disclosure', row.disclosure));
@@ -698,10 +616,10 @@ function fillHeader(model, title) {
 
 function showConsentSheet(prompt) {
   const { model } = prompt;
-  fillHeader(model, model.isFirst ? 'Add dapp' : 'Change access');
+  fillHeader(model, model.isFirst ? 'Add dApp' : 'Change access');
   els.intro.textContent = model.isFirst
-    ? 'This dapp asks for the access below. Untick what you refuse.'
-    : 'This dapp asks for different access. New rows are unticked.';
+    ? 'This dApp asks for the access below. Untick what you refuse.'
+    : 'This dApp asks for different access. New rows are unticked.';
   els.rows.replaceChildren();
   for (const row of model.rows) {
     els.rows.appendChild(rowElement(row, { ticked: model.isFirst || row.held, showAlways: true }));
@@ -734,8 +652,8 @@ function showConsentSheet(prompt) {
  */
 function showStoragePrompt(prompt) {
   const { model } = prompt;
-  fillHeader(model, `${model.name || 'This dapp'} needs more storage`);
-  els.intro.textContent = `Writing ${model.fileName} (${fmtBytes(model.size)}) needs ${fmtBytes(model.needed)} of storage; the dapp's allowance is ${fmtBytes(model.allowance)} (${fmtBytes(model.used)} used). Total dapp storage is ${fmtBytes(model.cap)}, set in this pane.`;
+  fillHeader(model, `${model.name || 'This dApp'} needs more storage`);
+  els.intro.textContent = `Writing ${model.fileName} (${fmtBytes(model.size)}) needs ${fmtBytes(model.needed)} of storage; the dApp's allowance is ${fmtBytes(model.allowance)} (${fmtBytes(model.used)} used). Total dApp storage is ${fmtBytes(model.cap)}, set in this pane.`;
   els.rows.replaceChildren();
   const presets = el('div', 'dapps-storage-presets');
   presets.dataset.test = 'dapp-storage-presets';
@@ -769,7 +687,7 @@ function showUnlockPrompt(prompt) {
   if (prompt.shown) return;
   prompt.shown = true;
   switchToDappsTab();
-  showVaultUnlock(prompt.model?.name || 'This dapp').then(
+  showVaultUnlock(prompt.model?.name || 'This dApp').then(
     () => {
       if (currentPrompt === prompt) answer({ outcome: 'unlocked' });
     },
@@ -780,9 +698,10 @@ function showUnlockPrompt(prompt) {
 }
 
 /**
- * SPEC §6.4, §10.2: without an identity vault a dapp's request opens the
- * pane on the create-identity step: the banner's Create identity and the
- * host's onboarding. Finishing the onboarding answers it, so the sheet that
+ * SPEC §6.4, §10.7: without an identity vault a dapp's request (or Create
+ * identity on a page's create identity screen) opens the pane, which is its
+ * create identity screen, and the host's onboarding. No prompt is drawn over
+ * that screen. Finishing the onboarding answers it, so the sheet that
  * follows is not drawn behind the recovery phrase; closing it answers
  * dismissed.
  */
@@ -793,6 +712,7 @@ function showCreateIdentityStep(prompt) {
   switchToDappsTab();
   openSidebarForConsent();
   refreshSiteState();
+  refreshSummary();
   const onReady = () => {
     prompt.cleanup();
     if (currentPrompt === prompt) answer({ outcome: 'created' });
@@ -974,16 +894,16 @@ async function showPendingNotice(key) {
         ? 'Manifest invalid'
         : isMissing
           ? 'Manifest missing'
-          : 'Dapp updated'
+          : 'dApp updated'
   );
   els.rows.replaceChildren();
   els.notes.replaceChildren();
   if (isKeyChange) {
-    els.intro.textContent = `The manifest's signing key changed (${model.signing.from ? 'signed' : 'unsigned'} → ${model.signing.to ? 'signed' : 'unsigned'}). Every grant has been withdrawn. Re-add the dapp from scratch, or remove it.`;
+    els.intro.textContent = `The manifest's signing key changed (${model.signing.from ? 'signed' : 'unsigned'} → ${model.signing.to ? 'signed' : 'unsigned'}). Every grant has been withdrawn. Re-add the dApp from scratch, or remove it.`;
     const warn = el(
       'p',
       'dapps-note-warning',
-      'A name can change hands; treat this build as a new dapp.'
+      'A name can change hands; treat this build as a new dApp.'
     );
     els.notes.appendChild(warn);
     els.approve.textContent = 'Re-add';
@@ -998,7 +918,7 @@ async function showPendingNotice(key) {
         const why = el(
           'p',
           'dapps-note-warning',
-          "Freedom could not set the previous build's data aside (the disk may be full, or a write failed), so the dapp was not re-added. Free some space and try again."
+          "Freedom could not set the previous build's data aside (the disk may be full, or a write failed), so the dApp was not re-added. Free some space and try again."
         );
         why.dataset.test = 'dapp-readd-refused';
         els.notes.replaceChildren(warn, why);
@@ -1022,8 +942,8 @@ async function showPendingNotice(key) {
   } else if (isMissing) {
     els.intro.textContent =
       model.kind === 'invalid'
-        ? 'The current build serves a manifest that does not validate. Every always-allow was withdrawn and the dapp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.'
-        : 'The current build serves no manifest. Every always-allow was withdrawn and the dapp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.';
+        ? 'The current build serves a manifest that does not validate. Every always-allow was withdrawn and the dApp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.'
+        : 'The current build serves no manifest. Every always-allow was withdrawn and the dApp cannot use anything until a build with a valid manifest is approved. OK acknowledges this; nothing else changes.';
     if (model.errors?.length)
       els.notes.appendChild(
         el('p', 'dapps-note-warning', `Validation: ${model.errors.join('; ')}`)
@@ -1042,8 +962,8 @@ async function showPendingNotice(key) {
     // SPEC §5.3: the notice opens with one plain sentence; an unsigned dapp's
     // carries the §4.6 warning (also shown in the header).
     const opening = model.signed
-      ? "This dapp's contents have been changed by its author."
-      : `This dapp has changed since you added it. ${UNSIGNED_WARNING}`;
+      ? "This dApp's contents have been changed by its author."
+      : `This dApp has changed since you added it. ${UNSIGNED_WARNING}`;
     els.intro.textContent = `${opening} Version ${model.fromVersion || '?'} → ${model.toVersion || '?'}. Tick any new access you allow; nothing new is granted silently.`;
     // Added rows and widened scopes alike: unticked until the user ticks them (§5.3).
     for (const row of model.addedRows)
@@ -1129,29 +1049,42 @@ export function initDappsUi() {
   }
   els = {
     indicator: document.getElementById('dapp-indicator'),
+    banner: document.getElementById('dapps-banner'),
     bannerState: document.getElementById('dapps-banner-state'),
+    bannerHelp: document.getElementById('dapps-banner-help'),
+    bannerGo: document.getElementById('dapps-banner-go'),
     bannerBody: document.getElementById('dapps-banner-body'),
-    bannerDot: document.getElementById('dapps-banner-dot'),
     bannerKey: document.getElementById('dapps-banner-key'),
     bannerName: document.getElementById('dapps-banner-name'),
     bannerIcon: document.getElementById('dapps-banner-icon'),
-    bannerLines: document.getElementById('dapps-banner-lines'),
-    bannerActions: document.getElementById('dapps-banner-actions'),
+    bannerDetails: document.getElementById('dapps-banner-details'),
+    bannerPause: document.getElementById('dapps-banner-pause'),
+    bannerFiles: document.getElementById('dapps-banner-files'),
     summaryGrid: document.getElementById('dapps-summary-grid'),
-    identityLine: document.getElementById('dapps-identity-line'),
+    figureAdded: document.getElementById('dapps-figure-added'),
+    figureSafe: document.getElementById('dapps-figure-safe'),
+    figureFiles: document.getElementById('dapps-figure-files'),
+    figureCap: document.getElementById('dapps-figure-cap'),
+    figureMeter: document.getElementById('dapps-figure-meter'),
     openLauncher: document.getElementById('dapps-open-launcher'),
     openFiles: document.getElementById('dapps-open-files'),
     toggleDev: document.getElementById('dapps-toggle-dev'),
     devOnTag: document.getElementById('dapps-dev-on-tag'),
+    devRow: document.getElementById('dapps-dev-row'),
+    devFigures: document.getElementById('dapps-dev-figures'),
     wipeDev: document.getElementById('dapps-wipe-dev'),
     toggleAgentRead: document.getElementById('dapps-toggle-agent-read'),
     toggleAgentAdd: document.getElementById('dapps-toggle-agent-add'),
     poolCapSlot: document.getElementById('dapps-pool-cap-slot'),
+    restoreNotes: document.getElementById('dapps-restore-notes'),
     list: document.getElementById('dapps-list'),
+    identityScreen: document.getElementById('dapps-identity-screen'),
+    identityScreenBtn: document.getElementById('dapps-identity-screen-btn'),
+    identityImport: document.getElementById('dapps-identity-import'),
     unlockScreen: document.getElementById('dapps-unlock-screen'),
     unlockScreenBtn: document.getElementById('dapps-unlock-screen-btn'),
     open: document.getElementById('dapps-open'),
-    openLog: document.getElementById('dapps-open-log'),
+    term: document.getElementById('dapps-term'),
     log: document.getElementById('dapps-log'),
     logEarlier: document.getElementById('dapps-log-earlier'),
     sheet: document.getElementById('sidebar-dapp-sheet'),
@@ -1220,15 +1153,38 @@ export function initDappsUi() {
     switchToDappsTab();
     openSidebarForConsent();
     if (currentPrompt && currentPrompt.token && lastSiteState?.promptWaiting) showCurrentSheet();
-    // §10.7: before the first unlock the indicator opens the pane on its unlock screen.
-    else if (lastSiteState?.pending && !paneSealed) showPendingNotice(lastSiteState.key);
+    // §10.7: before the first unlock, and while no identity exists, the
+    // indicator opens the pane on its screen.
+    else if (lastSiteState?.pending && !paneSealed && !paneNoIdentity)
+      showPendingNotice(lastSiteState.key);
   });
 
+  // §10.2: the Summary's first figure opens the launcher, its third the explorer.
   els.openLauncher.addEventListener('click', () => openInternal('freedom://dapps'));
   els.openFiles.addEventListener('click', () => openInternal('freedom://files'));
-  els.openLog?.addEventListener('click', () => openInternal('freedom://dapps/log'));
   els.logEarlier?.addEventListener('click', () => openInternal('freedom://dapps/log'));
   els.unlockScreenBtn?.addEventListener('click', () => raiseUnlock('Freedom'));
+  // §10.7: the host's identity onboarding, with importing a recovery phrase.
+  els.identityScreenBtn?.addEventListener('click', () => showOnboarding());
+  els.identityImport?.addEventListener('click', () => showOnboardingImport());
+  // Standing notes the user dismissed come back with Restore.
+  els.restoreNotes?.addEventListener('click', async () => {
+    await restoreNotes();
+    els.restoreNotes.textContent = 'Restored';
+    setTimeout(() => {
+      els.restoreNotes.textContent = 'Restore';
+    }, 1200);
+  });
+  // The (i) beside a row shows its help text beneath it, in the narrow pane.
+  for (const info of document.querySelectorAll('#tab-dapps .dapps-info')) {
+    const note = document.getElementById(info.getAttribute('aria-controls'));
+    if (!note) continue;
+    info.addEventListener('click', () => {
+      const on = info.getAttribute('aria-expanded') !== 'true';
+      info.setAttribute('aria-expanded', String(on));
+      note.hidden = !on;
+    });
+  }
   els.toggleDev.addEventListener('change', async () => {
     // SPEC §6.11: turning the developer setting on widens; it prompts for unlock.
     if (els.toggleDev.checked) {
@@ -1246,7 +1202,7 @@ export function initDappsUi() {
     refreshSiteState();
   });
   els.wipeDev.addEventListener('click', async () => {
-    if (!window.confirm('Wipe every development-realm dapp, its grants and its files?')) return;
+    if (!window.confirm('Wipe every development-realm dApp, its grants and its files?')) return;
     await api().wipeDev();
     refreshSummary();
     refreshSiteState();
@@ -1296,7 +1252,9 @@ export function initDappsUi() {
   });
   refreshSiteState();
   refreshSummary();
+  refreshDismissedNotes();
   pushDebug('[dapps] UI ready');
 }
 
 export { showPendingNotice, isSidebarVisible as _isSidebarVisible };
+export { standingNote } from './dapps-notes.js';

@@ -1,7 +1,7 @@
 // The identity vault's rules for dapps (SPEC.md §6.4, §6.11, §7.4, §10.2,
 // §10.5, §10.7) against the real vault, not the harness's stand-in identity:
-// without a vault a dapp cannot be added and its request opens the
-// create-identity step; with one, the Add that commits rows needs the vault
+// without a vault the pane is its create identity screen, a dapp cannot be
+// added and its request opens the onboarding; with one, the Add that commits rows needs the vault
 // open, a locked vault gates safe calls behind the host's unlock prompt (a
 // dismissal cached until the next unlock), Files calls and the quotas are
 // unaffected, identityChanged reaches the page, the details page shows a
@@ -41,7 +41,7 @@ test.describe('without an identity vault', () => {
     launchEnv: { FREEDOM_TEST_IDENTITY: 'real' },
   });
 
-  test('the banner offers Create identity; a request opens the step and a dismissal is 4100 no_identity, cached (§6.4, §10.2)', async ({
+  test('the create identity screen; a request opens the onboarding and a dismissal is 4100 no_identity, cached; a new identity opens the pane unlocked (§6.4, §10.7)', async ({
     electronApp,
     window,
   }) => {
@@ -55,14 +55,23 @@ test.describe('without an identity vault', () => {
       locked: false,
       sealed: false,
     });
+    // §10.1: without an identity every dApp is orange, Identity needed.
+    const indicator = window.locator('#dapp-indicator');
+    await expect(indicator).toHaveAttribute('data-colour', 'orange');
+    await expect(indicator).toHaveAttribute('aria-label', 'Identity needed');
     await evalInGuest(window, url, REQUEST(['files:own']));
-    // The pane opens on the create-identity step: the banner's button and the host's onboarding.
-    await expect(window.locator('[data-test="dapps-banner-create-identity"]')).toBeVisible({
-      timeout: 10000,
-    });
-    await expect(window.locator('[data-test="dapps-banner-identity-line"]')).toHaveText(
-      'Dapps keep their data under your identity.'
+    // The pane opens: it is the create identity screen and nothing else (no
+    // banner, no section), with the host's onboarding; no prompt is drawn over it.
+    const screen = window.locator('[data-test="dapps-identity-screen"]');
+    await expect(screen).toBeVisible({ timeout: 10000 });
+    await expect(screen.locator('h3')).toHaveText('Identity needed');
+    await expect(screen).toContainText('Create an identity to use dApps');
+    await expect(screen.locator('[data-test="dapps-identity-screen-btn"]')).toHaveText(
+      'Create identity'
     );
+    await expect(window.locator('#dapps-open')).toBeHidden();
+    await expect(window.locator('#dapps-banner')).toBeHidden();
+    await expect(window.locator('[data-test="dapps-unlock-screen"]')).toBeHidden();
     await expect(window.locator('#onboarding-modal')).toBeVisible();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
     await window.locator('#onboarding-close').click();
@@ -87,7 +96,27 @@ test.describe('without an identity vault', () => {
         'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
       )
     ).toBe('4100 unauthorized');
-    await expect(window.locator('[data-test="dapps-identity"]')).toContainText('No identity yet');
+    await expect(screen).toBeVisible();
+
+    // The pages show the same screen and nothing else.
+    await navigate(window, 'freedom://files');
+    const filesPage = await pageFor(electronApp, '/pages/files.html');
+    await expect(filesPage.locator('[data-test="files-page-identity"]')).toBeVisible();
+    await expect(filesPage.locator('#add-files')).toBeHidden();
+
+    // Creating an identity (as the onboarding does) leaves the vault unlocked
+    // and is the session's first unlock: the surfaces open, with no unlock
+    // screen in between, and the session log starts.
+    const created = await window.evaluate((pw) => window.identity.createVault(pw), PASSWORD);
+    expect(created.success).toBe(true);
+    await expect(screen).toBeHidden();
+    await expect(window.locator('[data-test="dapps-unlock-screen"]')).toBeHidden();
+    await expect(window.locator('#dapps-open')).toBeVisible();
+    await expect(window.locator('[data-test="dapps-log"] [data-test="dlog-new-session"]')).toContainText(
+      'new session'
+    );
+    await expect(filesPage.locator('[data-test="files-page-identity"]')).toBeHidden();
+    await expect(filesPage.locator('#add-files')).toBeVisible();
   });
 });
 
@@ -107,6 +136,7 @@ test.describe('with an identity vault', () => {
     // §10.7: before the first unlock the pane is its unlock screen and nothing else.
     await expect(window.locator('[data-test="dapps-unlock-screen"]')).toHaveJSProperty('hidden', false);
     await expect(window.locator('#dapps-open')).toHaveJSProperty('hidden', true);
+    await expect(window.locator('[data-test="dapps-identity-screen"]')).toHaveJSProperty('hidden', true);
 
     // A site without a record still gets the sheet, drawn over that screen;
     // the unlock prompt is part of its Add (§6.4, §6.11): the grant follows the unlock.
@@ -131,7 +161,6 @@ test.describe('with an identity vault', () => {
       return expect.poll(() => evalInGuest(window, url, 'window.__w'));
     };
     await (await run('a')).toEqual({ ok: 'a' });
-    await expect(window.locator('[data-test="dapps-identity"]')).toBeHidden();
     await expect(window.locator('[data-test="dapps-unlock-screen"]')).toHaveJSProperty('hidden', true);
     await expect(window.locator('#dapps-open')).toHaveJSProperty('hidden', false);
 
@@ -149,7 +178,10 @@ test.describe('with an identity vault', () => {
       used: 4,
       count: 1,
     });
-    await expect(window.locator('[data-test="dapps-identity"]')).toContainText('Identity locked');
+    // §10.7: locked after the first unlock, the pane stays open; the Summary
+    // has no lock line (§10.2), and the dApp stays connected.
+    await expect(window.locator('#dapps-open')).toHaveJSProperty('hidden', false);
+    await expect(window.locator('#dapps-banner-state')).toHaveText('Connected');
 
     // A set from the fronted tab: the unlock prompt; dismissed → 4100 locked, cached.
     await evalInGuest(window, url, SET('b'));
@@ -159,10 +191,20 @@ test.describe('with an identity vault', () => {
     await (await run('c')).toEqual({ err: '4100 locked' });
     await expect(unlock).toBeHidden();
 
-    // Unlocked from the pane and locked again: the dismissal is spent, so it asks once more.
-    await window.locator('[data-test="dapps-unlock"]').click();
+    // Unlocked from the pane (a widening control prompts for it, §6.11) and
+    // locked again: the dismissal is spent, so it asks once more.
+    const settingsHeader = window.locator('[data-test="dapps-header-settings"]');
+    if ((await settingsHeader.getAttribute('aria-expanded')) !== 'true') await settingsHeader.click();
+    await window.locator('#dapps-toggle-agent-read').check();
     await enterPassword();
-    await expect(window.locator('[data-test="dapps-identity"]')).toBeHidden();
+    await expect(unlock).toBeHidden();
+    await expect
+      .poll(() => window.evaluate(() => window.dapps.identityState()))
+      .toMatchObject({ locked: false });
+    await expect
+      .poll(() => window.evaluate(async () => (await window.dapps.summary()).agent.read.enabled))
+      .toBe(true);
+    await expect(window.locator('#dapps-toggle-agent-read')).toBeChecked();
     await lockVault(electronApp);
     await evalInGuest(window, url, SET('d'));
     await enterPassword();

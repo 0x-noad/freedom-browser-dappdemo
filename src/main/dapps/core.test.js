@@ -71,6 +71,7 @@ const identityKeys = require('./identity-keys');
 const { filesService } = require('./files-service');
 const { safeService } = require('./safe-service');
 const shipped = require('./shipped-providers');
+const uiStore = require('./ui-store');
 const core = require('./core');
 
 const MANIFEST_BYTES = (m) => Buffer.from(JSON.stringify(m));
@@ -174,6 +175,7 @@ beforeEach(() => {
   activity._reset();
   identityKeys._reset();
   identityKeys._setForTests(OPEN_IDENTITY);
+  uiStore._reset();
   filesService._reset();
   safeService._reset();
   agentHolds = false;
@@ -2307,5 +2309,336 @@ describe('dapp_fetch on a web3:// origin (§7.14)', () => {
   test('dapp_fetch is absent on every other origin', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     expect((await request(guest, 'dapp_fetch', { url: `${WEB3}x` })).error.code).toBe(4200);
+  });
+});
+
+describe('the state of a tab, the two screens and the pane (SPEC.md §10.1, §10.2, §10.7)', () => {
+  const KEY = 'dev:core:8080';
+  const DESC = { key: KEY, scheme: 'dev', realm: 'dev', origin: 'http://core.localhost:8080/' };
+  const electron = require('electron');
+  let guest;
+  const siteState = () => handlers['dapps:site-state']({}, guest.id);
+  const stateId = async () => (await siteState()).state.id;
+  const listRow = async () => (await handlers['dapps:summary']({})).dapps[0];
+
+  beforeEach(() => {
+    guest = makeGuest('http://core.localhost:8080/');
+    electron.webContents.fromId = (id) => (id === guest.id ? guest : null);
+    electron.webContents.getAllWebContents = () => [guest];
+  });
+  afterEach(() => {
+    electron.webContents.fromId = () => null;
+    electron.webContents.getAllWebContents = () => [];
+    shipped.providerStatuses.mockImplementation(() => ({
+      swarm: { status: 'available' },
+      radicle: { status: 'available' },
+    }));
+  });
+
+  test('a tab is in exactly one state, the first true row of the table, with its colour, label, helper and action', async () => {
+    // Any other site: grey, and no label in the address bar (kind none).
+    electron.webContents.fromId = () => makeGuest('https://example.com/');
+    expect(await siteState()).toEqual({
+      kind: 'none',
+      state: {
+        id: 'not-a-dapp',
+        colour: 'grey',
+        label: 'Not a dApp',
+        helper: null,
+        action: null,
+        actionLabel: null,
+      },
+    });
+    electron.webContents.fromId = (id) => (id === guest.id ? guest : null);
+
+    // A dapp that is not added: yellow, Not connected, Add.
+    expect((await siteState()).state).toEqual({
+      id: 'not-connected',
+      colour: 'yellow',
+      label: 'Not connected',
+      helper: 'Add this dApp to connect it.',
+      action: 'add',
+      actionLabel: 'Add',
+    });
+    // A dapp scheme or dev origin with no valid manifest: grey, though it has the label.
+    const bare = makeGuest('http://bare.localhost:8080/');
+    electron.webContents.fromId = () => bare;
+    expect(await siteState()).toMatchObject({ kind: 'not-dapp', state: { id: 'not-a-dapp', colour: 'grey' } });
+    electron.webContents.fromId = (id) => (id === guest.id ? guest : null);
+
+    // Without an identity every dapp is orange, Identity needed.
+    identityKeys._setForTests({ exists: false, sealed: true, locked: true });
+    expect((await siteState()).state).toMatchObject({
+      id: 'identity-needed',
+      colour: 'orange',
+      label: 'Identity needed',
+      action: 'create-identity',
+    });
+    identityKeys._setForTests(OPEN_IDENTITY);
+
+    // Its sheet waiting is a prompt: orange, Action required, Show.
+    const pending = request(guest, 'dapp_requestCapabilities', {
+      capabilities: [{ id: 'files:own' }, { id: 'swarm:publish' }],
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect((await siteState()).state).toMatchObject({
+      id: 'action-required',
+      colour: 'orange',
+      label: 'Action required',
+      helper: 'Answer this dApp’s request.',
+      action: 'show',
+    });
+    const [, prompt] = chromeSent[chromeSent.length - 1];
+    await handlers['dapps:prompt-answer']({}, {
+      token: prompt.token,
+      answer: {
+        outcome: 'add',
+        rows: [
+          { id: 'files:own', ticked: true },
+          { id: 'swarm:publish', ticked: true },
+        ],
+      },
+    });
+    await pending;
+
+    // Added and connected: purple, no helper line, no action.
+    expect((await siteState()).state).toEqual({
+      id: 'connected',
+      colour: 'purple',
+      label: 'Connected',
+      helper: null,
+      action: null,
+      actionLabel: null,
+    });
+    expect(await listRow()).toMatchObject({
+      key: KEY,
+      realm: 'dev',
+      connected: true,
+      state: { id: 'connected', colour: 'purple', label: 'Connected' },
+    });
+
+    // Paused: yellow; Freedom Agent holding the tab does not show over a pause…
+    await handlers['dapps:set-enabled']({}, { key: KEY, enabled: false });
+    agentHolds = true;
+    expect((await siteState()).state).toMatchObject({
+      id: 'paused',
+      colour: 'yellow',
+      helper: 'Click the play button to resume.',
+      action: null,
+    });
+    expect((await listRow()).state).toMatchObject({ id: 'paused', colour: 'yellow' });
+    // …and shows once it is connected again: blue.
+    await handlers['dapps:set-enabled']({}, { key: KEY, enabled: true });
+    expect((await siteState()).state).toMatchObject({ id: 'agent', colour: 'blue', label: 'Agent in control', helper: null });
+    expect((await listRow()).state).toMatchObject({ id: 'agent', colour: 'blue' });
+
+    // A provider it holds a grant under is unavailable: red, over the Agent's blue.
+    shipped.providerStatuses.mockImplementation(() => ({
+      swarm: { status: 'unavailable', reason: 'disabled' },
+      radicle: { status: 'unavailable', reason: 'profile-disabled' },
+    }));
+    expect((await siteState()).state).toMatchObject({
+      id: 'provider-unavailable',
+      colour: 'red',
+      label: 'Provider unavailable',
+      helper: 'Swarm isn’t running.',
+      action: null,
+    });
+    agentHolds = false;
+    shipped.providerStatuses.mockImplementation(() => ({
+      swarm: { status: 'available' },
+      radicle: { status: 'unavailable', reason: 'profile-disabled' },
+    }));
+    // A provider it holds nothing under does not count.
+    expect(await stateId()).toBe('connected');
+
+    // An update notice: orange, Review; the manifest gone: red, no action.
+    fetchResponses['http://core.localhost:8080/freedom-manifest.json'] = {
+      status: 200,
+      body: MANIFEST_BYTES({ ...manifestV1, version: '1.1.0' }),
+    };
+    await core._internals.checkSite(DESC, guest.session, { force: true });
+    expect((await siteState()).state).toMatchObject({
+      id: 'update-waiting',
+      colour: 'orange',
+      label: 'Update waiting',
+      helper: 'Review changes to the dApp.',
+      action: 'review',
+    });
+    expect((await listRow()).state).toMatchObject({ id: 'update-waiting', colour: 'orange' });
+    // Paused under an update notice: the notice is the earlier row.
+    await handlers['dapps:set-enabled']({}, { key: KEY, enabled: false });
+    expect(await stateId()).toBe('update-waiting');
+    await handlers['dapps:set-enabled']({}, { key: KEY, enabled: true });
+    delete fetchResponses['http://core.localhost:8080/freedom-manifest.json'];
+    await core._internals.checkSite(DESC, makeSession(), { force: true });
+    expect((await siteState()).state).toEqual({
+      id: 'error-reading',
+      colour: 'red',
+      label: 'Error reading this dApp',
+      helper: null,
+      action: null,
+      actionLabel: null,
+    });
+    expect((await listRow()).state).toMatchObject({ id: 'error-reading', colour: 'red' });
+
+    // Before the first unlock an added dapp is Locked, whatever else is true of it.
+    identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+    expect((await siteState()).state).toMatchObject({
+      id: 'locked',
+      colour: 'orange',
+      label: 'Locked',
+      action: 'unlock',
+    });
+    // And with no identity at all, Identity needed comes first.
+    identityKeys._setForTests({ exists: false, sealed: true, locked: true });
+    expect(await stateId()).toBe('identity-needed');
+  });
+
+  test('a manifest that needs a newer specification: red, Update Freedom, with the figure', async () => {
+    fetchResponses['http://core.localhost:8080/freedom-manifest.json'] = {
+      status: 200,
+      body: MANIFEST_BYTES({ ...manifestV1, minSpecVersion: '99' }),
+    };
+    await addCore(guest, [{ id: 'files:own' }]);
+    expect((await siteState()).state).toEqual({
+      id: 'update-freedom',
+      colour: 'red',
+      label: 'Update Freedom',
+      helper: 'Requires Freedom BrowserSpec v99.',
+      action: null,
+      actionLabel: null,
+    });
+    expect((await listRow()).state).toMatchObject({ id: 'update-freedom', colour: 'red' });
+  });
+
+  test('away from its tab: an added dapp open in no tab with nothing else true of it has no mark', async () => {
+    await addCore(guest, [{ id: 'files:own' }]);
+    expect((await listRow()).state).toMatchObject({ id: 'connected' });
+    electron.webContents.getAllWebContents = () => [];
+    expect(await listRow()).toMatchObject({ connected: false, state: null });
+    // A launcher tile carries the same mark (§10.3).
+    expect((await handlers['dapps:list']({}))[0].state).toBeNull();
+    await handlers['dapps:set-enabled']({}, { key: KEY, enabled: false });
+    expect((await listRow()).state).toEqual({ id: 'paused', colour: 'yellow', label: 'Paused' });
+    expect((await handlers['dapps:list']({}))[0].state).toMatchObject({ id: 'paused' });
+  });
+
+  test('the Summary is three figures; dev dapps sit in the list and out of the figures (§10.2, §10.8)', async () => {
+    await addCore(guest, [{ id: 'files:own' }]);
+    await request(guest, 'files_write', { name: 'a.txt', data: 'hello', type: 'text/plain' });
+    const s = await handlers['dapps:summary']({});
+    expect(s).toMatchObject({
+      added: 0,
+      safeTotal: 0,
+      poolUsed: 0,
+      poolCap: 8 * 1024 ** 3,
+      dev: { count: 1, poolUsed: 5, poolCount: 1, safeUsed: 0, used: 5 },
+      dismissedNotes: [],
+      settings: { developerRealm: true },
+    });
+    expect(s.dapps).toEqual([expect.objectContaining({ key: KEY, realm: 'dev' })]);
+    // No paused or update counts: the list's dots say those.
+    expect(s).not.toHaveProperty('paused');
+    expect(s).not.toHaveProperty('pendingUpdates');
+    // freedom://files has the development pool's usage beside the pool's.
+    expect((await handlers['dapps:files-list']({})).devSummary).toMatchObject({
+      count: 1,
+      poolUsed: 5,
+      poolCount: 1,
+    });
+  });
+
+  test('no identity is a screen: no list, figure or control is reachable, the narrowing ones included (§10.7)', async () => {
+    await addCore(guest, [{ id: 'files:own' }]);
+    identityKeys._setForTests({ exists: false, sealed: true, locked: true });
+    const page = { sender: { getType: () => 'webview' } };
+    // The pane draws the create identity screen from this and nothing else.
+    expect(await handlers['dapps:summary']({})).toEqual({
+      noIdentity: true,
+      sealed: false,
+      identity: { exists: false, locked: true, sealed: true },
+    });
+    // The pages ask this first, and get nothing after it.
+    expect(await handlers['dapps:identity-state'](page)).toEqual({
+      exists: false,
+      locked: true,
+      sealed: true,
+    });
+    expect(await handlers['dapps:list'](page)).toEqual([]);
+    expect(await handlers['dapps:get'](page, KEY)).toBeNull();
+    expect(await handlers['dapps:pending-model'](page, KEY)).toBeNull();
+    expect(await handlers['dapps:log-session'](page)).toBeNull();
+    expect(await handlers['dapps:log-sessions'](page)).toEqual([]);
+    expect(await handlers['dapps:files-list'](page)).toEqual({
+      ok: false,
+      noIdentity: true,
+      state: 'no-identity',
+      items: [],
+      held: [],
+    });
+    const refusedNoIdentity = { ok: false, refused: 'no_identity', noIdentity: true };
+    for (const [channel, args] of [
+      ['dapps:set-enabled', { key: KEY, enabled: false }],
+      ['dapps:set-capability-enabled', { key: KEY, id: 'files:own', enabled: false }],
+      ['dapps:revoke', { key: KEY, ids: ['files:own'] }],
+      ['dapps:remove', { key: KEY }],
+      ['dapps:wipe-dev', undefined],
+      ['dapps:set-agent-access', { read: { enabled: false } }],
+      ['dapps:files-set-pool-cap', 4 * 1024 ** 3],
+      ['dapps:log-clear', undefined],
+      ['dapps:clear-activity', KEY],
+    ])
+      expect(await handlers[channel](page, args)).toEqual(refusedNoIdentity);
+    // Nothing was changed behind the screen: what a deleted vault left is still there.
+    expect(dappsStore.get(KEY)).toBeTruthy();
+    expect(grants.getGrant(KEY)).toMatchObject({ enabled: true });
+    expect(grants.getGrant(KEY).capabilities.map((c) => c.id)).toEqual(['files:own']);
+    // The chrome still gets the added keys for the shipped prompt screens.
+    expect(await handlers['dapps:list']({})).toHaveLength(1);
+    // The indicator's state is unchanged by the screen: orange on a dapp.
+    expect(await stateId()).toBe('identity-needed');
+    // Once an identity exists it is all listed again.
+    identityKeys._setForTests(OPEN_IDENTITY);
+    const s = await handlers['dapps:summary']({});
+    expect(s.noIdentity).toBeUndefined();
+    expect(s.dapps.map((d) => d.key)).toEqual([KEY]);
+    expect(await handlers['dapps:get'](page, KEY)).toMatchObject({ key: KEY });
+  });
+
+  test("Create identity on a page's screen asks the page's window for the onboarding (§10.7)", async () => {
+    identityKeys._setForTests({ exists: false, sealed: true, locked: true });
+    const page = makeGuest('file:///pages/dapps.html');
+    chromeSent.length = 0;
+    const pending = handlers['dapps:request-identity']({ sender: page });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(chromeSent[chromeSent.length - 1]).toEqual([
+      'dapps:prompt',
+      expect.objectContaining({ kind: 'create-identity', model: { name: 'dApps', surface: true } }),
+    ]);
+    // Closed unfinished: still no identity, and the page keeps its screen.
+    await handlers['dapps:prompt-answer']({}, {
+      token: chromeSent[chromeSent.length - 1][1].token,
+      answer: { outcome: 'dismissed' },
+    });
+    expect(await pending).toEqual({ exists: false, locked: true, sealed: true, refused: 'no_identity' });
+    // With an identity there is nothing to ask.
+    identityKeys._setForTests(OPEN_IDENTITY);
+    chromeSent.length = 0;
+    expect(await handlers['dapps:request-identity']({ sender: page })).toEqual({
+      ...OPEN_IDENTITY,
+      refused: null,
+    });
+    expect(chromeSent).toHaveLength(0);
+  });
+
+  test('dismissed standing notes are kept per profile and restored together', async () => {
+    expect(await handlers['dapps:notes']({})).toEqual([]);
+    expect(await handlers['dapps:dismiss-note']({}, 'permissions-settings')).toEqual([
+      'permissions-settings',
+    ]);
+    expect((await handlers['dapps:summary']({})).dismissedNotes).toEqual(['permissions-settings']);
+    expect(await handlers['dapps:restore-notes']({})).toEqual([]);
+    expect(await handlers['dapps:notes']({})).toEqual([]);
   });
 });

@@ -21,39 +21,44 @@
    * Every screen, prompt and state of the fork's UI; the test asserts each is
    * covered. Not here because nothing can bring it about in this revision: the
    * wider-scope row of a sheet or notice (no capability carries a scope), the
-   * "experimental" tag (no provider is), and the "damaged" lines of a store.
+   * "experimental" tag (no provider is), the "damaged" lines of a store, and
+   * the banner's Provider unavailable state: the one way to make a provider
+   * unavailable here, turning the identity wallet off, takes the sidebar away
+   * with it (the label's red is all that shows).
    */
   const UI_INVENTORY = {
-    'indicator.hidden': 'no label on a site that is not a dapp',
-    'indicator.grey': 'grey: not added, or paused',
+    'indicator.hidden': 'no label on a site that is not on a dapp scheme',
+    'indicator.grey': 'grey: a dapp-scheme or dev site with no valid manifest',
+    'indicator.yellow': 'yellow: not added, or paused',
     'indicator.connected': 'purple: connected',
-    'indicator.dot': 'dot: a request, an update or the first unlock waits',
+    'indicator.orange': 'orange: no identity, the first unlock, a request or an update waits',
+    'indicator.red': 'red: a signing-key warning, an unreadable build, a newer spec',
+    'indicator.blue': 'blue: Freedom Agent holds the tab',
     'indicator.narrow': 'just d on a narrow window',
     'indicator.click': 'clicking it opens the pane and recalls a request',
-    'banner.not-dapp': 'This site is not a dapp',
-    'banner.not-added': 'Dapp, not added, with Add',
-    'banner.create-identity': 'Create identity',
-    'banner.waiting': 'A request is waiting, with Show request',
-    'banner.connected': 'Connected, provider lines, Details, Pause, Files',
+    'banner.not-dapp': 'Not a dApp, the state row alone',
+    'banner.not-added': 'Not connected, with Add',
+    'banner.waiting': 'Action required, with Show',
+    'banner.connected': 'Connected; Details, Pause, Files',
     'banner.paused': 'Paused, with Resume',
-    'banner.update': 'Update pending, with Review',
-    'banner.key-change': 'Signing key changed',
-    'banner.missing': 'Manifest missing',
-    'banner.invalid': 'Manifest invalid',
-    'banner.needs-newer': 'Needs Freedom spec n or newer',
-    'pane.setup': 'the pane before an identity exists',
-    'pane.summary': 'the summary figures',
+    'banner.update': 'Update waiting, with Review',
+    'banner.key-change': 'Signing key changed, with Review',
+    'banner.error-reading': 'Error reading this dApp',
+    'banner.needs-newer': 'Update Freedom, Requires Freedom BrowserSpec vN',
+    'banner.agent': 'Agent in control',
+    'pane.setup': 'the create identity screen alone, before an identity exists',
+    'pages.setup': 'the create identity screen on the pages',
+    'pane.summary': 'three figures; the first and the third open their pages',
     'pane.sections': 'five collapsible headers, kept per profile',
     'pane.sealed': 'the unlock screen alone, until the first unlock',
     'pane.log': 'the Session log section',
     'log.page': 'freedom://dapps/log',
-    'pane.list': 'the Dapps list, purple while connected in a tab',
-    'pane.cap': 'Total dapp storage',
-    'pane.identity': 'locked, with Unlock',
-    'pane.previous-identity': 'the previous identity line',
-    'pane.links': 'the three page links',
+    'pane.list': 'the dApps list: a state dot over each icon, DEV tags',
+    'pane.cap': 'Total dApp storage',
+    'pane.locked': 'locked after the first unlock: the pane stays open',
+    'pane.notes': 'the (i) notes, and Dismissed messages with Restore',
     'pane.agent-switches': 'the Freedom Agent switches',
-    'pane.developer': 'Developer settings, the tag and Wipe dev data',
+    'pane.developer': 'Developer settings, the DEV tag and Wipe dev data',
     'prompt.consent': 'the sheet, first time',
     'prompt.consent-change': 'the sheet, later',
     'prompt.consent-disclosures': 'the fixed sentences of the Files and Radicle rows',
@@ -73,7 +78,7 @@
     'prompt.storage': 'the storage prompt',
     'prompt.custody-write': 'a write on a tab the Agent holds',
     'prompt.custody-safe-read': 'the first safe read on a tab the Agent holds',
-    'notice.update': 'Dapp updated',
+    'notice.update': 'dApp updated',
     'notice.update-rows': 'added and dropped access in the notice',
     'notice.signing': 'the signing line: same key, rotated, unsigned',
     'notice.references': 'the references in the notice',
@@ -81,7 +86,7 @@
     'notice.key-change': 'Signing key changed, Re-add and Remove',
     'notice.missing': 'Manifest missing',
     'notice.invalid': 'Manifest invalid',
-    'launcher.empty': 'No dapps yet',
+    'launcher.empty': 'No dApps yet',
     'launcher.tiles': 'tiles, and the Development heading',
     'launcher.badges': 'one badge at most per tile',
     'details.title': 'title bar and Launch',
@@ -109,7 +114,7 @@
     'explorer.export': 'Export',
     'explorer.delete': 'Delete and its confirm',
     'explorer.add': 'Add files',
-    'explorer.location': 'local, Swarm, dapp-reported',
+    'explorer.location': 'local, Swarm, dApp-reported',
     'explorer.dev': 'the Development heading',
     'explorer.storage': 'the cap and the allowances',
     'explorer.agent': 'the Agent switches',
@@ -117,7 +122,7 @@
     'explorer.previous-build': 'Previous build rows',
     'explorer.previous-identity': 'the previous identity entry',
     'shipped.swarm-prompts': 'publish, feed, signing and message prompts over the dApps tab',
-    'shipped.swarm-manage': 'Managed in Dapps',
+    'shipped.swarm-manage': 'Managed in dApps',
     'shipped.swarm-site': 'the shipped Swarm prompt on a site that is not a dapp',
     'shipped.radicle-prompts': 'seed, unseed and write prompts over the dApps tab',
     'shipped.wallet': 'wallet prompts',
@@ -139,41 +144,43 @@
         {
           id: 'pane-setup',
           title: 'The pane without an identity',
-          covers: ['pane.setup', 'banner.not-dapp', 'pane.links', 'pane.developer'],
+          covers: ['pane.setup', 'indicator.grey'],
           open: [{ label: 'A site without a manifest', dapp: 'nomanifest' }],
           do: [
-            'Open the sidebar and pick the **Dapps** tab.',
-            'Open **Developer settings** at the bottom.',
+            'Open the sidebar and pick the **dApps** tab.',
+            'Press **Create identity**, close the setup; press **Import a recovery phrase**, close it again.',
           ],
           see: [
-            'Only the **Wallet** and **Dapps** tabs.',
-            'The banner says “This site is not a dapp”.',
-            'The summary shows zeros and “No identity yet”, with **Create identity**.',
-            'The tag “Development realm on” above the closed group; **Wipe dev data** inside it.',
+            'Only the **Wallet** and **dApps** tabs.',
+            'The pane is one screen: a key, **Identity needed**, “Create an identity to use dApps”, **Create identity** and **Import a recovery phrase**. No banner, no section, no setting.',
+            'Create identity opens Freedom’s identity setup; Import opens it on its recovery-phrase step.',
+            'The **dApp** label is there and grey: this site has no manifest.',
           ],
         },
         {
           id: 'pages-empty',
-          title: 'The two pages while empty',
-          covers: ['launcher.empty', 'explorer.empty'],
+          title: 'The pages without an identity',
+          covers: ['pages.setup'],
           open: [
             { label: 'freedom://dapps', url: 'freedom://dapps' },
+            { label: 'freedom://dapps/log', url: 'freedom://dapps/log' },
             { label: 'freedom://files', url: 'freedom://files' },
           ],
+          do: ['On one of them press **Create identity**, then close the setup.'],
           see: [
-            'Dapps: “No dapps yet”.',
-            'Files: a line about needing an identity, an empty list, **Add files…** off.',
+            'Each shows **Identity needed**, “Create an identity to use dApps” and **Create identity**, and nothing else: no list, no figure, no control.',
+            'The button opens the same identity setup; closed unfinished, the page keeps its screen.',
           ],
         },
         {
           id: 'banner-create',
-          title: 'A dapp’s banner without an identity',
-          covers: ['indicator.grey', 'banner.create-identity'],
+          title: 'A dapp without an identity',
+          covers: ['indicator.orange', 'pane.setup'],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
+          do: ['Click the **dApp** label.'],
           see: [
-            'A grey **dApp** label in the address bar.',
-            'The banner says “Dapps keep their data under your identity.” with **Create identity** in place of **Add**.',
-            'The dapp’s icon is a letter: its icon does not exist.',
+            'An orange **dApp** label in the address bar; its tooltip says “Identity needed”.',
+            'The label opens the pane on the same create identity screen: no banner for this dapp either.',
           ],
         },
         {
@@ -202,7 +209,23 @@
           ],
           see: [
             'The consent sheet appears after the setup is finished, not behind it.',
+            'Behind the sheet the pane has opened: no unlock screen comes between, and the session log starts with **new session**.',
             'Leave the sheet open for the next step.',
+          ],
+        },
+        {
+          id: 'pages-empty-after',
+          title: 'The two pages while empty',
+          covers: ['launcher.empty', 'explorer.empty'],
+          open: [
+            { label: 'freedom://dapps', url: 'freedom://dapps' },
+            { label: 'freedom://files', url: 'freedom://files' },
+          ],
+          do: ['Look at both, then go back to the Prompt lab’s tab.'],
+          see: [
+            'dApps: “No dApps yet”.',
+            'Files: “No files yet”, with **Add files…** on.',
+            'Back on the Prompt lab’s tab the sheet is still open.',
           ],
         },
       ],
@@ -219,19 +242,19 @@
             'prompt.consent-disclosures',
             'prompt.consent-always',
             'prompt.consent-unsigned',
-            'indicator.dot',
+            'indicator.orange',
           ],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
           do: ['With no sheet open, press **Request everything**.'],
           see: [
             'The key `dev:prompts:…` stands first, with a **dev** tag; name, version and description are smaller and marked as the dapp’s own words.',
-            '“This dapp is not signed by its author.”',
+            '“This dApp is not signed by its author.”',
             'Nine rows, all ticked, each with its reason beneath.',
             'The two Files rows and the Radicle signing row carry their fixed sentence.',
             'Swarm and Radicle rows have “Always allow”, unticked.',
             '“Publishing spends your Swarm postage.” below the rows.',
             'The longest name, reason and description wrap without breaking the sheet.',
-            'The **dApp** label is grey with a dot.',
+            'The **dApp** label is orange (“Action required”); it has no dot.',
           ],
         },
         {
@@ -243,7 +266,7 @@
           see: [
             'The request fails with `4001 user_rejected`.',
             'Every further request fails at once with no sheet; from the third on it says `cooldown`.',
-            'The banner says “Dapp, not added” with **Add**.',
+            'The banner is yellow and says “Not connected”, “Add this dApp to connect it.”, with an arrow button named **Add**; its three icon buttons are greyed.',
           ],
         },
         {
@@ -259,7 +282,7 @@
           see: [
             'The log lists what you left ticked.',
             'The **dApp** label is purple.',
-            'The banner says “Connected” with one line per provider; the always-allowed row says so.',
+            'The banner is purple and says “Connected”, with no other line; its three icon buttons (Details, Pause, Files) are lit.',
           ],
         },
         {
@@ -280,16 +303,16 @@
         {
           id: 'sheet-back',
           title: 'Leave a sheet and come back',
-          covers: ['prompt.consent-back', 'banner.waiting', 'indicator.click', 'indicator.dot'],
+          covers: ['prompt.consent-back', 'banner.waiting', 'indicator.click', 'indicator.orange'],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
           do: [
             'Press **Request everything**, then the arrow at the top of the sheet.',
-            'Press **Show request** in the banner.',
+            'Press the arrow button (**Show**) in the banner.',
             'Close the sidebar, then click the **dApp** label.',
             'Reload the page while the sheet is open.',
           ],
           see: [
-            'After the arrow the banner says “A request is waiting”.',
+            'After the arrow the banner is orange and says “Action required”, “Answer this dApp’s request.”; the label is orange too.',
             'Both ways bring the same sheet back.',
             'Reloading closes the sheet.',
           ],
@@ -325,7 +348,7 @@
           covers: ['banner.not-added', 'prompt.consent'],
           open: [{ label: 'Files check', dapp: 'files' }],
           do: [
-            'Open the pane on Files check and press **Add** in the banner, then **Add** on the sheet.',
+            'Open the pane on Files check and press the arrow button (**Add**) in the banner, then **Add** on the sheet.',
           ],
           see: ['The same sheet as for a request, with everything the manifest declares.'],
         },
@@ -353,7 +376,7 @@
             },
           ],
           do: [
-            'Press the action, reload Changing dapp, press **Add** in the banner.',
+            'Press the action, reload Changing dapp, press the arrow button (**Add**) in the banner.',
             'Press **Don’t add**.',
           ],
           see: [
@@ -363,7 +386,7 @@
         {
           id: 'sheet-needs-newer',
           title: 'A dapp made for a newer Freedom',
-          covers: ['prompt.consent-needs-newer', 'banner.needs-newer'],
+          covers: ['prompt.consent-needs-newer', 'banner.needs-newer', 'indicator.red'],
           open: [{ label: 'Changing dapp', dapp: 'changing' }],
           act: [
             {
@@ -378,11 +401,12 @@
             },
           ],
           do: [
-            'Press the first action, reload, look at the banner, press **Add**, look at the sheet, **Don’t add**.',
+            'Press the first action, reload, look at the banner, press **Request** on the page, look at the sheet, **Don’t add**.',
             'Press the second action, reload, **Request**, **Add**, then **Store a file and a value**.',
           ],
           see: [
-            '“Needs Freedom spec 9 or newer” in the banner and on the sheet. Nothing is blocked.',
+            'The banner and the label are red: “Update Freedom”, “Requires Freedom BrowserSpec v9.”, with no arrow button.',
+            '“Needs Freedom spec 9 or newer” on the sheet. Nothing is blocked: the page’s own request still opens it.',
           ],
         },
         {
@@ -425,8 +449,9 @@
           title: 'A connected dapp',
           covers: ['banner.connected', 'indicator.connected'],
           open: [{ label: 'Files check', dapp: 'files' }],
-          do: ['Press **Details**, then come back and press **Files**.'],
+          do: ['Press the first icon button (**Details**), then come back and press the third (**Files**).'],
           see: [
+            'The three icon buttons are in the banner’s colour; hovering names them Details, Pause, Files.',
             'Details opens the dapp’s page in a new tab.',
             'Files opens the explorer filtered to this dapp.',
           ],
@@ -434,34 +459,48 @@
         {
           id: 'pane-pause',
           title: 'Pause and resume',
-          covers: ['banner.paused', 'indicator.grey'],
+          covers: ['banner.paused', 'indicator.yellow'],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
           do: [
-            'Press **Pause** in the banner, then **Write a shared text** on the page.',
-            'Press **Resume** and write again.',
+            'Press the pause icon in the banner, then **Write a shared text** on the page.',
+            'Press the play icon (**Resume**) and write again.',
           ],
           see: [
-            'Paused: the **dApp** label is grey, the banner says “Paused”, the write fails with `4100 disabled`.',
-            'Resumed: it works with no sheet.',
+            'Paused: the **dApp** label and the banner are yellow, the banner says “Paused”, “Click the play button to resume.”, and the write fails with `4100 disabled`.',
+            'Resumed: it works with no sheet, and the banner is purple again.',
           ],
         },
         {
           id: 'pane-summary',
           title: 'The summary',
-          covers: ['pane.summary', 'pane.links'],
+          covers: ['pane.summary'],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
+          do: ['Click **Added dApps**, come back, click **Files storage**.'],
           see: [
-            'Added dapps, Safes, Files and their figures count only dapps outside the development realm.',
-            'Updates pending, Paused and the Agent access line are there.',
-            'Both page links open their page in a new tab.',
+            'Three figures and nothing else: **Added dApps**, **Safe storage**, and **Files storage** as used of the cap with a bar. They count only dapps outside the development realm.',
+            'Added dApps opens freedom://dapps and Files storage opens freedom://files, each in a new tab; Safe storage opens nothing.',
           ],
         },
         {
           id: 'pane-cap',
-          title: 'Total dapp storage',
+          title: 'Total dApp storage',
           covers: ['pane.cap'],
-          do: ['Open **Settings** in the pane and change **Total dapp storage** to 16 GB, then back to 8 GB.'],
-          see: ['The choices are 4, 8, 16 and 32 GB.', 'The Files line follows.'],
+          do: ['Open **Settings** in the pane and change **Total dApp storage** to 16 GB, then back to 8 GB.'],
+          see: ['The choices are 4, 8, 16 and 32 GB.', 'The Files storage figure follows.'],
+        },
+        {
+          id: 'pane-notes',
+          title: 'The (i) notes and Dismissed messages',
+          covers: ['pane.notes'],
+          do: [
+            'In **Settings**, press the (i) beside **Agent can read shared files**, then press it again.',
+            'In **Developer settings**, press the (i) beside **Development realm**.',
+            'Press **Restore** beside **Dismissed messages**.',
+          ],
+          see: [
+            'Each (i) opens a blue note under its row and closes it again.',
+            'Restore says “Restored” for a moment: every note you dismissed with its X, on any sheet, is back.',
+          ],
         },
         {
           id: 'pane-sections',
@@ -471,9 +510,9 @@
             'Collapse **Summary**, open **Settings**, then reload the window (View menu, Reload) and open the pane again.',
           ],
           see: [
-            'Summary, Dapps, Session log, Settings and Developer settings, each with a header that folds it.',
-            'At first Summary, Dapps and Session log are open and the other two closed; after the reload they stay as you left them.',
-            'The **Development realm on** tag shows on the Developer settings header, folded or not.',
+            'Summary, dApps, Session log, Settings and Developer settings, each with a header that folds it.',
+            'At first Summary, dApps and Session log are open and the other two closed; after the reload they stay as you left them.',
+            'The yellow **DEV** tag shows on the Developer settings header, folded or not.',
           ],
         },
         {
@@ -487,38 +526,38 @@
             'Click the purple row in **Session log**.',
           ],
           see: [
-            'The section starts with **New session** and the time of your first unlock, then one row per thing that happened, oldest first with the newest in view.',
-            'Each row names its type in a word and a colour: **Dapp** purple, **Change** beige, **Agent** blue, **Session** uncoloured.',
-            'Each visit of a dapp is one row with its start, its end and its number of actions; it opens to the calls it made. The two writes of the same file are one line with ×2; the safe line names no key.',
-            'Pausing ends the visit and resuming starts another. Each pause, resume and switch is a row.',
-            '**View previous session logs** shows above it once an earlier session exists (after a restart).',
+            'The section reads like a terminal. It starts with **new session** and the time of your first unlock, then one line per thing that happened, oldest first with the newest in view.',
+            'Each line has its time, its type in a word and a colour (**dapp** purple, **change** beige, **agent** blue, **session** uncoloured) and what happened.',
+            'Each visit of a dapp is one line with its name, its number of calls and “to now” or the time it ended; it opens to the calls it made. The two writes of the same file are one line with ×2; the safe line names no key.',
+            'Pausing ends the visit and resuming starts another. Each pause, resume and switch is a line.',
+            '**› view previous session logs** is the first line once an earlier session exists (after a restart).',
           ],
         },
         {
           id: 'log-page',
           title: 'The log page',
-          covers: ['log.page', 'pane.links'],
+          covers: ['log.page'],
           open: [{ label: 'freedom://dapps/log', url: 'freedom://dapps/log' }],
           do: [
             'Filter by a dapp, by type and by provider, then set the filters back to All.',
             'Press **Clear** and confirm.',
           ],
           see: [
-            'Every session, newest first, each under its **New session** line and drawn as in the pane.',
+            'Every session, newest first, each under its **new session** line and drawn as in the pane.',
             'The filters narrow the rows; a removed dapp’s rows stay, tagged “removed”.',
-            'Clear asks first, then leaves one “Log cleared” row under the current session. It never asks for an unlock.',
+            'Clear asks first, then leaves one “log cleared” row under the current session. It never asks for an unlock.',
           ],
         },
         {
           id: 'pane-list',
-          title: 'The Dapps list',
+          title: 'The dApps list',
           covers: ['pane.list'],
           open: [{ label: 'Files check', dapp: 'files' }],
-          do: ['Click a row in the **Dapps** section.'],
+          do: ['Pause Prompt lab from its own tab, come back to Files check, then click a row in the **dApps** section.'],
           see: [
-            'Every added dapp by name, with its icon; test dapps under **Development**.',
-            'Files check, open in a tab, is outlined and named in purple; the others are not.',
-            'The row opens that dapp’s details page in a new tab.',
+            'Every added dapp by name, with its icon; test dapps sit among the rest with a yellow **DEV** tag. There is no Development heading.',
+            'Files check, open in a tab, has a purple dot over its icon; paused Prompt lab a yellow one; a dapp that is added, open nowhere and has nothing waiting has none.',
+            'Hovering a row names the state. The row opens that dapp’s details page in a new tab.',
           ],
         },
         {
@@ -532,13 +571,16 @@
         {
           id: 'pane-not-dapps',
           title: 'Sites that are not dapps',
-          covers: ['indicator.hidden', 'banner.not-dapp'],
+          covers: ['indicator.hidden', 'indicator.grey', 'banner.not-dapp'],
           open: [
             { label: 'No manifest', dapp: 'nomanifest' },
             { label: 'Old manifest', dapp: 'legacy' },
             { label: 'freedom://settings', url: 'freedom://settings' },
           ],
-          see: ['No **dApp** label on any of them. The banner says “This site is not a dapp”.'],
+          see: [
+            'The two test sites are on a development address, so they have the **dApp** label, grey. freedom://settings has no label.',
+            'On all three the banner is grey and is one row: “Not a dApp”. No key, no icon buttons.',
+          ],
         },
       ],
     },
@@ -549,7 +591,7 @@
         {
           id: 'launcher',
           title: 'The launcher',
-          covers: ['launcher.tiles', 'explorer.dev', 'pane.links'],
+          covers: ['launcher.tiles', 'explorer.dev'],
           open: [{ label: 'freedom://dapps', url: 'freedom://dapps' }],
           see: [
             'One tile per dapp with icon, name, key and version; the Prompt lab has a letter for an icon.',
@@ -633,7 +675,7 @@
           title: 'A dapp that is not there',
           covers: ['details.not-found'],
           open: [{ label: 'freedom://dapps/nothing.eth', url: 'freedom://dapps/nothing.eth' }],
-          see: ['“No such dapp”, and the way back to all dapps.'],
+          see: ['“No such dApp”, and the way back to all dApps.'],
         },
       ],
     },
@@ -710,7 +752,7 @@
             'Click `picture.png` in the explorer.',
           ],
           see: [
-            'Location “Swarm (dapp-reported)”.',
+            'Location “Swarm (dApp-reported)”.',
             'The inspector shows the file’s facts and a Swarm group with the reference and a link that opens only when clicked.',
           ],
         },
@@ -845,12 +887,16 @@
         {
           id: 'locked-pane',
           title: 'Locked, in the pane',
-          covers: ['pane.identity'],
+          covers: ['pane.locked'],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
           act: [{ label: 'Lock the identity', action: 'lock' }],
-          do: ['Press the action and look at the summary. Press **Unlock** there.'],
+          do: [
+            'Press the action and look at the pane.',
+            'Open **Settings** and turn an Agent switch on; unlock when asked.',
+          ],
           see: [
-            '“Identity locked”, and it goes away after the unlock.',
+            'Nothing closes: the banner still says “Connected”, the three figures and the list are there, and the Summary has no lock line.',
+            'Turning the switch on asks for the unlock, as every widening control does.',
             'The page’s log shows `identityChanged`.',
           ],
         },
@@ -934,10 +980,10 @@
             'Open the three pages. On Prompt lab, press **Write a shared text**, dismiss the unlock once, then press it again and unlock.',
           ],
           see: [
-            'Before the unlock: the **dApp** label is grey with a dot, and the pane shows the unlock screen and nothing else: no banner, no list, no settings.',
+            'Before the unlock: the **dApp** label is orange (“Locked”), and the pane shows the unlock screen and nothing else: a padlock, **Locked**, “Unlock your identity to use dApps” and **Unlock**; no banner, no list, no settings.',
             'Files and the details page show the same unlock screen and nothing else: no figures.',
             'The unlock prompt shows over the pane’s unlock screen; dismissed, the write fails with `4100 locked` and the unlock screen is still there.',
-            'Unlocked, the write completes, the label turns purple, every surface opens, and the session log starts with **New session**.',
+            'Unlocked, the write completes, the label turns purple, every surface opens, and the session log starts with **new session**.',
           ],
         },
       ],
@@ -954,7 +1000,7 @@
             'notice.signing',
             'notice.references',
             'banner.update',
-            'indicator.dot',
+            'indicator.orange',
             'launcher.badges',
             'details.pending',
           ],
@@ -1042,12 +1088,13 @@
           do: ['Reload, **Review**, **OK**.'],
           see: [
             'The notice carries the tag, the tile the badge, the details page “9 or newer” with a mark.',
+            'Once approved the banner and the label are red: “Update Freedom”, “Requires Freedom BrowserSpec v9.”.',
           ],
         },
         {
           id: 'update-missing',
           title: 'The manifest goes missing',
-          covers: ['notice.missing', 'banner.missing', 'launcher.badges', 'details.pending'],
+          covers: ['notice.missing', 'banner.error-reading', 'indicator.red', 'launcher.badges', 'details.pending'],
           open: [
             { label: 'Changing dapp', dapp: 'changing' },
             { label: 'freedom://dapps', url: 'freedom://dapps' },
@@ -1059,16 +1106,17 @@
               args: { label: 'changing', name: 'missing' },
             },
           ],
-          do: ['Reload, **Review**, **OK**.'],
+          do: ['Reload, look at the banner, click the **dApp** label, **OK**.'],
           see: [
-            '“Manifest missing” in the banner, the notice and the tile.',
+            'The banner and the label are red: “Error reading this dApp”, with no other line and no arrow button; its three icon buttons still work.',
+            'The label opens the notice: “Manifest missing” there and on the tile.',
             'Calls fail with `4100 no_manifest`.',
           ],
         },
         {
           id: 'update-invalid',
           title: 'The manifest is invalid',
-          covers: ['notice.invalid', 'banner.invalid', 'launcher.badges'],
+          covers: ['notice.invalid', 'banner.error-reading', 'launcher.badges'],
           open: [
             { label: 'Changing dapp', dapp: 'changing' },
             { label: 'freedom://dapps', url: 'freedom://dapps' },
@@ -1086,9 +1134,10 @@
             },
           ],
           do: [
-            'Reload, **Review**. Then press the second action, reload and look at what is asked.',
+            'Reload, click the **dApp** label. Then press the second action, reload and look at what is asked.',
           ],
           see: [
+            'The banner is red and says “Error reading this dApp”, as for a missing manifest.',
             '“Manifest invalid”, with the reasons listed in the notice.',
             'With a valid manifest again the dapp comes back through an update notice.',
           ],
@@ -1107,7 +1156,7 @@
           ],
           do: ['Reload, **Review**, **OK**.'],
           see: [
-            '“This dapp’s contents have been changed by its author.” and “signed by the same key”.',
+            '“This dApp’s contents have been changed by its author.” and “signed by the same key”.',
           ],
         },
         {
@@ -1130,7 +1179,7 @@
         {
           id: 'key-change',
           title: 'Another key',
-          covers: ['notice.key-change', 'banner.key-change', 'launcher.badges', 'details.remove'],
+          covers: ['notice.key-change', 'banner.key-change', 'indicator.red', 'launcher.badges', 'details.remove'],
           open: [
             { label: 'Signed check', dapp: 'signed' },
             { label: 'freedom://dapps', url: 'freedom://dapps' },
@@ -1230,7 +1279,7 @@
             'Press **Publish**, **Create a feed**, **Write to the feed**, **Sign a chunk**, **Send a message**. Reject one of them.',
           ],
           see: [
-            'Each prompt covers the sidebar with the **Dapps** tab active and names what is sent.',
+            'Each prompt covers the sidebar with the **dApps** tab active and names what is sent.',
             'A rejected one fails with 4001.',
           ],
         },
@@ -1278,9 +1327,9 @@
           covers: ['shipped.swarm-manage'],
           open: [{ label: 'Swarm check', dapp: 'swarm' }],
           do: [
-            'On the Wallet tab click the row “Publishing via Swarm”, then **Open dapp details**.',
+            'On the Wallet tab click the row “Publishing via Swarm”, then **Open dApp details**.',
           ],
-          see: ['“Managed in Dapps” with the dapp’s name in place of the switches.'],
+          see: ['“Managed in dApps” with the dapp’s name in place of the switches.'],
         },
         {
           id: 'swarm-reconnect',
@@ -1342,7 +1391,7 @@
             'Press **Run**, answering each prompt, then **Write one issue**.',
           ],
           see: [
-            'Every prompt covers the sidebar with the **Dapps** tab active and names the repository or the issue.',
+            'Every prompt covers the sidebar with the **dApps** tab active and names the repository or the issue.',
             'The issue prompt mentions Freedom Agent only when the Agent holds the tab.',
           ],
         },
@@ -1372,7 +1421,7 @@
           ],
           do: [
             'After the run the repository is unseeded. Press **Seed the test repository** on the Prompt lab, or run again up to the unseed prompt and reject it.',
-            'Look at that dapp’s details page and press **Remove dapp**, then **Cancel**.',
+            'Look at that dapp’s details page and press **Remove dApp**, then **Cancel**.',
           ],
           see: [
             'The repository this dapp seeded, with **Unseed**.',
@@ -1460,7 +1509,13 @@
         {
           id: 'agent-safe',
           title: 'A safe on a tab the Agent holds',
-          covers: ['agent.held-tab', 'prompt.custody-safe-read', 'prompt.custody-write'],
+          covers: [
+            'agent.held-tab',
+            'prompt.custody-safe-read',
+            'prompt.custody-write',
+            'banner.agent',
+            'indicator.blue',
+          ],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
           do: [
             'Say “hold prompts”. Switch to the tab the Agent opened.',
@@ -1468,7 +1523,8 @@
             'Press **Set a value**.',
           ],
           see: [
-            'The read prompt says Freedom Agent is in control of this tab and may see what this dapp reads from its Safe.',
+            'On the tab the Agent holds, the **dApp** label and the banner are blue: “Agent in control”, with no other line.',
+            'The read prompt says Freedom Agent is in control of this tab and may see what this dApp reads from its Safe.',
             'Refused: `4100 agent_custody`, and the next read does not ask. Allowed: the next read does not ask either.',
             'The write prompt shows the action and size, never the key or the value.',
           ],
@@ -1558,7 +1614,7 @@
             'Press the action and turn it on again.',
           ],
           see: [
-            'Off: the tag goes, the page has no `window.dapp`, test dapps stay listed.',
+            'Off: the **DEV** tag goes from the header and so does the **Wipe dev data** row, the page has no `window.dapp`, test dapps stay listed.',
             'On asks for the unlock.',
           ],
         },
@@ -1571,7 +1627,7 @@
             { label: 'freedom://files', url: 'freedom://files' },
           ],
           do: [
-            'Press **Remove dapp**, **Export its data first…**, then **Remove** with the shared files kept.',
+            'Press **Remove dApp**, **Export its data first…**, then **Remove** with the shared files kept.',
           ],
           see: [
             'The confirm names the bytes in its safe, private and shared files; removing shared files is unticked.',
@@ -1588,11 +1644,7 @@
         {
           id: 'new-identity',
           title: 'A different recovery phrase',
-          covers: [
-            'pane.previous-identity',
-            'details.previous-identity',
-            'explorer.previous-identity',
-          ],
+          covers: ['pane.setup', 'details.previous-identity', 'explorer.previous-identity'],
           open: [
             { label: 'Prompt lab', dapp: 'prompts' },
             { label: 'Details of Prompt lab', details: 'prompts' },
@@ -1608,8 +1660,8 @@
             'Press the second action at the end.',
           ],
           see: [
-            'Without an identity: dapps stay listed, calls fail with `4100 no_identity`, the pane offers **Create identity**.',
-            'With the new one: “From a previous identity” in the Safe section and in the explorer, size and **Delete** only, and a line in the pane.',
+            'Without an identity: the pane and every page are the create identity screen, with nothing listed; calls fail with `4100 no_identity`.',
+            'With the new one: the dapps are listed again; “From a previous identity” in the Safe section and in the explorer, size and **Delete** only.',
             'With the first one back everything is readable again.',
           ],
         },
@@ -1618,9 +1670,10 @@
           title: 'Wipe dev data',
           covers: ['pane.developer'],
           open: [{ label: 'freedom://dapps', url: 'freedom://dapps' }],
-          do: ['Press **Wipe dev data** in Developer settings and confirm.'],
+          do: ['Look at the line beside **Wipe dev data** in Developer settings, then press the button and confirm.'],
           see: [
-            'Every Development dapp and file is gone; the Swarm and IPFS ones stay.',
+            'The line counts the dev dApps and their bytes (“3 dev dApps · 12 KB”).',
+            'Every DEV dapp and file is gone; the Swarm and IPFS ones stay.',
             'This guide keeps your answers.',
           ],
         },

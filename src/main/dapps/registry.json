@@ -59,7 +59,7 @@
       "alwaysAllow": "not-applicable",
       "needsIdentityVault": true,
       "scope": null,
-      "consentString": "Keep private data for this dapp, locked with your identity",
+      "consentString": "Store private data for this dApp",
       "methods": [
         "safe_get", "safe_set", "safe_delete", "safe_keys",
         "safe_subscribe", "safe_unsubscribe"
@@ -76,7 +76,7 @@
       "needsIdentityVault": false,
       "scope": null,
       "consentString": "Store files on this device",
-      "mandatoryDisclosure": "Files this dapp stores go in your shared folder, where dapps you allow can read them, unless the dapp marks them private.",
+      "mandatoryDisclosure": "Files this dApp stores go in your shared folder, where dApps you allow can read them, unless the dApp marks them private.",
       "methods": [
         "files_list", "files_read", "files_stat", "files_readJson",
         "files_write", "files_writeJson", "files_delete", "files_rename",
@@ -94,8 +94,8 @@
       "alwaysAllow": "not-applicable",
       "needsIdentityVault": false,
       "scope": null,
-      "consentString": "Read files other dapps shared",
-      "mandatoryDisclosure": "Everything in your shared folder, including which dapp added each file, is visible to every dapp you allow to read it.",
+      "consentString": "Read files other dApps shared",
+      "mandatoryDisclosure": "Everything in your shared folder, including which dApp added each file, is visible to every dApp you allow to read it.",
       "methods": [
         "files_list", "files_read", "files_stat", "files_readJson",
         "files_copy", "files_subscribe", "files_unsubscribe"
@@ -111,7 +111,8 @@
       "alwaysAllow": "eligible",
       "needsIdentityVault": false,
       "scope": null,
-      "consentString": "Publish data to Swarm using your postage",
+      "consentString": "Publish from your node",
+      "mandatoryDisclosure": "Publishes to the Swarm network from your node, using your postage.",
       "methods": ["swarm_publishData", "swarm_publishFiles", "swarm_publishChunk"],
       "methodsNote": "Also connects the key (swarm_requestAccess, swarm_getUploadStatus, swarm_unsubscribe). Always-allow = autoApprove.publish.",
       "events": []
@@ -124,7 +125,7 @@
       "alwaysAllow": "eligible",
       "needsIdentityVault": true,
       "scope": null,
-      "consentString": "Create and update Swarm feeds signed by an identity for this dapp",
+      "consentString": "Create and update Feeds",
       "methods": ["swarm_createFeed", "swarm_updateFeed", "swarm_writeFeedEntry"],
       "methodsNote": "Shares one feed grant and one app-scoped identity with swarm:signing. Always-allow = autoApprove.feeds.",
       "events": []
@@ -137,7 +138,7 @@
       "alwaysAllow": "eligible",
       "needsIdentityVault": true,
       "scope": null,
-      "consentString": "Sign Swarm chunks with an identity for this dapp",
+      "consentString": "Sign chunks with an identity for this dApp",
       "methods": ["swarm_getSigningIdentity", "swarm_writeSingleOwnerChunk"],
       "methodsNote": "Always-allow = autoApprove.signing.",
       "events": []
@@ -150,7 +151,7 @@
       "alwaysAllow": "eligible",
       "needsIdentityVault": false,
       "scope": null,
-      "consentString": "Send and receive Swarm messages",
+      "consentString": "Send and receive messages",
       "methods": ["swarm_getMessagingIdentity", "swarm_subscribe", "swarm_sendPss", "swarm_sendGsoc"],
       "methodsNote": "Sends prompt per call unless always-allow (autoApprove.messaging); identity and subscribe do not prompt after the grant.",
       "events": ["message"]
@@ -164,7 +165,7 @@
       "neverAutoApprove": ["radicle_unseed of a repository the user seeded by hand"],
       "needsIdentityVault": false,
       "scope": null,
-      "consentString": "Seed and sync Radicle repositories on your node",
+      "consentString": "Seed and sync repositories on your node",
       "methods": ["radicle_seed", "radicle_unseed", "radicle_sync"],
       "methodsNote": "Also connects the key (radicle_getNodeStatus, radicle_listSeededRepos, radicle_getSeedStatus, radicle_disconnect). radicle_sync never prompts. Always-allow = node auto-approve.",
       "events": ["seedStatus"]
@@ -177,8 +178,8 @@
       "alwaysAllow": "eligible",
       "needsIdentityVault": false,
       "scope": null,
-      "consentString": "Act as you on Radicle: read your identity and write issues and comments in your name",
-      "mandatoryDisclosure": "This dapp will author content as you on the Radicle network. Writes cannot be recalled once announced.",
+      "consentString": "Read, write and comment as you",
+      "mandatoryDisclosure": "Reads your Radicle identity, and opens issues, comments on issues and patches, and changes issue states in your name. Writes can’t be recalled once announced.",
       "methods": ["radicle_getIdentity", "radicle_createIssue", "radicle_commentIssue", "radicle_editIssueState", "radicle_commentPatch"],
       "methodsNote": "Signs with the user's single Radicle node identity. Always-allow = signing auto-approve.",
       "events": []

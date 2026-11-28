@@ -157,9 +157,9 @@ test.describe('live window.dapp with the Radicle provider', () => {
     await expect(
       window.locator('#dapp-sheet-rows .dapps-sheet-row[data-id^="radicle:"]')
     ).toHaveCount(2);
-    // Both rows carry an always-allow toggle (off); the signing row says the
-    // dapp will author content as the user and that writes cannot be recalled
-    // (providers/radicle.md §9.1, the registry's mandatory disclosure).
+    // Both rows carry an always-allow toggle (off); the signing row says what
+    // is done in the user's name and that writes cannot be recalled (the
+    // registry's mandatory disclosure, as agreed with the mocks).
     for (const id of ['radicle:node', 'radicle:signing']) {
       const toggle = window.locator(
         `#dapp-sheet-rows .dapps-sheet-row[data-id="${id}"] input[data-role="always-allow"]`
@@ -170,7 +170,7 @@ test.describe('live window.dapp with the Radicle provider', () => {
     await expect(
       window.locator('.dapps-sheet-row[data-id="radicle:signing"] .dapps-sheet-row-disclosure')
     ).toHaveText(
-      'This dapp will author content as you on the Radicle network. Writes cannot be recalled once announced.'
+      'Reads your Radicle identity, and opens issues, comments on issues and patches, and changes issue states in your name. Writes can’t be recalled once announced.'
     );
     await window.locator('#dapp-sheet-approve').click();
     await expect

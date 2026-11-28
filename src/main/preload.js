@@ -1110,6 +1110,10 @@ contextBridge.exposeInMainWorld('dapps', {
   setPoolCap: (bytes) => ipcRenderer.invoke('dapps:files-set-pool-cap', bytes),
   identityState: () => ipcRenderer.invoke('dapps:identity-state'),
   requestUnlock: (label) => ipcRenderer.invoke('dapps:request-unlock', label),
+  // Standing info notes the user dismissed, kept per profile (dapps-notes.js).
+  dismissedNotes: () => ipcRenderer.invoke('dapps:notes'),
+  dismissNote: (id) => ipcRenderer.invoke('dapps:dismiss-note', id),
+  restoreNotes: () => ipcRenderer.invoke('dapps:restore-notes'),
   list: () => ipcRenderer.invoke('dapps:list'),
   get: (key) => ipcRenderer.invoke('dapps:get', key),
   pendingModel: (key) => ipcRenderer.invoke('dapps:pending-model', key),

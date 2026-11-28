@@ -32,6 +32,8 @@ const { RateLimiter } = require('./rate-limiter');
 const { E, toWire, DappError } = require('./errors');
 const shipped = require('./shipped-providers');
 const identityKeys = require('./identity-keys');
+const uiStore = require('./ui-store');
+const { STATE_COLOURS, resolveState, resolveMark } = require('./dapp-state');
 
 const SPEC_VERSION = registry.SPEC_VERSION;
 const HOST = 'freedom';
@@ -2238,25 +2240,92 @@ function tileFor(rec) {
     addedAt: rec.addedAt,
     capabilityCount: grant.capabilities.length,
     usage: usageFor(rec.key),
+    // §10.1, §10.3: the dapp's state away from its tab (null: no mark).
+    state: grants.isAdded(rec.key) ? markFor(rec.key) : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// The state of a tab and of a dapp away from its tab (§10.1; dapp-state.js)
+// ---------------------------------------------------------------------------
+
+/** §12.4: the display name of a provider the dapp holds a grant under that is unavailable, or null. */
+function unavailableProviderFor(key) {
+  const held = new Set(grants.getGrant(key).capabilities.map((c) => registry.providerOf(c.id)));
+  if (!held.size) return null;
+  let statuses;
+  try {
+    statuses = shipped.providerStatuses(settings()) || {};
+  } catch {
+    statuses = {};
+  }
+  for (const id of Object.keys(registry.providers)) {
+    if (!held.has(id)) continue;
+    const st = statuses[id] || storeStatus(id, key);
+    if (st.status === 'unavailable') return registry.providers[id].displayName || id;
+  }
+  return null;
+}
+
+/** What §10.1's table reads of a dapp's record, whichever tab it is in. */
+function recordFacts(key) {
+  const rec = dappsStore.get(key);
+  const identity = identityKeys.getState();
+  const added = Boolean(rec) && grants.isAdded(key);
+  return {
+    dapp: Boolean(rec),
+    added,
+    identityExists: identity.exists,
+    sealed: identity.exists && identity.sealed,
+    pending: rec?.pending ? rec.pending.kind : null,
+    needsNewerHost: needsNewerHost(rec?.manifest),
+    minSpecVersion: rec?.manifest?.minSpecVersion || null,
+    paused: added && grants.getGrant(key).enabled === false,
+    unavailableProvider: added ? unavailableProviderFor(key) : null,
+  };
+}
+
+/** Whether `guest`'s tab has a prompt waiting for an answer (§6.7). */
+function promptWaitingFor(guest) {
+  const pendingPrompt = broker.pendingForHost(guest.hostWebContents?.id);
+  return Boolean(pendingPrompt && pendingPrompt.guestId === guest.id);
+}
+
+/**
+ * §10.1 "Away from its tab": the state of an added dapp over the dapp and
+ * every open tab of it, or null when it has none there (open in no tab, and
+ * nothing else true of it).
+ */
+function markFor(key, guests = guestsForKey(key)) {
+  const mark = resolveMark({
+    ...recordFacts(key),
+    connected: guests.length > 0 && isConnected(key),
+    promptWaiting: guests.some(promptWaitingFor),
+    agentHolds: guests.some((g) => isAgentPage(g)),
+  });
+  return mark && { id: mark.id, colour: mark.colour, label: mark.label };
 }
 
 function siteStateForGuest(guest) {
   const desc = describeGuest(guest);
-  if (!desc) return { kind: 'none' };
+  // §10.1: any other site is grey, and has no label in the address bar.
+  if (!desc) return { kind: 'none', state: resolveState({}) };
   const rec = dappsStore.get(desc.key);
   const cached = siteCache.get(desc.key);
   const grant = grants.getGrant(desc.key);
   const added = Boolean(rec) && grants.isAdded(desc.key);
-  const pendingPrompt = broker.pendingForHost(guest.hostWebContents?.id);
+  const identity = identityKeys.getState();
+  const promptWaiting = promptWaitingFor(guest);
   const base = {
     key: desc.key,
     realm: desc.realm,
     scheme: desc.scheme,
     origin: desc.origin,
-    promptWaiting: Boolean(pendingPrompt && pendingPrompt.guestId === guest.id),
-    identity: identityKeys.getState(),
+    promptWaiting,
+    identity,
   };
+  // What is true of this tab beyond the record (§10.1).
+  const tabFacts = { promptWaiting, agentHolds: Boolean(isAgentPage(guest)) };
   if (rec) {
     return {
       ...base,
@@ -2273,12 +2342,24 @@ function siteStateForGuest(guest) {
       capabilities: grant.capabilities,
       manifestCapabilityIds: rec.capabilityIds || [],
       usage: usageFor(desc.key),
+      state: resolveState({
+        ...recordFacts(desc.key),
+        ...tabFacts,
+        connected: isConnected(desc.key),
+      }),
     };
   }
-  if (!cached) return { ...base, kind: 'loading' };
+  // A dapp scheme or a `dev:` origin with no valid manifest (yet): grey.
+  if (!cached) return { ...base, kind: 'loading', state: resolveState(tabFacts) };
   const r = cached.result;
   if (r.status !== 'ok')
-    return { ...base, kind: 'not-dapp', manifestStatus: r.status, errors: r.errors || null };
+    return {
+      ...base,
+      kind: 'not-dapp',
+      manifestStatus: r.status,
+      errors: r.errors || null,
+      state: resolveState(tabFacts),
+    };
   return {
     ...base,
     kind: 'dapp',
@@ -2294,6 +2375,14 @@ function siteStateForGuest(guest) {
     capabilities: [],
     manifestCapabilityIds: r.capabilityIds,
     unknownProviders: r.unknownProviders,
+    state: resolveState({
+      ...tabFacts,
+      dapp: true,
+      added: false,
+      identityExists: identity.exists,
+      needsNewerHost: needsNewerHost(r.manifest),
+      minSpecVersion: r.manifest?.minSpecVersion || null,
+    }),
   };
 }
 
@@ -2400,24 +2489,63 @@ function surfacesSealed() {
   return vaultSealed();
 }
 
+/**
+ * §10.7: why the dApps surfaces are closed, or null while they are open.
+ * `no_identity` while no vault exists (the create identity screen), `locked`
+ * before the first unlock of a session (the unlock screen). Either way no
+ * list, figure or control is reachable, the narrowing ones included.
+ */
+function surfacesClosed() {
+  if (!identityKeys.getState().exists) return 'no_identity';
+  return surfacesSealed() ? 'locked' : null;
+}
+
+/** §10.8: the development realm's own figures, kept out of every summary count. */
+function devSummary(devCount) {
+  let files = { poolUsed: 0, poolCount: 0 };
+  try {
+    files = filesService.summary('dev');
+  } catch {
+    /* the development pool cannot be read: nothing to show for it */
+  }
+  let safe;
+  try {
+    safe = safeService.totalUsed('dev');
+  } catch {
+    safe = 0;
+  }
+  return {
+    count: devCount,
+    poolUsed: files.poolUsed,
+    poolCount: files.poolCount,
+    safeUsed: safe,
+    used: files.poolUsed + safe,
+  };
+}
+
 function summary() {
-  if (surfacesSealed()) return { sealed: true, identity: identityKeys.getState() };
+  const identity = identityKeys.getState();
+  // §10.7: the create identity screen, then the unlock screen, and nothing else.
+  if (!identity.exists) return { noIdentity: true, sealed: false, identity };
+  if (surfacesSealed()) return { sealed: true, identity };
   const recs = dappsStore.list();
   const web = recs.filter((r) => !isDevKey(r.key));
   const files = filesService.summary('web');
   return {
+    // §10.2: the Summary's three figures.
     added: web.length,
-    devCount: recs.length - web.length,
-    pendingUpdates: web.filter((r) => r.pending).length,
-    paused: web.filter((r) => grants.getGrant(r.key).enabled === false).length,
     safeTotal: safeService.totalUsed('web'),
     poolUsed: files.poolUsed,
     poolCap: files.poolCap,
+    devCount: recs.length - web.length,
+    dev: devSummary(recs.length - web.length),
     agent: grants.getAgentAccess(),
-    identity: identityKeys.getState(),
+    identity,
     store: filesService.state(),
     previousIdentity: filesService.previousIdentity(),
     dapps: listForPane(recs),
+    dismissedNotes: uiStore.dismissedNotes(),
+    colours: STATE_COLOURS,
     settings: {
       developerRealm: devRealmOn(),
     },
@@ -2436,13 +2564,20 @@ function isConnected(key) {
   );
 }
 
-/** §10.2: the pane's list, by name; `connected` while it is connected in an open tab. */
+/**
+ * §10.2: the pane's list, by name, `dev:` dapps among the rest. Each row
+ * carries the dapp's state away from its tab (`state`, null for an added
+ * dapp open in no tab with nothing else true of it) and `connected` while it
+ * is connected in an open tab.
+ */
 function listForPane(recs) {
-  const open = new Set();
+  const open = new Map();
   for (const wc of webContents.getAllWebContents()) {
     if (wc.isDestroyed() || wc.getType() !== 'webview') continue;
     const d = describeGuest(wc);
-    if (d) open.add(d.key);
+    if (!d) continue;
+    if (!open.has(d.key)) open.set(d.key, []);
+    open.get(d.key).push(wc);
   }
   return recs
     .filter((r) => grants.isAdded(r.key))
@@ -2452,6 +2587,7 @@ function listForPane(recs) {
       name: r.manifest?.name || r.name || r.key,
       icon: r.icon || null,
       connected: open.has(r.key) && isConnected(r.key),
+      state: markFor(r.key, open.get(r.key) || []),
     }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
 }
@@ -2713,17 +2849,27 @@ function registerDappsIpc(deps = {}) {
 
   // §6.11, §10.7: before the first unlock of a session no list, figure or
   // control of a dApps surface is reachable, the narrowing ones included.
+  // §10.7: while no identity vault exists it is the same, behind the create
+  // identity screen: what a deleted vault left is listed again once one exists.
   const SEALED = Object.freeze({ ok: false, refused: 'locked', sealed: true });
-  const surface = (channel, fn, sealedValue = SEALED) =>
-    ipcMain.handle(channel, (event, ...args) =>
-      surfacesSealed() ? sealedValue : fn(event, ...args)
-    );
+  const NO_IDENTITY = Object.freeze({ ok: false, refused: 'no_identity', noIdentity: true });
+  const surface = (
+    channel,
+    fn,
+    sealedValue = SEALED,
+    noIdentityValue = sealedValue === SEALED ? NO_IDENTITY : sealedValue
+  ) =>
+    ipcMain.handle(channel, (event, ...args) => {
+      const closed = surfacesClosed();
+      if (!closed) return fn(event, ...args);
+      return closed === 'locked' ? sealedValue : noIdentityValue;
+    });
   const fromPage = (event) => event?.sender?.getType?.() === 'webview';
 
   ipcMain.handle('dapps:summary', () => summary());
   // The chrome keeps the added keys for the shipped prompt screens; a page gets nothing while sealed.
   ipcMain.handle('dapps:list', (event) =>
-    surfacesSealed() && fromPage(event) ? [] : dappsStore.list().map(tileFor)
+    surfacesClosed() && fromPage(event) ? [] : dappsStore.list().map(tileFor)
   );
   surface('dapps:get', (event, key) => detailsFor(key), null);
   surface('dapps:pending-model', (event, key) => pendingModel(key), null);
@@ -2743,9 +2889,42 @@ function registerDappsIpc(deps = {}) {
     const gate = await gateWidening(event.sender, typeof label === 'string' ? label : 'Unlock');
     return { ...identityKeys.getState(), refused: gate ? gate.reason : null };
   });
+  // §10.7: Create identity on a page's create identity screen. The onboarding
+  // is the chrome's, so the page's window is asked to open it, as a dapp's
+  // request is (§6.4); the answer is the vault's state once it is closed.
+  ipcMain.handle('dapps:request-identity', async (event) => {
+    if (!identityKeys.getState().exists) {
+      try {
+        await promptInTurn(
+          event.sender,
+          'create-identity',
+          { name: 'dApps', surface: true },
+          () => identityKeys.getState().exists
+        );
+      } catch {
+        /* timed out, or the window went */
+      }
+    }
+    const st = identityKeys.getState();
+    return { ...st, refused: st.exists ? null : 'no_identity' };
+  });
+  // Standing info notes the user dismissed (a small X on the note), kept per
+  // profile; **Dismissed messages → Restore** in the pane brings them back.
+  // Not gated: they say nothing of any dapp, and a note may sit on a prompt.
+  ipcMain.handle('dapps:notes', () => uiStore.dismissedNotes());
+  ipcMain.handle('dapps:dismiss-note', (event, id) => {
+    const out = uiStore.dismissNote(id);
+    broadcastChanged(null);
+    return out;
+  });
+  ipcMain.handle('dapps:restore-notes', () => {
+    const out = uiStore.restoreNotes();
+    broadcastChanged(null);
+    return out;
+  });
   surface('dapps:set-enabled', async (event, { key, enabled } = {}) => {
     if (enabled) {
-      const gate = await gateWidening(event.sender, 'Resume the dapp');
+      const gate = await gateWidening(event.sender, 'Resume the dApp');
       if (gate) return refused(key, grants.getGrant(key), gate);
     }
     const was = grants.getGrant(key).enabled;
@@ -2819,9 +2998,9 @@ function registerDappsIpc(deps = {}) {
     const hasSafe = safeService.quotaFor(key).count > 0 || safeService.heldFor(key).length > 0;
     const gate = hasSafe ? gateUnlocked : gateUnsealed;
     return runExport(event.sender, {
-      title: 'Export dapp data to a folder',
+      title: 'Export dApp data to a folder',
       folder: key,
-      gate: gate(event.sender, 'Export dapp data'),
+      gate: gate(event.sender, 'Export dApp data'),
       write: (dir) => writeDappExport(dir, key, rec.realm === 'dev' ? 'dev' : 'web'),
     }).then(exported(key, 'dapp'));
   });
@@ -2950,6 +3129,8 @@ function registerDappsIpc(deps = {}) {
       state: filesService.state(),
       identity: identityKeys.getState(),
       summary: filesService.summary('web'),
+      // §10.5, §10.8: the development pool's usage, shown beside the pool's.
+      devSummary: devSummary(dappsStore.list().filter((r) => isDevKey(r.key)).length),
       previous: filesService.previousIdentity(),
       items: [],
       held: [],
@@ -2964,7 +3145,13 @@ function registerDappsIpc(deps = {}) {
     } catch (err) {
       return { ...out, ok: false, error: toWire(err) };
     }
-  }, { ok: false, sealed: true, state: 'sealed', items: [], held: [] });
+  }, { ok: false, sealed: true, state: 'sealed', items: [], held: [] }, {
+    ok: false,
+    noIdentity: true,
+    state: 'no-identity',
+    items: [],
+    held: [],
+  });
   const realmOf = (f) => (f?.realm === 'dev' ? 'dev' : 'web');
   // §6.12: what the user did to files in the explorer, folded by action. The
   // entry names the dapp when every file was one added dapp's.
@@ -3062,7 +3249,7 @@ function registerDappsIpc(deps = {}) {
   surface('dapps:files-set-pool-cap', async (event, bytes) => {
     const from = grants.getPoolCap();
     if (Number(bytes) > from) {
-      const gate = await gateWidening(event.sender, 'Raise total dapp storage');
+      const gate = await gateWidening(event.sender, 'Raise total dApp storage');
       if (gate) return refused(null, grants.getPoolCap(), gate);
     }
     grants.setPoolCap(Number(bytes));

@@ -16,6 +16,8 @@ granted access on one consent sheet in the Dapps sidebar pane.
 | Files provider (`dapp-files/`: one encrypted pool, files marked shared or private)          | `src/main/dapps/files-service.js`, `files-worker.js`, `cid.js`, `mime-sniff.js`, `file-names.js`                                                                             |
 | Decrypted exports with an `index.json`                                                      | `src/main/dapps/dapp-export.js`                                                                                                                                              |
 | Prompts drawn by the chrome, one per window                                                | `src/main/dapps/prompt-broker.js`, `src/renderer/lib/dapps-ui.js`                                                                                                            |
+| The state of a tab and of a dapp away from its tab (six colours, thirteen states)          | `src/main/dapps/dapp-state.js` (pure; `core.js` gathers the facts)                                                                                                           |
+| Dismissed standing notes (`dapp-ui.json`)                                                  | `src/main/dapps/ui-store.js`, `src/renderer/lib/dapps-notes.js`                                                                                                              |
 | Shipped-provider integration (Swarm, Radicle, wallet)                                      | `src/main/dapps/shipped-providers.js`; hooks in `src/main/swarm/swarm-provider-ipc.js`, `src/main/swarm/permission-manifests.js`, `src/main/radicle/radicle-provider-ipc.js` |
 | Page shim (`window.dapp`) and the internal pages' API                                      | `src/main/webview-preload.js` (`DAPP_INJECT_SOURCE`, `freedomAPI.dapps*` / `files*`)                                                                                         |
 | Chrome bridge                                                                              | `src/main/preload.js` (`window.dapps`)                                                                                                                                       |
@@ -402,10 +404,84 @@ banner and the sealed explorer as they were; this section replaces them.
 - A wallet entry is made when the transaction is sent; a visit's entries are
   oldest first in the session log; an unanswered notice waits for the unlock.
 
-Not yet followed: the spec's commit 1570405 (six state colours, the state
-table with exact banner labels, launcher badges by state, "dApp" in every
-string shown to the user). It is all surface work and lands with the agreed
-mocks.
+The spec's commit 1570405 (six state colours, the state table with exact
+banner labels, "dApp" in every string shown to the user) is followed from the
+next section on; launcher badges by state land with the pages.
+
+## After the agreed mocks (2026-11-28): stage 1, states, wording, the pane, the two screens
+
+Built from the agreed boards `S1-Pane`, `S2-States`, `S3-Unlock` and
+`Pane-NoIdentity` and the spec's rows S18, S19 and S20 (FEEDBACK rows 85–89).
+Where a board and the spec differ the board was followed. The sheet, the
+notices and the prompts (stage 2) and the pages (stage 3) keep their first-pass
+look; only their wording and what the changes below needed was touched.
+
+- **States** (§10.1). `dapp-state.js` holds the six colours with their fixed
+  values and the table of thirteen states in order; `resolveState(facts)` is
+  the first true row, `resolveMark(facts)` the same away from a tab (null for
+  an added dapp open in no tab with nothing else true of it). `core.js`
+  gathers the facts (`recordFacts`, plus the tab's waiting prompt and whether
+  Freedom Agent holds it) and sends the result as `state: { id, colour, label,
+  helper, action, actionLabel }` on `dapps:site-state`, and as `state: { id,
+  colour, label } | null` on every row of `summary().dapps` and every tile of
+  `dapps:list`. Provider unavailable reads `shipped.providerStatuses` and the
+  stores' own status for the providers the dapp holds a grant under. The
+  renderer decides nothing: it paints `data-colour` and the label.
+- **The indicator** is shown on every dapp-scheme and `dev:` tab (grey there
+  without a valid manifest, so a dev origin with no manifest now has it), in
+  the state's colour, with the state's label as its accessible name. The
+  waiting dot is gone.
+- **The banner**: tinted by the state's colour; a dot, the exact label, the
+  helper line and the state's one action as an arrow button (Create identity,
+  Unlock, Review, Show, Add); above it the dapp's icon, key and name (the
+  version once added, the **DEV** tag for a `dev:` dapp) and three icon
+  buttons, Details, Pause or Resume, Files, enabled for every added dapp and
+  disabled before. A site that is not a dapp has the state row alone.
+  Missing and invalid manifests are one state, **Error reading this dApp**,
+  with no action: the indicator opens the notice.
+- **No identity is a screen** (§10.7). `summary()` answers `{ noIdentity,
+  identity }` alone and the pane draws the create identity screen (Create
+  identity, Import a recovery phrase: `showOnboardingImport` in
+  `onboarding.js`); `surface()` refuses every surface channel `{ refused:
+  'no_identity', noIdentity: true }` (lists empty), as it does `locked` while
+  sealed. The pages ask `dapps:identity-state` first and show a plain version
+  of the screen; their button asks the chrome for the onboarding through
+  `dapps:request-identity` (a `create-identity` broker prompt). In the first
+  two states the pane has no banner.
+- **The unlock screen** is the same block: a padlock, **Locked**, one line,
+  **Unlock**. After the first unlock a locked vault closes nothing and the
+  Summary has no lock line; widening controls prompt as before.
+- **The pane**: Summary is three figure tiles (the first opens
+  `freedom://dapps`, the third `freedom://files`; no counts, no links row, no
+  identity or previous-identity line); the dApps list has a state dot over
+  each icon and the **DEV** tag beside a `dev:` dapp's name, with no
+  Development heading; Settings are rows with the chrome's pill toggles, an
+  (i) that opens a blue note, **Total dApp storage** and **Dismissed messages
+  → Restore**; Developer settings carries the yellow **DEV** tag on its header
+  while the setting is on and a row "n dev dApps · bytes" with **Wipe dev
+  data** (`summary().dev`).
+- **The session log** is drawn as a terminal by `dapp-log-view.js` in all
+  three places: one monospace line per row (time, the type in a word and its
+  colour, what happened), a visit opening to one line per call. Its first
+  line in the pane is "› view previous session logs". Agent rows use the
+  state blue.
+- **Dismissed notes**. A standing note is made with `standingNote(id, text)`
+  (`dapps-notes.js`): a blue box with a small X. Main keeps the dismissed ids
+  per profile in `dapp-ui.json` (`dapps:notes`, `dapps:dismiss-note`, both
+  open to the pages; `dapps:restore-notes`, chrome only) and sends them with
+  the summary. Nothing in the pane at rest is a standing note yet: the
+  mechanism is there for the sheets and pages.
+- **Wording**: every string the host shows says dApp / dApps, the pages'
+  included; `registry.json` is the spec's with the agreed consent strings
+  ("Store private data for this dApp", "Publish from your node", "Create and
+  update Feeds", "Read, write and comment as you", …) and their (i) lines as
+  `mandatoryDisclosure`. Method names, reasons and error messages to pages are
+  unchanged.
+- **Tokens** (`variables.css`): `--dapp-state-*` for the six colours,
+  `--dapp-term-bg`, and `--hover`, `--badge-warn-bg`, `--warn-accent`, which
+  `dapps.css` and `sidebar.css` painted from and nothing defined.
+- **Data for the pages**: `tileFor().state` and `realm`, `summary().dev`,
+  `devSummary` on `dapps:files-list` (the development pool's usage).
 
 ## Running the suite
 
@@ -464,8 +540,9 @@ the summary lands in `test-results/dapps-suite.md`.
 - Upstream has no Settings-page list of Swarm or Radicle grants; the per-site
   Swarm permission screen (Wallet tab → Manage) is where SPEC.md §10.6's
   hand-off to the details page lives.
-- Styling of the pane, sheet, launcher, details page and explorer is a
-  plain first pass.
+- Styling of the sheet, the notices and prompts, the launcher, the details
+  page and the explorer is a plain first pass (the pane and its two screens
+  follow the agreed boards).
 
 Implementation feedback on the specification itself is kept in
 `FreedomBrowserDappSpec/FEEDBACK.md`.

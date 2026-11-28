@@ -1446,6 +1446,15 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   dappsRequestUnlock: guardDappsPage('dappsRequestUnlock', (label) =>
     ipcRenderer.invoke('dapps:request-unlock', label)
   ),
+  // SPEC §10.7: Create identity on a page's create identity screen (the chrome's onboarding).
+  dappsRequestIdentity: guardDappsPage('dappsRequestIdentity', () =>
+    ipcRenderer.invoke('dapps:request-identity')
+  ),
+  // Standing info notes the user dismissed, kept per profile.
+  dappsNotes: guardDappsPage('dappsNotes', () => ipcRenderer.invoke('dapps:notes')),
+  dappsDismissNote: guardDappsPage('dappsDismissNote', (id) =>
+    ipcRenderer.invoke('dapps:dismiss-note', id)
+  ),
   filesPurgePrevious: guardDappsPage('filesPurgePrevious', () =>
     ipcRenderer.invoke('dapps:files-purge-previous')
   ),

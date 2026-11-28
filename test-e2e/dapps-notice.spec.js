@@ -53,7 +53,10 @@ test('an update notice hides with its tab, returns with it, and goes when the ta
   await addDapp(electronApp, window, url, [{ id: 'files:own' }]);
   variants.set('changing', 'v1.1');
   await evalInGuest(window, url, 'location.reload(); "reloading"');
-  const review = window.locator('#dapps-banner-actions button', { hasText: 'Review' });
+  // SPEC §10.1: Update waiting is orange, and Review is the banner's one action.
+  const review = window.locator('#dapps-banner').getByRole('button', { name: 'Review' });
+  await expect(window.locator('#dapps-banner-state')).toHaveText('Update waiting', { timeout: 15000 });
+  await expect(window.locator('#dapps-banner')).toHaveAttribute('data-colour', 'orange');
   await expect(review).toBeVisible({ timeout: 15000 });
   await newTab(window, electronApp, other);
   await front(window, url);
@@ -61,12 +64,12 @@ test('an update notice hides with its tab, returns with it, and goes when the ta
   const sheet = window.locator('#sidebar-dapp-sheet');
   const title = window.locator('#dapp-sheet-title');
   await review.click();
-  await expect(title).toHaveText('Dapp updated');
+  await expect(title).toHaveText('dApp updated');
   await front(window, other);
   await expect(sheet).toBeHidden();
   await front(window, url);
   await expect(sheet).toBeVisible();
-  await expect(title).toHaveText('Dapp updated');
+  await expect(title).toHaveText('dApp updated');
 
   // Back keeps it pending; closed by the user, it does not return by itself.
   await window.locator('#dapp-sheet-back').click();
@@ -77,19 +80,19 @@ test('an update notice hides with its tab, returns with it, and goes when the ta
 
   // A request from another tab is drawn there, and the notice is back here.
   await review.click();
-  await expect(title).toHaveText('Dapp updated');
+  await expect(title).toHaveText('dApp updated');
   await newTab(window, electronApp, asking);
   await evalInGuest(
     window,
     asking,
     'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code); "sent"'
   );
-  await expect(title).toHaveText('Add dapp', { timeout: 10000 });
+  await expect(title).toHaveText('Add dApp', { timeout: 10000 });
   await expect(sheet).toBeVisible();
   await window.locator('#dapp-sheet-approve').click();
   await expect.poll(() => evalInGuest(window, asking, 'window.__g')).toBe('ok');
   await front(window, url);
-  await expect(title).toHaveText('Dapp updated');
+  await expect(title).toHaveText('dApp updated');
   await expect(sheet).toBeVisible();
 
   // The tab leaves the dapp: the notice goes with it.
@@ -133,7 +136,7 @@ test('the pane and the pages reach each view of a page whose tab is open on anot
       `window.dapp.files.write({ name: "of-${new URL(url).hostname.split('.')[0]}.txt", data: "x", type: "text/plain" }).then(() => "written")`
     );
   }
-  const banner = (label) => window.locator('#dapps-banner-actions button', { hasText: label });
+  const banner = (label) => window.locator('#dapps-banner').getByRole('button', { name: label });
 
   // Details of one, then the launcher from the pane.
   await front(window, a);

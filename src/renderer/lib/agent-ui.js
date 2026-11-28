@@ -3068,7 +3068,7 @@ function renderApproval(request) {
   elements.approvalAction.textContent = mcp
     ? `Run “${mcp.name}” on ${mcp.server}?`
     : dappFile
-    ? dappFile.overwrite ? `Replace “${dappFile.name}” in the dapp shared folder?` : `Add “${dappFile.name}” to the dapp shared folder?`
+    ? dappFile.overwrite ? `Replace “${dappFile.name}” in the dApp shared folder?` : `Add “${dappFile.name}” to the dApp shared folder?`
     : projectAccess
     ? `Allow editing “${projectAccess.name}”?`
     : pageTool
@@ -3117,7 +3117,7 @@ function renderApproval(request) {
   elements.approvalOrigin.textContent = mcp
     ? `${approvalOriginSummary(request)} · This sends the arguments below to the connected service. Its claimed behavior is not verified.`
     : dappFile
-    ? `${dappFile.type} · ${Number.isFinite(dappFile.bytes) ? formatBytes(dappFile.bytes) : ''}. Added as author “agent” to the shared folder in freedom://files; every dapp you granted shared read can see it.${dappFile.overwrite ? ' This replaces a file Agent added earlier.' : ''}`
+    ? `${dappFile.type} · ${Number.isFinite(dappFile.bytes) ? formatBytes(dappFile.bytes) : ''}. Added as author “agent” to the shared folder in freedom://files; every dApp you granted shared read can see it.${dappFile.overwrite ? ' This replaces a file Agent added earlier.' : ''}`
     : projectAccess
     ? `Agent can modify files and create local Git commits in this project. Access lasts for this conversation until you revoke it or restart Freedom. Change it anytime in the project menu.${request.label ? `\n\nAgent request: ${request.label}` : ''}`
     : pageTool

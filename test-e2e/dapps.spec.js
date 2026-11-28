@@ -43,8 +43,10 @@ test.describe('window.dapp in the development realm', () => {
     await waitForGuest(electronApp, url);
     expect(await evalInGuest(window, url, 'window.dapp && window.dapp.specVersion')).toBe('1');
     expect(await evalInGuest(window, url, 'window.dapp.isFreedomBrowser')).toBe(true);
+    // SPEC §10.1: a dApp that is not added is yellow, and its label says so.
     await expect(window.locator('#dapp-indicator')).toBeVisible();
-    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-state', 'grey');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-colour', 'yellow');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('aria-label', 'Not connected');
 
     // Public tier works before any grant; gated calls are 4100 unauthorized.
     const quota = await evalInGuest(window, url, 'window.dapp.files.getQuota()');
@@ -69,19 +71,21 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#dapp-sheet-rows .dapps-sheet-row')).toHaveCount(2);
     for (const text of [
       'Store files on this device',
-      'Files this dapp stores go in your shared folder, where dapps you allow can read them, unless the dapp marks them private.',
-      'Read files other dapps shared',
-      'Everything in your shared folder, including which dapp added each file, is visible to every dapp you allow to read it.',
+      'Files this dApp stores go in your shared folder, where dApps you allow can read them, unless the dApp marks them private.',
+      'Read files other dApps shared',
+      'Everything in your shared folder, including which dApp added each file, is visible to every dApp you allow to read it.',
     ])
       await expect(window.locator('#dapp-sheet-rows')).toContainText(text);
     // SPEC §4.6: the fixture is unsigned, and the header says so.
     await expect(window.locator('[data-test="dapp-sheet-unsigned"]')).toHaveText(
-      'This dapp is not signed by its author.'
+      'This dApp is not signed by its author.'
     );
     expect(await window.locator('#dapp-sheet-rows input[data-role="always-allow"]').count()).toBe(
       0
     );
-    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-waiting', 'true');
+    // A prompt waiting: orange, Action required (the waiting dot is gone, §10.1).
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-colour', 'orange');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('aria-label', 'Action required');
     await window.screenshot({ path: testInfo.outputPath('consent-sheet.png') });
 
     // Add.
@@ -94,22 +98,32 @@ test.describe('window.dapp in the development realm', () => {
       'files:read',
     ]);
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-state', 'connected');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-colour', 'purple');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('aria-label', 'Connected');
 
     // Pause from the pane: calls reject 4100 disabled; resume restores silently.
     await window
       .locator('[data-test="sidebar-tab-dapps"]')
       .click()
       .catch(() => {});
+    const banner = window.locator('#dapps-banner');
     await expect(window.locator('#dapps-banner-state')).toHaveText('Connected');
-    await window.locator('#dapps-banner-actions button', { hasText: 'Pause' }).click();
+    await expect(banner).toHaveAttribute('data-colour', 'purple');
+    // The banner's three buttons are icons whose accessible names are the words (§10.2).
+    await expect(banner.getByRole('button', { name: 'Details' })).toBeEnabled();
+    await expect(banner.getByRole('button', { name: 'Files' })).toBeEnabled();
+    await banner.getByRole('button', { name: 'Pause' }).click();
     await expect(window.locator('#dapps-banner-state')).toHaveText('Paused');
+    await expect(banner).toHaveAttribute('data-colour', 'yellow');
+    await expect(window.locator('#dapps-banner-help')).toHaveText('Click the play button to resume.');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-colour', 'yellow');
     const disabled = await evalInGuest(
       window,
       url,
       'window.dapp.files.list({ author: "self" }).then(() => "resolved", (e) => e.code + " " + e.data.reason)'
     );
     expect(disabled).toBe('4100 disabled');
-    await window.locator('#dapps-banner-actions button', { hasText: 'Resume' }).click();
+    await banner.getByRole('button', { name: 'Resume' }).click();
     await expect(window.locator('#dapps-banner-state')).toHaveText('Connected');
     expect(
       await evalInGuest(
@@ -204,7 +218,11 @@ test.describe('window.dapp in the development realm', () => {
         evalInGuest(window, url, 'document.querySelector("#quota") && document.querySelector("#quota").textContent')
       )
       .toMatch(/^files quota: no pool figures; used 0, free (\d+) of \1$/);
-    await expect(window.locator('#dapp-indicator')).toBeHidden();
+    // SPEC §10.1: a `dev:` tab has the label, grey while the site has no valid manifest.
+    const indicator = window.locator('#dapp-indicator');
+    await expect(indicator).toBeVisible();
+    await expect(indicator).toHaveAttribute('data-colour', 'grey');
+    await expect(indicator).toHaveAttribute('aria-label', 'Not a dApp');
 
     const legacy = `http://legacy.localhost:${port}/`;
     await navigate(window, legacy);
@@ -218,7 +236,15 @@ test.describe('window.dapp in the development realm', () => {
         )
       )
       .toBe('4100 no_manifest');
-    await expect(window.locator('#dapp-indicator')).toBeHidden();
+    await expect(indicator).toBeVisible();
+    await expect(indicator).toHaveAttribute('data-colour', 'grey');
+    // The indicator opens the pane; the banner is the state row alone.
+    await indicator.click();
+    await expect(window.locator('#dapps-banner')).toBeVisible();
+    await expect(window.locator('#dapps-banner-state')).toHaveText('Not a dApp');
+    await expect(window.locator('#dapps-banner')).toHaveAttribute('data-colour', 'grey');
+    await expect(window.locator('#dapps-banner-body')).toBeHidden();
+    await expect(window.locator('#dapps-banner-go')).toBeHidden();
   });
 
   test('update notice: a changed manifest blocks calls until approved', async ({
@@ -402,10 +428,10 @@ test.describe('window.dapp in the development realm', () => {
         .toBe(true);
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-      await expect(window.locator('#dapp-sheet-title')).toHaveText('Dapp updated');
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('dApp updated');
       // SPEC §5.3: a signed dapp's notice opens with the same-author sentence.
       await expect(window.locator('#dapp-sheet-intro')).toContainText(
-        "This dapp's contents have been changed by its author."
+        "This dApp's contents have been changed by its author."
       );
       await expect(window.locator('[data-test="dapp-sheet-unsigned"]')).toBeHidden();
       await window.locator('#dapp-sheet-approve').click();
@@ -435,7 +461,7 @@ test.describe('window.dapp in the development realm', () => {
         .toBe('update');
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-      await expect(window.locator('#dapp-sheet-title')).toHaveText('Dapp updated');
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('dApp updated');
       await expect(window.locator('#dapp-sheet-tags')).toContainText('key rotated');
       await expect(window.locator('#dapp-sheet-notes')).toContainText('signing key rotated');
       await window.locator('#dapp-sheet-approve').click();
@@ -499,7 +525,7 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Signing key changed');
       await window.locator('#dapp-sheet-approve').click(); // Re-add
-      await expect(window.locator('#dapp-sheet-title')).toHaveText('Add dapp', { timeout: 10000 });
+      await expect(window.locator('#dapp-sheet-title')).toHaveText('Add dApp', { timeout: 10000 });
       await window.locator('#dapp-sheet-approve').click();
       await expect
         .poll(() =>
@@ -789,7 +815,7 @@ test.describe('the consent sheet is bound to its tab', () => {
     await expect(window.locator('#dapp-sheet-key')).toHaveText(`dev:files:${port}`);
     await expect(window.locator('#dapp-sheet-approve')).toHaveText('Add');
     await expect(window.locator('#dapp-sheet-reject')).toHaveText("Don't add");
-    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-waiting', 'true');
+    await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-colour', 'orange');
 
     // Switching away hides it; the request still waits.
     await window.locator('[data-test="tab"][data-tab-id="1"]').click();

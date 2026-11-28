@@ -48,7 +48,7 @@
   /** SPEC §11 N12: manifest text as the author's words, set apart from the host's. */
   const authorText = (tag, text, cls) => {
     const n = el(tag, `${cls ? `${cls} ` : ''}author-text`, text);
-    n.title = "The dapp's own words";
+    n.title = "The dApp's own words";
     return n;
   };
 
@@ -58,7 +58,7 @@
   const LOG_ROUTE = 'log';
 
   const show = (view) => {
-    for (const id of ['unlock', 'launcher', 'details', 'log'])
+    for (const id of ['no-identity', 'unlock', 'launcher', 'details', 'log'])
       $(id).classList.toggle('hidden', id !== view);
   };
 
@@ -71,14 +71,15 @@
     const turn = ++routing;
     const hash = location.hash.replace(/^#/, '');
     const [encodedKey, intent] = hash.split('/');
-    // §10.7: before the first unlock, the unlock screen and nothing else.
+    // §10.7: while no identity exists the create identity screen, and before
+    // the first unlock the unlock screen, and nothing else.
     const identity = await api().dappsIdentityState().catch(() => null);
     if (turn !== routing) return;
-    if (identity && identity.exists && identity.sealed) {
+    if (identity && (!identity.exists || identity.sealed)) {
       currentKey = null;
       details = null;
       $('remove-confirm').classList.add('hidden');
-      show('unlock');
+      show(identity.exists ? 'unlock' : 'no-identity');
       return;
     }
     const onLog = encodedKey === LOG_ROUTE;
@@ -254,9 +255,9 @@
       pend.className = `notice ${d.pendingModel.kind === 'update' ? '' : 'warn'}`;
       pend.textContent =
         d.pendingModel.kind === 'update'
-          ? `Update pending: v${d.pendingModel.fromVersion} → v${d.pendingModel.toVersion}. Review it in the dApps pane on the dapp's tab.`
+          ? `Update pending: v${d.pendingModel.fromVersion} → v${d.pendingModel.toVersion}. Review it in the dApps pane on the dApp's tab.`
           : d.pendingModel.kind === 'key-change'
-            ? 'The signing key changed. Re-add or remove the dapp from the dApps pane.'
+            ? 'The signing key changed. Re-add or remove the dApp from the dApps pane.'
             : 'The current build has no valid manifest; calls are blocked until a valid build is approved.';
       pend.classList.remove('hidden');
     } else pend.classList.add('hidden');
@@ -268,7 +269,7 @@
     fact(facts, 'Version', d.version || '?');
     fact(facts, 'Root reference', d.reference || 'reference unavailable', true);
     // SPEC §4.6, §10.4: the key, or the warning an unsigned dapp carries.
-    fact(facts, 'Signing key', d.publicKey || 'This dapp is not signed by its author.', Boolean(d.publicKey));
+    fact(facts, 'Signing key', d.publicKey || 'This dApp is not signed by its author.', Boolean(d.publicKey));
     if (d.homepage) {
       facts.appendChild(el('dt', null, 'Homepage'));
       const dd = el('dd');
@@ -622,7 +623,7 @@
     return rowOf({
       title: 'Allowance',
       help: [
-        `Covers its files of both marks. Total dapp storage is ${fmtBytes(u.poolCap)}, set in the dApps pane. Lowering it deletes nothing.`,
+        `Covers its files of both marks. Total dApp storage is ${fmtBytes(u.poolCap)}, set in the dApps pane. Lowering it deletes nothing.`,
       ],
       controls: [select],
       test: 'dapp-storage-row',
@@ -636,7 +637,7 @@
       rows.appendChild(
         rowOf({
           title: rid,
-          help: ['seeded by this dapp'],
+          help: ['seeded by this dApp'],
           controls: [
             button('Unseed', async () => {
               await api().dappsRadicleUnseed(d.key, rid);
@@ -649,7 +650,7 @@
     }
     box.appendChild(el('h3', 'sub', 'Seeded repositories'));
     box.appendChild(
-      rows.childElementCount ? rows : el('p', 'muted', 'No repositories seeded by this dapp')
+      rows.childElementCount ? rows : el('p', 'muted', 'No repositories seeded by this dApp')
     );
   }
 
@@ -724,7 +725,12 @@
       if (details) renderActivity(details);
     });
     $('unlock-btn').addEventListener('click', async () => {
-      await api().dappsRequestUnlock('Dapps').catch(() => null);
+      await api().dappsRequestUnlock('dApps').catch(() => null);
+      route();
+    });
+    // §10.7: Create identity is the host's onboarding, opened by the chrome.
+    $('identity-btn').addEventListener('click', async () => {
+      await api().dappsRequestIdentity().catch(() => null);
       route();
     });
     $('log-back').addEventListener('click', (e) => {
@@ -744,7 +750,7 @@
     $('log-clear').addEventListener('click', async () => {
       if (
         !window.confirm(
-          'Clear the whole log? Every session and every dapp’s activity is deleted. This cannot be undone.'
+          'Clear the whole log? Every session and every dApp’s activity is deleted. This cannot be undone.'
         )
       )
         return;
@@ -799,7 +805,7 @@
       `${d.key} holds ${parts.join(', ')}. Its safe, its private files, anything held from a previous build and any safe a previous identity left are deleted, with its grants, wallet connection and record. This cannot be undone. What it did stays in the session log, under its name and key, until it ages out or you clear the log.`;
     $('rc-shared').checked = false;
     $('rc-shared-label').textContent =
-      `Also remove its ${plural(files.sharedCount, 'shared file')} (${fmtBytes(files.sharedUsed)}); other dapps may be reading them`;
+      `Also remove its ${plural(files.sharedCount, 'shared file')} (${fmtBytes(files.sharedUsed)}); other dApps may be reading them`;
     $('rc-unseed-row').classList.toggle('hidden', d.seeds.length === 0);
     $('rc-unseed').checked = false;
     $('rc-unseed-label').textContent =

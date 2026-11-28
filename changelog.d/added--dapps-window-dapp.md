@@ -11,6 +11,7 @@
   - A dapp can rotate its signing key with the old key's endorsement without losing its grants; an unsigned dapp is marked as such on every sheet and notice
   - On a tab Freedom Agent holds, every dapp write asks first, and so does the first read of a dapp's safe
   - When a dapp's signing key changes, nothing the previous build stored is handed to the new signer: it is kept for you to export or delete
-  - A dApp label in the address bar marks a dapp's tab and turns purple when it is connected
+  - A dApp label in the address bar marks a dApp's tab in the colour of its state (purple connected, yellow not connected, orange waiting on you, red a warning, blue while Freedom Agent holds the tab); the pane's banner names the state and offers its one action
+  - Until an identity exists, the dApps pane, freedom://dapps and freedom://files show a create identity screen and nothing else
   - After a restart no dapp connects and no dApps page opens until you unlock your identity once: the pane, freedom://dapps and freedom://files show an unlock screen, and a dapp's first request shows the unlock prompt over it
   - A session log in the dApps pane and on freedom://dapps/log shows every visit of a dapp with what it did, every change you or Freedom made, and what Freedom Agent read or added; each dapp's own activity log is on its details page, and entries are kept for 90 days

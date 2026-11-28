@@ -16,10 +16,17 @@
     <link rel="stylesheet" href="styles/dapps-pages.css" />
   </head>
   <body>
+    <!-- SPEC §10.7: while no identity vault exists the page shows this and nothing else. -->
+    <main id="no-identity" class="view unlock-screen hidden" data-test="files-page-identity">
+      <h1>Identity needed</h1>
+      <p>Create an identity to use dApps</p>
+      <button type="button" class="btn primary" id="identity-btn" data-test="files-page-identity-btn">Create identity</button>
+    </main>
+
     <!-- SPEC §6.11, §10.7: before the first unlock of a session the page shows this and nothing else. -->
     <main id="unlock" class="view unlock-screen hidden" data-test="files-page-unlock">
       <h1>Unlock to see your files</h1>
-      <p>Dapps and their files wait for your identity to be unlocked. Until then nothing here opens.</p>
+      <p>dApps and their files wait for your identity to be unlocked. Until then nothing here opens.</p>
       <button type="button" class="btn primary" id="unlock-btn" data-test="files-unlock">Unlock</button>
     </main>
     <main id="explorer" class="view hidden">
@@ -38,8 +45,8 @@
         Files
       </h1>
       <p class="subtitle">
-        Every file dapps, you and Freedom Agent keep on this device. A shared file can be read by
-        any dapp you allow; a private one only by the dapp that made it. Data on disk is encrypted;
+        Every file dApps, you and Freedom Agent keep on this device. A shared file can be read by
+        any dApp you allow; a private one only by the dApp that made it. Data on disk is encrypted;
         this page is the way in and out.
       </p>
       <!-- No identity yet, or a damaged store. -->
@@ -109,7 +116,7 @@
            set elsewhere (the Dapps pane's Total dapp storage; the details page's Storage). -->
       <h2 class="section-title">Storage</h2>
       <dl class="facts">
-        <dt>Total dapp storage</dt>
+        <dt>Total dApp storage</dt>
         <dd id="pool-cap-line" data-test="files-pool-cap"></dd>
       </dl>
       <div id="allowances" class="rows"></div>
@@ -118,7 +125,7 @@
       <div class="rows">
         <!-- providers/files.md §9.4: a plain switch; the Agent lists by type like a dapp. -->
         <label class="row"
-          ><span>Agent may read the shared folder (listed by file type, like a dapp)</span
+          ><span>Agent may read the shared folder (listed by file type, like a dApp)</span
           ><input type="checkbox" id="agent-read"
         /></label>
         <label class="row"

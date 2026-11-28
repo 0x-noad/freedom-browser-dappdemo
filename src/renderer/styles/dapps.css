@@ -1,7 +1,29 @@
 /* Dapps pane, consent sheet and the d indicator (SPEC.md §10; lib/dapps-ui.js).
    Tokens only; a plain first pass of the layout. */
 
-/* ---- address-bar indicator (§10.1) ---- */
+/* ---- the state colours (§10.1) ----
+   One attribute carries a state's colour to whatever shows it: the indicator,
+   the banner, a dot over an icon. The values are variables.css's. */
+[data-colour='purple'] {
+  --dapp-c: var(--dapp-state-purple);
+}
+[data-colour='blue'] {
+  --dapp-c: var(--dapp-state-blue);
+}
+[data-colour='yellow'] {
+  --dapp-c: var(--dapp-state-yellow);
+}
+[data-colour='orange'] {
+  --dapp-c: var(--dapp-state-orange);
+}
+[data-colour='red'] {
+  --dapp-c: var(--dapp-state-red);
+}
+[data-colour='grey'] {
+  --dapp-c: var(--dapp-state-grey);
+}
+
+/* ---- address-bar indicator (§10.1): the label dApp in the state's colour ---- */
 .dapp-indicator {
   right: 60px;
   width: auto;
@@ -12,6 +34,7 @@
   font-weight: 700;
   font-size: 12px;
   line-height: 1;
+  color: var(--dapp-c, var(--dapp-state-grey));
 }
 
 .dapp-indicator .dapp-indicator-letter {
@@ -32,84 +55,21 @@
   padding-right: 112px;
 }
 
-.dapp-indicator[data-state='connected'] {
-  color: var(--dapp-connected);
-}
-
-.dapp-indicator[data-state='grey'] {
-  color: var(--muted);
-}
-
-.dapp-indicator .dapp-indicator-waiting {
-  display: none;
-  position: absolute;
-  top: 2px;
-  right: 1px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--warning-fg);
-}
-
-.dapp-indicator[data-waiting='true'] .dapp-indicator-waiting {
-  display: block;
-}
-
 /* ---- pane ---- */
 #tab-dapps {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
 }
 
-.dapps-section-title {
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--muted);
-  margin-bottom: 8px;
+.dapps-open[hidden] {
+  display: none;
 }
 
-.dapps-banner {
-  background: var(--toolbar);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 12px;
-}
-
-.dapps-banner-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text);
-}
-
-.dapps-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--muted);
-  flex: none;
-}
-
-.dapps-dot[data-state='connected'] {
-  background: var(--dapp-connected);
-}
-
-.dapps-dot[data-state='waiting'] {
-  background: var(--warning-fg);
-}
-
-.dapps-banner-body {
-  margin-top: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
+/* Parts shared with the sheet: a dApp's icon, key, name and version. */
 .dapps-identity {
   display: flex;
   align-items: center;
@@ -169,8 +129,8 @@
 }
 
 .dapps-tag[data-kind='dev'] {
-  border-color: var(--warning-fg);
-  color: var(--warning-fg);
+  border-color: var(--dapp-state-yellow);
+  color: var(--dapp-state-yellow);
 }
 
 .dapps-tag[data-kind='signed'] {
@@ -178,25 +138,213 @@
   color: var(--secure-fg);
 }
 
-.dapps-provider-lines {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* §10.8: the DEV tag, beside a `dev:` dApp's name wherever it is shown and on
+   the Developer settings header while the setting is on. Yellow, the one use
+   of a state colour that is not a state. */
+.dapps-dev-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--dapp-state-yellow);
+  background: color-mix(in srgb, var(--dapp-state-yellow) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dapp-state-yellow) 50%, transparent);
+  border-radius: 999px;
+  vertical-align: 1px;
+}
+
+.dapps-dev-tag[hidden] {
+  display: none;
+}
+
+/* ---- the connection banner (§10.2), tinted by the tab's state ---- */
+.dapps-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  background: color-mix(in srgb, var(--dapp-c) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dapp-c) 30%, transparent);
+  border-radius: 8px;
+}
+
+/* The dApp on top: icon, key and name, then its three icon buttons. */
+.dapps-banner-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dapps-banner-id.hidden {
+  display: none;
+}
+
+.dapps-banner-id .dapps-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dapps-id-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dapps-banner-id .dapps-key {
   font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: normal;
+}
+
+/* The name gives way before the DEV tag does. */
+.dapps-banner-id .dapps-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.dapps-banner-name-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dapps-banner-id .dapps-dev-tag {
+  flex: none;
+}
+
+.dapps-ibtns {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* Details, Pause or Resume, Files: icons in the state's colour, greyed before the dApp is added. */
+.dapps-ibtn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dapp-c);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.dapps-ibtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dapp-c) 15%, transparent);
+}
+
+.dapps-ibtn:disabled {
+  color: var(--muted);
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dapps-ibtn svg,
+.dapps-go svg {
+  width: 16px;
+  height: 16px;
+}
+
+.dapps-ibtn svg[hidden] {
+  display: none;
+}
+
+/* The state below: dot, label, helper line, and the arrow when the state names an action. */
+.dapps-banner-state-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--dapp-c) 30%, transparent);
+}
+
+.dapps-banner-id.hidden + .dapps-banner-state-row {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.dapps-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dapp-c, var(--dapp-state-grey));
+}
+
+.dapps-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dapps-banner-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dapps-banner-help {
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--muted);
 }
 
-.dapps-provider-lines li {
-  padding: 2px 0;
+.dapps-banner-help[hidden],
+.dapps-go[hidden] {
+  display: none;
 }
 
-.dapps-banner-actions,
-.dapps-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+/* The state's one action, as an arrow in the state's colour. */
+.dapps-go {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dapp-c);
+  background: color-mix(in srgb, var(--dapp-c) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dapp-c) 45%, transparent);
+  border-radius: 8px;
+  cursor: pointer;
 }
 
+.dapps-go:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dapp-c) 28%, transparent);
+}
+
+.dapps-go:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---- buttons ---- */
 .dapps-btn,
 .dapps-link-btn {
   font-size: 12px;
@@ -220,6 +368,41 @@
   color: #fff;
 }
 
+.dapps-btn.primary:hover {
+  background: var(--accent);
+  opacity: 0.9;
+}
+
+.dapps-btn.small {
+  padding: 4px 10px;
+}
+
+.dapps-btn.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+  font-weight: 500;
+  padding: 8px 14px;
+}
+
+.dapps-btn.hidden {
+  display: none;
+}
+
+/* A text link in the accent, for the second choice under a primary button. */
+.dapps-link {
+  padding: 0;
+  font-size: 12px;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.dapps-link:hover {
+  text-decoration: underline;
+}
+
+/* The sheet's facts (a custody prompt's label and value pairs). */
 .dapps-summary-grid {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -239,29 +422,17 @@
   font-variant-numeric: tabular-nums;
 }
 
-.dapps-toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-  color: var(--text);
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-/* §10.2: the four sections under collapsible headers. */
+/* ---- sections (§10.2): five headers that fold ---- */
 .dapps-section {
   border-top: 1px solid var(--border);
-  padding-top: 4px;
 }
 
 .dapps-section-header {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-  padding: 6px 0;
+  padding: 12px 0;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -269,55 +440,121 @@
   text-align: left;
 }
 
-.dapps-section-header .dapps-section-title {
-  margin: 0;
-}
-
-.dapps-section-header::before {
-  content: '▸';
-  font-size: 10px;
-  width: 10px;
-}
-
-.dapps-section-header[aria-expanded='true']::before {
-  content: '▾';
+.dapps-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--muted);
 }
 
 .dapps-section-header:hover .dapps-section-title {
   color: var(--text);
 }
 
-.dapps-section-header .dapps-tag {
+.dapps-section-header .dapps-dev-tag {
+  margin-left: 0;
+}
+
+.dapps-section-chevron {
+  width: 12px;
+  height: 12px;
   margin-left: auto;
+  transition: transform 0.15s ease;
+}
+
+.dapps-section-header[aria-expanded='false'] .dapps-section-chevron {
+  transform: rotate(-90deg);
 }
 
 .dapps-section-body {
-  padding: 4px 0 8px;
+  padding: 0 0 16px;
+  display: flex;
+  flex-direction: column;
 }
 
-/* The list scrolls within its own height, so the headers beneath stay in reach. */
+.dapps-section-body[hidden] {
+  display: none;
+}
+
+/* ---- Summary: three figures, small bordered cards, two across ---- */
+.dapps-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dapps-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+button.dapps-tile {
+  cursor: pointer;
+}
+
+button.dapps-tile:hover {
+  background: var(--hover);
+}
+
+.dapps-tile.wide {
+  grid-column: span 2;
+}
+
+.dapps-tile-k {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dapps-tile-v {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dapps-tile-v small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.dapps-meter {
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.dapps-meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* ---- the dApps list: scrolls within its own height, so the headers beneath stay in reach ---- */
 .dapps-list {
-  max-height: 240px;
+  max-height: 168px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-}
-
-.dapps-list-heading {
-  font-size: 11px;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  padding: 8px 6px 2px;
 }
 
 .dapps-list-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px;
-  border: 1px solid transparent;
+  gap: 10px;
+  padding: 8px 6px;
+  border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--text);
@@ -330,11 +567,30 @@
   background: var(--hover);
 }
 
+.dapps-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
 .dapps-list-row .dapps-icon {
   width: 22px;
   height: 22px;
   border-radius: 6px;
   font-size: 11px;
+  font-weight: 600;
+}
+
+/* A dApp's state, as a dot over the bottom-right of its icon. */
+.dapps-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dapp-c, var(--dapp-state-grey));
+  border: 2px solid var(--toolbar);
 }
 
 .dapps-list-row .dapps-list-name {
@@ -345,18 +601,158 @@
   white-space: nowrap;
 }
 
-.dapps-list-row[data-connected='true'] {
-  border-color: var(--dapp-connected);
-}
-
-.dapps-list-row[data-connected='true'] .dapps-list-name {
-  color: var(--dapp-connected);
-}
-
 .dapps-list-empty {
   font-size: 12px;
   color: var(--muted);
   margin: 0;
+  padding: 4px 6px;
+}
+
+/* ---- label and value rows on hairlines (Settings, Developer settings) ---- */
+.dapps-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 13px;
+}
+
+.dapps-row + .dapps-row,
+.dapps-note + .dapps-row {
+  border-top: 1px solid var(--border);
+}
+
+.dapps-row[hidden] {
+  display: none;
+}
+
+.dapps-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+}
+
+/* The pill toggle is the chrome's (toggle-switch.css); here its input covers
+   the pill, so the switch itself takes the click. */
+.dapps-row .toggle-switch input {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+/* The (i) that shows a row's help text in the narrow pane. */
+.dapps-info {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.dapps-info[aria-expanded='true'] {
+  color: var(--accent);
+}
+
+/* What an (i) opens, and a standing note: a blue info box with the (i) on its left. */
+.dapps-note {
+  position: relative;
+  display: block;
+  margin: 0 0 8px;
+  padding: 8px 10px 8px 32px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text);
+  background: color-mix(in srgb, var(--dapp-state-blue) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dapp-state-blue) 30%, transparent);
+  border-radius: 8px;
+}
+
+.dapps-note[hidden] {
+  display: none;
+}
+
+.dapps-note::before {
+  content: 'i';
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--dapp-state-blue);
+  border: 1.5px solid var(--dapp-state-blue);
+  border-radius: 50%;
+}
+
+.dapps-note code {
+  font-family: var(--font-mono);
+}
+
+/* A standing note the user can dismiss: a small X in its top-right corner. */
+.dapps-note.dismissible {
+  padding-right: 28px;
+}
+
+.dapps-note-dismiss {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.dapps-note-dismiss:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.dapps-note-dismiss svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* Total dApp storage: the chrome's small selector. */
+.dapps-select {
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--toolbar);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .dapps-help {
@@ -567,10 +963,6 @@
 .dapps-tag[data-kind='needs-newer'] {
   background: color-mix(in srgb, var(--warning-fg) 18%, transparent);
 }
-.dapps-select {
-  font: inherit;
-  font-size: 12px;
-}
 
 /* SPEC §4.6: the unsigned warning in the sheet header. */
 .dapps-unsigned {
@@ -611,56 +1003,102 @@
   border-color: var(--accent, currentColor);
 }
 
-/* ---- the unlock screen (SPEC §6.11, §10.7): all the pane shows before the first unlock ---- */
-.dapps-unlock-screen {
+/* ---- the two screens (SPEC §6.11, §10.7): the create identity screen while no
+        vault exists and the unlock screen before the first unlock are all the
+        pane shows. The empty-state block of the Wallet tab's setup. ---- */
+.dapps-screen {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 24px 4px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  gap: 8px;
 }
 
-.dapps-unlock-screen[hidden] {
+.dapps-screen[hidden] {
   display: none;
 }
 
-.dapps-unlock-title {
+.dapps-screen-icon {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 8px;
+  color: var(--accent);
+}
+
+.dapps-screen-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text);
 }
 
-.dapps-unlock-text {
-  margin: 0;
-  font-size: 12px;
+.dapps-screen-text {
+  margin: 0 0 12px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--muted);
 }
 
-/* The log scrolls within its own height, so the headers beneath stay in reach. */
-.dapps-log {
-  max-height: 320px;
-  overflow-y: auto;
+.dapps-screen .dapps-btn.primary {
+  padding: 10px 24px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+
+.dapps-screen .dapps-link {
   margin-top: 6px;
 }
 
-/* ---- the session log and a dapp's activity log (SPEC §6.12, §10.2, §10.4, §10.9);
-        drawn by pages/scripts/dapp-log-view.js ---- */
+/* ---- the session log and a dApp's activity log (SPEC §6.12, §10.2, §10.4,
+        §10.9), drawn by pages/scripts/dapp-log-view.js as a terminal:
+        monospace lines on the page colour; the time is muted, the type word
+        and what it marks take the type's colour. ---- */
+.dapps-term {
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--dapp-term-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  /* The log scrolls within its own height, so the headers beneath stay in reach. */
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.dapps-term-earlier {
+  display: block;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dapps-term-earlier:hover {
+  text-decoration: underline;
+}
+
+.dapps-term-earlier[hidden] {
+  display: none;
+}
+
 .dlog-new {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 0;
-  font-size: 12px;
+  margin: 2px 0 4px;
   color: var(--muted);
-  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
 }
 
 .dlog-new-word {
+  margin: 0 1ch;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
   color: var(--text);
 }
 
@@ -668,40 +1106,35 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.dlog-row {
-  border-left: 3px solid transparent;
-  border-bottom: 1px solid var(--border);
 }
 
 /* Each type has its colour; the row also names it with a word (.dlog-type). */
+.dlog-row {
+  --dlog-c: var(--dapp-state-grey);
+}
+
 .dlog-row[data-type='visit'] {
-  border-left-color: var(--dapp-connected);
+  --dlog-c: var(--dapp-connected);
 }
 
 .dlog-row[data-type='change'] {
-  border-left-color: var(--dapp-log-change);
+  --dlog-c: var(--dapp-log-change);
 }
 
 .dlog-row[data-type='agent'] {
-  border-left-color: var(--dapp-log-agent);
+  --dlog-c: var(--dapp-log-agent);
 }
 
 .dlog-row-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 5ch 7ch minmax(0, 1fr);
+  column-gap: 1ch;
   width: 100%;
-  padding: 6px 8px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
-  line-height: 1.4;
   text-align: left;
 }
 
@@ -709,166 +1142,57 @@ button.dlog-row-head {
   cursor: pointer;
 }
 
-button.dlog-row-head:hover {
-  background: var(--agent-hover-05);
-}
-
-button.dlog-row-head::after {
-  content: '▸';
-  margin-left: auto;
-  color: var(--muted);
-}
-
-button.dlog-row-head[aria-expanded='true']::after {
-  content: '▾';
+button.dlog-row-head:hover .dlog-what {
+  text-decoration: underline;
 }
 
 .dlog-time {
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
   color: var(--muted);
 }
 
 .dlog-type {
-  flex: none;
-  min-width: 52px;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--muted);
-}
-
-.dlog-row[data-type='visit'] .dlog-type {
-  color: var(--dapp-connected);
-}
-
-.dlog-row[data-type='change'] .dlog-type {
-  color: var(--dapp-log-change);
-}
-
-.dlog-row[data-type='agent'] .dlog-type {
-  color: var(--dapp-log-agent);
+  color: var(--dlog-c);
 }
 
 .dlog-what {
-  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.dlog-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-right: 6px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  font-size: 9px;
-  vertical-align: text-bottom;
-  overflow: hidden;
-}
-
-.dlog-icon img {
-  width: 100%;
-  height: 100%;
-}
-
 .dlog-dapp {
-  font-weight: 600;
-  margin-right: 6px;
-  color: var(--text);
+  color: var(--dlog-c);
 }
 
-.dlog-tag {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  padding: 0 5px;
-  margin-right: 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--muted);
-}
-
-.dlog-detail {
-  padding: 0 8px 8px 8px;
-  overflow-x: auto;
-}
-
-.dlog-entries {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11px;
-}
-
-.dlog-entries td {
-  padding: 3px 8px 3px 0;
-  vertical-align: top;
-  border-top: 1px solid var(--border);
-  color: var(--text);
-}
-
-.dlog-entries code {
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
-
-.dlog-entry-time,
-.dlog-entry-size,
-.dlog-entry-how,
-.dlog-entry-detail,
+.dlog-dim,
 .dlog-count {
   color: var(--muted);
 }
 
-.dlog-entry-time {
-  white-space: nowrap;
-  font-family: var(--font-mono);
+.dlog-bad {
+  color: var(--dapp-state-red);
 }
 
-.dlog-entry[data-outcome='refused'] .dlog-entry-how,
-.dlog-entry[data-outcome='failed'] .dlog-entry-how,
-.dlog-entry[data-outcome='limited'] .dlog-entry-how {
-  color: var(--dapp-log-change);
+.dlog-tag {
+  margin-left: 1ch;
+}
+
+.dlog-detail {
+  margin: 0 0 2px 13ch;
+  padding-left: 1ch;
+  border-left: 1px solid color-mix(in srgb, var(--dlog-c) 45%, transparent);
+}
+
+.dlog-detail[hidden] {
+  display: none;
+}
+
+.dlog-entry {
+  overflow-wrap: anywhere;
 }
 
 .dlog-none {
   margin: 0;
-  padding: 8px;
-  font-size: 12px;
+  padding: 0;
   color: var(--muted);
   list-style: none;
-}
-
-/* The pane is narrow: a visit's entries stack, one block per call, with the
-   target on a line of its own. */
-.dapps-log .dlog-entries,
-.dapps-log .dlog-entries tbody {
-  display: block;
-}
-
-.dapps-log .dlog-entries tr {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-  padding: 5px 0;
-  border-top: 1px solid var(--border);
-}
-
-.dapps-log .dlog-entries td {
-  padding: 0;
-  border-top: 0;
-}
-
-.dapps-log .dlog-entries td:empty {
-  display: none;
-}
-
-.dapps-log .dlog-entry-target {
-  flex-basis: 100%;
 }

@@ -37,9 +37,29 @@ test('core: indicator states, shipped connect prompt before Add and 4100 after, 
   await navigate(window, url);
   await waitForGuest(electronApp, url);
   const indicator = window.locator('#dapp-indicator');
+  // SPEC §10.1: the label takes the colour of the tab's state, and its
+  // accessible name is the state's label. Not added: yellow.
   await expect(indicator).toBeVisible();
-  await expect(indicator).toHaveAttribute('data-state', 'grey');
-  await expect(indicator).toHaveAttribute('data-waiting', 'false');
+  await expect(indicator).toHaveAttribute('data-colour', 'yellow');
+  await expect(indicator).toHaveAttribute('data-state', 'not-connected');
+  await expect(indicator).toHaveAttribute('aria-label', 'Not connected');
+  // The colours are the specification's fixed values (the button's colour eases in).
+  const inkOf = () => indicator.evaluate((n) => getComputedStyle(n).color);
+  await expect.poll(inkOf).toBe('rgb(234, 179, 8)');
+  // The label opens the pane. Its banner takes the same colour and shows the
+  // state's exact label, its helper line and its one action; the dApp's three
+  // buttons are there and disabled until it is added (§10.2).
+  await indicator.click();
+  const banner = window.locator('#dapps-banner');
+  await expect(banner).toBeVisible();
+  await expect(banner).toHaveAttribute('data-colour', 'yellow');
+  await expect(window.locator('#dapps-banner-state')).toHaveText('Not connected');
+  await expect(window.locator('#dapps-banner-help')).toHaveText('Add this dApp to connect it.');
+  await expect(banner.getByRole('button', { name: 'Add' })).toBeVisible();
+  await expect(window.locator('#dapps-banner-key')).toHaveText(`dev:core:${port}`);
+  await expect(banner.locator('[data-test="dapps-banner-dev"]')).toHaveText('DEV');
+  for (const name of ['Details', 'Pause', 'Files'])
+    await expect(banner.getByRole('button', { name })).toBeDisabled();
 
   // Before Add this is a site without a record: swarm_requestAccess shows the
   // shipped connect prompt (providers/swarm.md §3), which only the user settles.
@@ -53,18 +73,39 @@ test('core: indicator states, shipped connect prompt before Add and 4100 after, 
   await window.locator('#swarm-connect-reject').click();
   await expect.poll(() => evalInGuest(window, url, 'window.__a')).toMatch(/^rejected 4001/);
 
-  // The sheet waits: the indicator shows its dot. Add: purple, connected.
+  // The sheet waits: orange, Action required. Add: purple, Connected.
   await evalInGuest(
     window,
     url,
     'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code); "sent"'
   );
   await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-  await expect(indicator).toHaveAttribute('data-waiting', 'true');
+  await expect(indicator).toHaveAttribute('data-colour', 'orange');
+  await expect(indicator).toHaveAttribute('aria-label', 'Action required');
+  await expect.poll(inkOf).toBe('rgb(249, 115, 22)');
+  // The waiting dot is gone: the colour says it.
+  await expect(indicator.locator('.dapp-indicator-waiting')).toHaveCount(0);
+  // Back leaves the request waiting: the banner says so, and Show brings the sheet back.
+  await window.locator('#dapp-sheet-back').click();
+  await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
+  await expect(banner).toHaveAttribute('data-colour', 'orange');
+  await expect(window.locator('#dapps-banner-state')).toHaveText('Action required');
+  await expect(window.locator('#dapps-banner-help')).toHaveText('Answer this dApp’s request.');
+  await banner.getByRole('button', { name: 'Show' }).click();
+  await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible();
   await window.locator('#dapp-sheet-approve').click();
   await expect.poll(() => evalInGuest(window, url, 'window.__g')).toBe('ok');
+  await expect(banner).toHaveAttribute('data-colour', 'purple');
+  await expect(window.locator('#dapps-banner-state')).toHaveText('Connected');
+  await expect(window.locator('#dapps-banner-help')).toBeHidden();
+  await expect(window.locator('#dapps-banner-go')).toBeHidden();
+  await expect(window.locator('#dapps-banner-name')).toContainText('· 1.0.0');
+  for (const name of ['Details', 'Pause', 'Files'])
+    await expect(banner.getByRole('button', { name })).toBeEnabled();
   await expect(indicator).toHaveAttribute('data-state', 'connected');
-  await expect(indicator).toHaveAttribute('data-waiting', 'false');
+  await expect(indicator).toHaveAttribute('data-colour', 'purple');
+  await expect(indicator).toHaveAttribute('aria-label', 'Connected');
+  await expect.poll(inkOf).toBe('rgb(139, 92, 246)');
 
   // Added, but the manifest declares no Swarm row: 4100 not_in_manifest, no
   // sheet and no connect prompt (providers/swarm.md §3, P33).
@@ -151,7 +192,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(dappsPage.locator('#d-description')).toHaveClass(/author-text/);
   await expect(dappsPage.locator('#d-name')).toHaveClass(/author-text/);
   await expect(dappsPage.locator('#details h2.section-title:visible')).toHaveText([
-    'Dapp',
+    'dApp',
     'Files',
   ]);
   await expect(dappsPage.locator('#d-facts')).toContainText('Version1.0.0');

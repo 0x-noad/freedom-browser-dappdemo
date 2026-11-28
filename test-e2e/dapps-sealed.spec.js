@@ -1,7 +1,7 @@
 // "Sealed: unlock first" (SPEC.md §6.11, §10.1, §10.2, §10.7) under the
 // harness: until the first unlock of a session an added dapp is not
-// connected and no dApps surface opens. The dApp indicator is grey with a
-// dot, the pane, freedom://dapps, freedom://files and freedom://dapps/log
+// connected and no dApps surface opens. The dApp indicator is orange
+// (Locked), the pane, freedom://dapps, freedom://files and freedom://dapps/log
 // show the unlock screen alone, and every call beyond the public tier, on
 // window.dapp and on window.swarm, waits on the unlock prompt drawn over the
 // pane's unlock screen; dismissing it is `4100 locked`. A site without a
@@ -42,7 +42,7 @@ function setVault(electronApp, state) {
 const SEALED = { exists: true, sealed: true, locked: true };
 const OPEN = { exists: true, sealed: false, locked: false };
 
-test('sealed: grey indicator with a dot, the unlock screen alone, the unlock first on window.dapp and window.swarm', async ({
+test('sealed: an orange Locked indicator, the unlock screen alone, the unlock first on window.dapp and window.swarm', async ({
   electronApp,
   window,
 }, testInfo) => {
@@ -54,19 +54,29 @@ test('sealed: grey indicator with a dot, the unlock screen alone, the unlock fir
   await addDapp(electronApp, window, url, caps);
   const indicator = window.locator('#dapp-indicator');
   await expect(indicator).toHaveAttribute('data-state', 'connected');
+  await expect(indicator).toHaveAttribute('data-colour', 'purple');
   await expect(indicator).toContainText('dApp');
-  await expect(indicator).toHaveAttribute('aria-label', `dApp ${key}: connected`);
-  // The pane's list marks it connected in an open tab.
+  // §10.1: the indicator's accessible name is the state's label.
+  await expect(indicator).toHaveAttribute('aria-label', 'Connected');
+  // The pane's list marks it connected in an open tab: a purple dot over its
+  // icon, named by the state's label; a `dev:` dApp carries the DEV tag.
   const row = window.locator(`[data-test="dapps-list-row"][data-key="${key}"]`);
   await expect(row).toHaveAttribute('data-connected', 'true');
+  await expect(row.locator('[data-test="dapps-list-dot"]')).toHaveAttribute('data-colour', 'purple');
+  await expect(row.locator('[data-test="dapps-list-dot"]')).toHaveAttribute('aria-label', 'Connected');
+  await expect(row.locator('[data-test="dapps-list-dev"]')).toHaveText('DEV');
+  await expect(window.locator('[data-test="dapps-list"] .dapps-list-heading')).toHaveCount(0);
 
   await setVault(electronApp, SEALED);
-  await expect(indicator).toHaveAttribute('data-state', 'grey');
-  await expect(indicator).toHaveAttribute('data-waiting', 'true');
-  await expect(indicator).toHaveAttribute('aria-label', /unlock your identity/);
+  // §10.1: an added dApp before the first unlock is orange, Locked. No dot.
+  await expect(indicator).toHaveAttribute('data-state', 'locked');
+  await expect(indicator).toHaveAttribute('data-colour', 'orange');
+  await expect(indicator).toHaveAttribute('aria-label', 'Locked');
   // §10.7: the pane is its unlock screen and nothing else: no banner, list, figure or control.
   const screen = window.locator('[data-test="dapps-unlock-screen"]');
   await expect(screen).toBeVisible();
+  await expect(screen.locator('h3')).toHaveText('Locked');
+  await expect(screen).toContainText('Unlock your identity to use dApps');
   await expect(screen.locator('[data-test="dapps-unlock-screen-btn"]')).toHaveText('Unlock');
   for (const hidden of ['#dapps-banner', '[data-test="dapps-list"]', '#dapps-summary-grid', '[data-test="dapps-header-settings"]'])
     await expect(window.locator(hidden)).toBeHidden();
@@ -162,7 +172,100 @@ test('sealed: grey indicator with a dot, the unlock screen alone, the unlock fir
   await expect.poll(() => evalInGuest(window, url, 'window.__a')).toBe('connected');
 });
 
-test('the pane: five collapsible sections, kept across reloads; the dev tag on its header', async ({
+test('no identity: the create identity screen alone, in the pane and on every page, until an identity exists (§10.7)', async ({
+  electronApp,
+  window,
+}, testInfo) => {
+  test.setTimeout(90000);
+  await allowRealHttp(electronApp);
+  const url = `http://files.localhost:${port}/`;
+  const key = `dev:files:${port}`;
+  await addDapp(electronApp, window, url, [{ id: 'files:own' }]);
+  const indicator = window.locator('#dapp-indicator');
+  await expect(indicator).toHaveAttribute('data-colour', 'purple');
+
+  // The vault is gone (deleted): what it left behind is not reachable.
+  const NONE = { exists: false, sealed: true, locked: true };
+  await setVault(electronApp, NONE);
+  // §10.1: every dApp is orange, Identity needed; the indicator is still shown.
+  await expect(indicator).toBeVisible();
+  await expect(indicator).toHaveAttribute('data-state', 'identity-needed');
+  await expect(indicator).toHaveAttribute('data-colour', 'orange');
+  await expect(indicator).toHaveAttribute('aria-label', 'Identity needed');
+  // The pane: the screen and nothing else: no banner, list, figure or control.
+  const screen = window.locator('[data-test="dapps-identity-screen"]');
+  await expect(screen).toBeVisible();
+  await expect(screen.locator('h3')).toHaveText('Identity needed');
+  await expect(screen).toContainText('Create an identity to use dApps');
+  await expect(screen.locator('[data-test="dapps-identity-screen-btn"]')).toHaveText('Create identity');
+  await expect(screen.locator('[data-test="dapps-identity-import"]')).toHaveText('Import a recovery phrase');
+  await expect(window.locator('[data-test="dapps-unlock-screen"]')).toBeHidden();
+  for (const hidden of ['#dapps-banner', '[data-test="dapps-list"]', '#dapps-summary-grid', '[data-test="dapps-header-settings"]', '[data-test="dapps-log"]'])
+    await expect(window.locator(hidden)).toBeHidden();
+  await window.screenshot({ path: testInfo.outputPath('pane-identity-screen.png') });
+  // Nothing answers behind it, the narrowing controls included.
+  expect(await window.evaluate((k) => window.dapps.setEnabled(k, false), key)).toMatchObject({
+    refused: 'no_identity',
+  });
+  expect(await window.evaluate((k) => window.dapps.get(k), key)).toBeNull();
+
+  // Create identity is the host's onboarding; Import opens it on its import step.
+  const onboarding = window.locator('#onboarding-modal');
+  await screen.locator('[data-test="dapps-identity-screen-btn"]').click();
+  await expect(onboarding).toBeVisible();
+  await window.locator('#onboarding-close').click();
+  await expect(onboarding).toBeHidden();
+  await screen.locator('[data-test="dapps-identity-import"]').click();
+  await expect(onboarding).toBeVisible();
+  await expect(window.locator('#import-mnemonic')).toBeVisible();
+  await window.locator('#onboarding-close').click();
+  await expect(onboarding).toBeHidden();
+  await expect(screen).toBeVisible();
+
+  // The pages too: freedom://dapps, the log, a details page and freedom://files.
+  await navigate(window, 'freedom://dapps');
+  const dapps = await pageFor(electronApp, '/pages/dapps.html');
+  const pageScreen = dapps.locator('[data-test="dapps-page-identity"]');
+  await expect(pageScreen).toBeVisible();
+  await expect(pageScreen).toContainText('Identity needed');
+  await expect(dapps.locator('#launcher')).toBeHidden();
+  await expect(dapps.locator('[data-test="dapps-page-unlock"]')).toBeHidden();
+  await dapps.screenshot({ path: testInfo.outputPath('page-identity-screen.png') });
+  await dapps.evaluate(() => {
+    location.hash = 'log';
+  });
+  await expect(pageScreen).toBeVisible();
+  await expect(dapps.locator('[data-test="dapps-log-page"]')).toBeHidden();
+  await dapps.evaluate((k) => {
+    location.hash = encodeURIComponent(k);
+  }, key);
+  await expect(pageScreen).toBeVisible();
+  await expect(dapps.locator('[data-test="dapp-details"]')).toBeHidden();
+  // The page's Create identity asks its window for the onboarding.
+  await dapps.locator('[data-test="dapps-page-identity-btn"]').click();
+  await expect(onboarding).toBeVisible({ timeout: 10000 });
+  await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
+  await window.locator('#onboarding-close').click();
+  await expect(onboarding).toBeHidden();
+  await expect(pageScreen).toBeVisible();
+
+  await navigate(window, 'freedom://files');
+  const files = await pageFor(electronApp, '/pages/files.html');
+  await expect(files.locator('[data-test="files-page-identity"]')).toBeVisible();
+  await expect(files.locator('[data-test="files-page-unlock"]')).toBeHidden();
+  for (const id of ['#add-files', '#sort', '#agent-read', '[data-test="files-usage"]'])
+    await expect(files.locator(id)).toBeHidden();
+
+  // An identity exists (and is unlocked, as one just created is): everything is listed again.
+  await setVault(electronApp, OPEN);
+  await expect(files.locator('[data-test="files-page-identity"]')).toBeHidden();
+  await expect(files.locator('#add-files')).toBeVisible();
+  await expect(screen).toBeHidden();
+  await expect(window.locator('#dapps-open')).toBeVisible();
+  await expect(window.locator(`[data-test="dapps-list-row"][data-key="${key}"]`)).toBeVisible();
+});
+
+test('the pane: five collapsible sections, kept across reloads; the DEV tag on its header', async ({
   window,
 }) => {
   const openPane = async () => {
@@ -178,10 +281,45 @@ test('the pane: five collapsible sections, kept across reloads; the dev tag on i
   const dev = window.locator('[data-test="dapps-dev-group"]');
   await expect(dev).toHaveAttribute('aria-expanded', 'false');
   await expect(window.locator('[data-test="dapps-dev-on-tag"]')).toBeVisible();
-  await expect(window.locator('[data-test="dapps-list"]')).toHaveText('No dapps added yet');
+  // §10.2, §10.8: the DEV tag on the Developer settings header while the setting is on.
+  await expect(window.locator('[data-test="dapps-dev-on-tag"]')).toHaveText('DEV');
+  await expect(window.locator('[data-test="dapps-list"]')).toHaveText('No dApps added yet');
+  // §10.2: the Summary is three figures and nothing else; the first and the third are links.
+  await expect(window.locator('#dapps-summary-grid .dapps-tile-k')).toHaveText([
+    'Added dApps',
+    'Safe storage',
+    'Files storage',
+  ]);
+  await expect(window.locator('[data-test="dapps-figure-added"]')).toHaveText('0');
+  await expect(window.locator('[data-test="dapps-figure-files"]')).toHaveText('0 B of 8 GB');
+  await expect(window.locator('#dapps-open-log')).toHaveCount(0);
+  // A site that is not a dApp: the grey state row alone.
+  await expect(window.locator('#dapps-banner-state')).toHaveText('Not a dApp');
+  await expect(window.locator('#dapps-banner')).toHaveAttribute('data-colour', 'grey');
+  await expect(window.locator('#dapps-banner-body')).toBeHidden();
   await expect(window.locator('[data-test="dapps-pool-cap"]')).toBeHidden();
   await header('settings').click();
   await expect(window.locator('[data-test="dapps-pool-cap"]')).toBeVisible();
+  await expect(window.locator('#dapps-section-settings .dapps-row-label')).toHaveText([
+    /^Agent can read shared files/,
+    'Agent can add shared files',
+    'Total dApp storage',
+    'Dismissed messages',
+  ]);
+  // The (i) beside a row opens its help beneath it.
+  const agentNote = window.locator('[data-test="dapps-note-agent"]');
+  await expect(agentNote).toBeHidden();
+  await window.locator('[data-test="dapps-info-agent"]').click();
+  await expect(agentNote).toBeVisible();
+  await expect(agentNote).toContainText('It never sees a private file or a safe.');
+  await window.locator('[data-test="dapps-info-agent"]').click();
+  await expect(agentNote).toBeHidden();
+  // Dismissed messages: a dismissed standing note is remembered for the
+  // profile and comes back with Restore.
+  expect(await window.evaluate(() => window.dapps.dismissNote('harness-note'))).toEqual(['harness-note']);
+  expect(await window.evaluate(() => window.dapps.dismissedNotes())).toEqual(['harness-note']);
+  await window.locator('[data-test="dapps-restore-notes"]').click();
+  await expect.poll(() => window.evaluate(() => window.dapps.dismissedNotes())).toEqual([]);
   await header('summary').click();
   await expect(window.locator('#dapps-summary-grid')).toBeHidden();
   await window.reload();
@@ -214,30 +352,30 @@ test('the session log: visits, changes and the Agent switch in the pane, on the 
   // The pane: the New session line, then one row per entry or group, each
   // naming its type in a word; the visit expands to its entries.
   const log = window.locator('[data-test="dapps-log"]');
-  await expect(log.locator('[data-test="dlog-new-session"]')).toContainText('New session');
+  // The log reads as a terminal: its time, its type in a word, what happened.
+  await expect(log.locator('[data-test="dlog-new-session"]')).toContainText('new session');
   await expect(window.locator('[data-test="dapps-log-earlier"]')).toBeHidden();
   const added = log.locator('[data-test="dlog-row"][data-type="change"]').first();
-  await expect(added).toContainText('Change');
-  await expect(added).toContainText('Added, with files:own');
-  await expect(added).toContainText('by you');
+  await expect(added.locator('.dlog-type')).toHaveText('change');
+  await expect(added.locator('.dlog-what')).toHaveText('Files checkDEV added, with files:own · you');
   const visit = log.locator('[data-test="dlog-row"][data-type="visit"]');
   await expect(visit).toHaveCount(1);
-  await expect(visit).toContainText('Dapp');
-  await expect(visit).toContainText('3 actions');
+  await expect(visit.locator('.dlog-type')).toHaveText('dapp');
+  await expect(visit.locator('.dlog-what')).toHaveText('▸ Files checkDEV 3 calls to now');
   await visit.locator('button').click();
+  await expect(visit.locator('.dlog-what')).toHaveText('▾ Files checkDEV 3 calls to now');
   const entries = visit.locator('[data-test="dlog-entry"]');
   await expect(entries).toHaveCount(2);
-  await expect(entries.nth(0)).toContainText('files_write');
-  await expect(entries.nth(0)).toContainText('log-a.txt');
-  await expect(entries.nth(0)).toContainText('×2');
-  await expect(entries.nth(0)).toContainText('by its grant');
-  await expect(entries.nth(1)).toContainText('log-b.txt');
+  // A call under the dApp's grant says no more than what it did.
+  await expect(entries.nth(0)).toHaveText('files_write ×2 log-a.txt · shared · overwritten · 10 B');
+  await expect(entries.nth(0)).toHaveAttribute('data-outcome', 'ok');
+  await expect(entries.nth(1)).toHaveText('files_write log-b.txt · shared · created · 5 B');
 
   // Changes and Freedom Agent's switch are rows of their own type.
   await window.locator('[data-test="dapps-header-settings"]').click();
   await window.locator('#dapps-toggle-agent-read').check();
-  await expect(log.locator('[data-test="dlog-row"][data-type="agent"]')).toContainText(
-    'Shared read turned on'
+  await expect(log.locator('[data-test="dlog-row"][data-type="agent"] .dlog-what')).toHaveText(
+    'shared read on · you'
   );
   // The expanded visit stays expanded across the refresh.
   await expect(entries).toHaveCount(2);
@@ -264,8 +402,8 @@ test('the session log: visits, changes and the Agent switch in the pane, on the 
   const logPage = page.locator('[data-test="dapps-log-page"]');
   await expect(logPage).toBeVisible();
   await expect(logPage.locator('[data-test="dlog-session"]')).toHaveCount(1);
-  await expect(logPage.locator('[data-test="dlog-row"][data-type="visit"]')).toContainText('3 actions');
-  await expect(logPage).toContainText('Activity list cleared on its details page');
+  await expect(logPage.locator('[data-test="dlog-row"][data-type="visit"]')).toContainText('3 calls');
+  await expect(logPage).toContainText('activity list cleared on its details page');
   await logPage.locator('[data-test="dlog-row"][data-type="visit"] button').click();
   await page.screenshot({ path: testInfo.outputPath('log-page.png'), fullPage: true });
   // Filters by type and by dapp.
@@ -288,7 +426,7 @@ test('the session log: visits, changes and the Agent switch in the pane, on the 
   page.once('dialog', (d) => d.accept());
   await page.locator('[data-test="log-clear"]').click();
   await expect(logPage.locator('[data-test="dlog-row"]')).toHaveCount(1);
-  await expect(logPage.locator('[data-test="dlog-row"]')).toContainText('Log cleared');
+  await expect(logPage.locator('[data-test="dlog-row"]')).toContainText('log cleared');
 });
 
 test('a visit is one document: loading the dapp again ends one visit and starts another', async ({
@@ -300,7 +438,7 @@ test('a visit is one document: loading the dapp again ends one visit and starts 
   await addDapp(electronApp, window, url, [{ id: 'files:own' }]);
   const visits = window.locator('[data-test="dapps-log"] [data-test="dlog-row"][data-type="visit"]');
   await expect(visits).toHaveCount(1);
-  await expect(visits).toContainText('open');
+  await expect(visits).toContainText('to now');
   await navigate(window, url);
   await waitForGuest(electronApp, url);
   expect(
@@ -311,14 +449,20 @@ test('a visit is one document: loading the dapp again ends one visit and starts 
     )
   ).toBe('v.txt');
   // The first visit has its end; the second holds the write. No empty visit in between.
-  await expect(visits.nth(1)).toContainText('1 action');
+  await expect(visits.nth(1)).toContainText('1 call');
   await expect(visits).toHaveCount(2);
-  await expect(visits.nth(0)).not.toContainText('open');
-  await expect(visits.nth(0)).toContainText('0 actions');
+  await expect(visits.nth(0)).not.toContainText('to now');
+  await expect(visits.nth(0)).toContainText('0 calls');
   // Pausing the dapp ends its visit; resuming starts the next.
-  await window.locator('#dapps-banner-actions button', { hasText: 'Pause' }).click();
-  await expect(visits.nth(1)).not.toContainText('open');
-  await window.locator('#dapps-banner-actions button', { hasText: 'Resume' }).click();
+  const banner = window.locator('#dapps-banner');
+  await banner.getByRole('button', { name: 'Pause' }).click();
+  await expect(visits.nth(1)).not.toContainText('to now');
+  // Paused shows on the list as a yellow dot, in place of the purple one.
+  const dot = window.locator('[data-test="dapps-list-row"] [data-test="dapps-list-dot"]');
+  await expect(dot).toHaveAttribute('data-colour', 'yellow');
+  await expect(dot).toHaveAttribute('aria-label', 'Paused');
+  await banner.getByRole('button', { name: 'Resume' }).click();
   await expect(visits).toHaveCount(3);
-  await expect(visits.nth(2)).toContainText('open');
+  await expect(visits.nth(2)).toContainText('to now');
+  await expect(dot).toHaveAttribute('data-colour', 'purple');
 });
