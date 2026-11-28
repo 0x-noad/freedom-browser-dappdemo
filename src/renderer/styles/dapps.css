@@ -605,7 +605,7 @@ button.dapps-tile:hover {
   padding: 4px 6px;
 }
 
-/* ---- label and value rows on hairlines (Settings, Developer settings) ---- */
+/* ---- label and value rows (Settings, Developer settings) ---- */
 .dapps-row {
   display: flex;
   justify-content: space-between;
@@ -613,11 +613,6 @@ button.dapps-tile:hover {
   gap: 12px;
   padding: 8px 0;
   font-size: 13px;
-}
-
-.dapps-row + .dapps-row,
-.dapps-note + .dapps-row {
-  border-top: 1px solid var(--border);
 }
 
 .dapps-row[hidden] {
@@ -979,12 +974,19 @@ button.dapps-tile:hover {
   content: '\201D';
 }
 
+/* The dApp's own words, tied to its header: a thick bar down the left that
+   turns into a thin line along the bottom. */
 .dapps-description {
-  padding: 2px 0 2px 10px;
+  padding: 2px 0 8px 10px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--muted);
   border-left: 3px solid var(--dapp-quote-bar);
+  border-bottom: 1px solid var(--dapp-quote-bar);
+}
+
+.dapps-who:has(+ .dapps-sheet-body > .dapps-description:first-child) {
+  margin-bottom: 10px;
 }
 
 /* A provider's tag: its icon and name, in the provider's colour. */
@@ -1672,9 +1674,8 @@ button.dapps-tile:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   text-align: center;
-  padding: 24px;
+  padding: 56px 24px 24px;
   gap: 8px;
 }
 

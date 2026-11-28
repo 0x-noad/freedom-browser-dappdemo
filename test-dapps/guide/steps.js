@@ -197,12 +197,13 @@
           covers: ['prompt.create-identity'],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
           do: [
-            'Press **Request files**. The identity setup opens.',
-            'Close the setup.',
+            'Press **Request files**.',
+            'In the pane, press **Create identity**, then close the setup without finishing it.',
             'Press **Request files** again.',
           ],
           see: [
-            'The first request fails with `4100 no_identity`.',
+            'The first press opens the dApps pane on the **Identity needed** screen. The identity setup does not open by itself, and the request waits.',
+            'After the setup is closed, the first request fails with `4100 no_identity`.',
             'The second fails at once and nothing opens.',
           ],
         },
@@ -212,8 +213,8 @@
           covers: ['prompt.create-identity', 'prompt.consent'],
           open: [{ label: 'Prompt lab', dapp: 'prompts' }],
           do: [
-            'Reload the Prompt lab and press **Request everything**.',
-            'Go through the setup. Pick any password and keep it for the rest of the test.',
+            'Reload the Prompt lab and press **Request everything**. The pane shows **Identity needed**.',
+            'Press **Create identity** in the pane and go through the setup. Pick any password and keep it for the rest of the test.',
           ],
           see: [
             'The consent sheet appears after the setup is finished, not behind it.',

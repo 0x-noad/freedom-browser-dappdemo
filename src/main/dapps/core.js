@@ -185,7 +185,8 @@ async function promptInTurn(guest, kind, model, settled = () => false) {
 
 /**
  * §6.4: without an identity vault `dapp_requestCapabilities` opens the pane
- * on the create-identity step and waits as a sheet does; a dismissal is
+ * on its create identity screen and waits as a sheet does (the onboarding
+ * opens only when the user asks for it there); a dismissal is
  * `4100 no_identity`, cached for the document until an identity exists.
  */
 async function requireIdentity(guest, desc) {
@@ -1838,16 +1839,31 @@ function checkAny(key, ids) {
 }
 
 /**
+ * A gated call refused for want of an identity shows the pane's create
+ * identity screen, once per document. The call itself is not held: it has
+ * already been refused `no_identity`.
+ */
+function revealIdentityScreen(guest, desc) {
+  const s = docState(guest);
+  if (s.identityRevealedEpoch === identityEpoch || s.identityDeclinedEpoch === identityEpoch) return;
+  s.identityRevealedEpoch = identityEpoch;
+  requireIdentity(guest, desc).catch(() => {});
+}
+
+/**
  * The `4100` conditions of a capability-gated call in the order of §6.11,
  * ahead of the lock: `no_manifest`, `unauthorized`, `no_identity`,
  * `update_pending`, `disabled`. `granted` is a `grants.check`-shaped result.
  */
-function gateCapabilityCall(desc, granted) {
+function gateCapabilityCall(desc, granted, guest = null) {
   const { key } = desc;
   const gov = governingManifest(key);
   if (!gov.manifest && gov.reason === 'no_manifest') throw E.unauthorized('no_manifest');
   if (!granted.ok && granted.reason !== 'disabled') throw E.unauthorized('unauthorized');
-  if (!identityKeys.getState().exists) throw E.unauthorized('no_identity');
+  if (!identityKeys.getState().exists) {
+    if (guest) revealIdentityScreen(guest, desc);
+    throw E.unauthorized('no_identity');
+  }
   if (!gov.manifest) throw E.unauthorized(gov.reason);
   if (!granted.ok) throw E.unauthorized('disabled');
 }
@@ -2151,7 +2167,7 @@ async function handleSafe(guest, desc, method, p) {
   if (method === 'safe_getQuota')
     return grants.isAdded(key) ? safeService.quotaFor(key) : quotaShape();
   await checkSite(desc, guest.session);
-  gateCapabilityCall(desc, grants.check(key, 'safe:store'));
+  gateCapabilityCall(desc, grants.check(key, 'safe:store'), guest);
   const s = docState(guest);
   if (method === 'safe_unsubscribe') return endSubscription(s, 'safe', p.subscriptionId);
   const reads = method === 'safe_get' || method === 'safe_keys';
@@ -2170,7 +2186,7 @@ async function handleSafe(guest, desc, method, p) {
   }
   // A build check held until the first unlock has taken effect by now (§5.2).
   if (await requireUnlock(guest, desc, 'unlocked'))
-    gateCapabilityCall(desc, grants.check(key, 'safe:store'));
+    gateCapabilityCall(desc, grants.check(key, 'safe:store'), guest);
   if (reads) await custodySafeRead(guest, desc);
 
   try {
@@ -2270,7 +2286,7 @@ async function handleFiles(guest, desc, method, p) {
   if (!FILES_METHODS.has(method)) throw E.unknownMethod(method);
   if (method === 'files_getQuota') return filesQuota(desc);
   await checkSite(desc, guest.session);
-  gateCapabilityCall(desc, filesGrant(desc, method, p));
+  gateCapabilityCall(desc, filesGrant(desc, method, p), guest);
   const s = docState(guest);
   if (method === 'files_unsubscribe') return endSubscription(s, 'files', p.subscriptionId);
   // providers/files.md §9.6: what the dapp activity log records of this call.
@@ -2285,7 +2301,7 @@ async function handleFiles(guest, desc, method, p) {
   }
   // A build check held until the first unlock has taken effect by now (§5.2).
   if (await requireUnlock(guest, desc, 'unsealed'))
-    gateCapabilityCall(desc, filesGrant(desc, method, p));
+    gateCapabilityCall(desc, filesGrant(desc, method, p), guest);
 
   try {
     return await runFiles(guest, desc, method, p, s, base);

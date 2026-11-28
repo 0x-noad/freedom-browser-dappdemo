@@ -660,9 +660,7 @@ function sheetWarnings(model) {
   if (!isSigned(model)) lines.push('Not signed by its author');
   if (model.needsNewerHost && model.requires) lines.push(model.requires);
   if (!lines.length) return null;
-  const box = warnBox(lines, { test: 'dapp-sheet-warnings' });
-  box.classList.add('list');
-  return box;
+  return warnBox(lines, { test: 'dapp-sheet-warnings' });
 }
 
 function descriptionBlock(text) {
@@ -871,11 +869,12 @@ function showUnlockPrompt(prompt) {
 }
 
 /**
- * SPEC §6.4, §10.7: without an identity vault a dapp's request (or Create
- * identity on a page's create identity screen) opens the pane, which is its
- * create identity screen, and the host's onboarding. No prompt is drawn over
- * that screen. Finishing the onboarding answers it, so the sheet that
- * follows is not drawn behind the recovery phrase; closing it answers
+ * SPEC §6.4, §10.7: without an identity vault a dapp's call opens the pane,
+ * which is its create identity screen, and waits there; the host's onboarding
+ * opens only when the user asks for it (the screen's Create identity, or the
+ * one on a page's create identity screen). No prompt is drawn over that
+ * screen. Finishing the onboarding answers it, so the sheet that follows is
+ * not drawn behind the recovery phrase; closing it unfinished answers
  * dismissed.
  */
 function showCreateIdentityStep(prompt) {
@@ -904,7 +903,9 @@ function showCreateIdentityStep(prompt) {
     document.removeEventListener('identity-ready', onReady);
     document.removeEventListener('onboarding-dismissed', onDismissed);
   };
-  showOnboarding();
+  // A dApp's call only shows the screen; the onboarding opens when the user
+  // asks for it, here from a page's Create identity, or from the screen's own.
+  if (prompt.model?.surface) showOnboarding();
 }
 
 /** An identity that came from elsewhere (an import in another window) answers the step too. */

@@ -41,7 +41,7 @@ test.describe('without an identity vault', () => {
     launchEnv: { FREEDOM_TEST_IDENTITY: 'real' },
   });
 
-  test('the create identity screen; a request opens the onboarding and a dismissal is 4100 no_identity, cached; a new identity opens the pane unlocked (§6.4, §10.7)', async ({
+  test('the create identity screen; a request shows it without the onboarding, and a dismissed onboarding is 4100 no_identity, cached; a new identity opens the pane unlocked (§6.4, §10.7)', async ({
     electronApp,
     window,
   }) => {
@@ -61,7 +61,8 @@ test.describe('without an identity vault', () => {
     await expect(indicator).toHaveAttribute('aria-label', 'Identity needed');
     await evalInGuest(window, url, REQUEST(['files:own']));
     // The pane opens: it is the create identity screen and nothing else (no
-    // banner, no section), with the host's onboarding; no prompt is drawn over it.
+    // banner, no section). The host's onboarding does not open by itself, and
+    // no prompt is drawn over the screen; the request waits.
     const screen = window.locator('[data-test="dapps-identity-screen"]');
     await expect(screen).toBeVisible({ timeout: 10000 });
     await expect(screen.locator('h3')).toHaveText('Identity needed');
@@ -72,8 +73,12 @@ test.describe('without an identity vault', () => {
     await expect(window.locator('#dapps-open')).toBeHidden();
     await expect(window.locator('#dapps-banner')).toBeHidden();
     await expect(window.locator('[data-test="dapps-unlock-screen"]')).toBeHidden();
-    await expect(window.locator('#onboarding-modal')).toBeVisible();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
+    await expect(window.locator('#onboarding-modal')).toBeHidden();
+    // The screen's own button opens the onboarding; closing it unfinished
+    // answers the waiting request.
+    await screen.locator('[data-test="dapps-identity-screen-btn"]').click();
+    await expect(window.locator('#onboarding-modal')).toBeVisible();
     await window.locator('#onboarding-close').click();
     await expect
       .poll(() => evalInGuest(window, url, 'window.__g'))

@@ -1028,6 +1028,28 @@ describe('window.dapp core', () => {
     });
   });
 
+  test('a gated call of an added dApp without an identity is refused at once and shows the create identity screen, once per document', async () => {
+    const guest = makeGuest('http://core.localhost:8080/');
+    await addCore(guest, [{ id: 'files:own' }]);
+    identityKeys._setForTests({ exists: false, sealed: true, locked: true });
+    chromeSent.length = 0;
+    expect((await request(guest, 'files_list', { author: 'self' })).error).toMatchObject({
+      code: 4100,
+      data: { reason: 'no_identity' },
+    });
+    const steps = () => chromeSent.filter(([, m]) => m?.kind === 'create-identity');
+    expect(steps()).toHaveLength(1);
+    // The pane is already on the screen: a second call raises nothing more.
+    expect((await request(guest, 'files_list', { author: 'self' })).error).toMatchObject({
+      data: { reason: 'no_identity' },
+    });
+    expect(steps()).toHaveLength(1);
+    await handlers['dapps:prompt-answer']({}, {
+      token: steps()[0][1].token,
+      answer: { outcome: 'dismissed' },
+    });
+  });
+
   test('the identity vault gates (§6.11): the create-identity step, the unlock prompt, the cached dismissal, the event', async () => {
     const guest = makeGuest('http://core.localhost:8080/');
     await request(guest, 'dapp_getManifest');

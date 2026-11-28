@@ -452,7 +452,8 @@ code,
   padding: 64px 24px;
 }
 .dp-closed {
-  padding: 168px 24px 120px;
+  justify-content: flex-start;
+  padding: 72px 24px 48px;
 }
 .dp-empty svg,
 .dp-closed svg {
