@@ -402,8 +402,8 @@ test.describe('window.dapp in the development realm', () => {
     await expect(dappsPage.locator('[data-test="dapp-section-files"] [data-test="files-usage"]')).toHaveText(
       '5 B of 1 GB'
     );
-    await expect(dappsPage.locator('[data-test="dapp-section-files"] [data-test="files-split"]')).toHaveText(
-      '0 shared 0 B · 1 private 5 B'
+    await expect(dappsPage.locator('[data-test="dapp-section-files"] [data-test="files-counts"]')).toHaveText(
+      '1 file'
     );
     await expect(dappsPage.locator('[data-test="dapp-tiles"] .dp-card-h .dp-ptag')).toHaveText([
       'About',

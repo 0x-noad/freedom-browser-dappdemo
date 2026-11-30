@@ -12,7 +12,7 @@
  *   main → guest 'dapp:event'   { event, data }
  */
 
-const { ipcMain, webContents, BrowserWindow, dialog } = require('electron');
+const { ipcMain, webContents, BrowserWindow, dialog, clipboard } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const log = require('electron-log');
@@ -2841,6 +2841,10 @@ function sectionsFor(rec, grant) {
       // The details page draws a tile for a provider the dapp holds something
       // under: a grant, or data.
       holds: grant.capabilities.some((c) => c.id.startsWith(`${id}:`)) || Boolean(hasData[id]),
+      // Whether a permission of this provider is switched on now. The page
+      // greys the tile of a provider that has none: what it shows is data and
+      // switched-off rows.
+      active: grant.capabilities.some((c) => c.id.startsWith(`${id}:`) && Boolean(c.enabled)),
       rows: [...ids].map((capId) => {
         const held = heldById.get(capId) || null;
         return {
@@ -2906,6 +2910,22 @@ function safeSection(key, usage) {
     held: safeService.heldFor(key),
     previous: safeService.previousIdentity(key),
   };
+}
+
+/**
+ * One safe value as text for the clipboard (**copy** on the details page): a
+ * JSON value as compact JSON, a JSON string as its text, bytes as base64.
+ */
+function safeValueText({ kind, data }) {
+  if (kind !== 'json') return data.toString('base64');
+  const text = data.toString('utf8');
+  try {
+    const value = JSON.parse(text);
+    return typeof value === 'string' ? value : JSON.stringify(value);
+  } catch {
+    // Stored as JSON: copied as it is kept.
+    return text;
+  }
 }
 
 function detailsFor(key) {
@@ -3581,6 +3601,24 @@ function registerDappsIpc(deps = {}) {
         ),
     }).then(exported(key, heldId ? 'held-safe' : 'safe'))
   );
+  // **copy** on a key of the details page's Safe tile. Main writes the
+  // clipboard itself, so the value never travels to the page: the answer is
+  // the key's kind and size alone. Like the export it needs the vault
+  // unlocked (§6.11); the sender policy opens it to the dApps pages only, and
+  // a dApp's own page reaches its values through `safe_get`, under its grant.
+  surface('dapps:safe-copy', async (event, { key, name } = {}) => {
+    if (!dappsStore.get(key)) return { ok: false };
+    const gate = await gateWidening(event.sender, 'Copy a safe value');
+    if (gate) return { ok: false, refused: gate.reason };
+    try {
+      const item = safeService.get({ key }, { key: name });
+      if (!item) return { ok: false, missing: true };
+      await clipboard.writeText(safeValueText(item));
+      return { ok: true, kind: item.kind, size: item.size };
+    } catch (err) {
+      return { ok: false, error: toWire(err) };
+    }
+  });
   /** A surface action that changes stored data: what it did is a change entry (§6.12), `note(args)` its event and detail. */
   const changing =
     (fn, note) =>

@@ -103,7 +103,7 @@ test('the Safe fixture: every check, then the limits', async ({
   await expect(files.locator('[data-test="files-dev-usage"]')).toBeHidden();
 });
 
-test('the details page: keys without values, Delete, Export, Delete all, the log without key names', async ({
+test('the details page: keys without values, copy, delete, Export, delete all, the log without key names', async ({
   electronApp,
   window,
 }) => {
@@ -125,16 +125,92 @@ test('the details page: keys without values, Delete, Export, Delete all, the log
     'title',
     '12 B of 64 MB · 2 of 1000 keys'
   );
-  // The keys are folded under **Keys**.
-  const rows = section.locator('[data-test="safe-keys"] tbody tr');
-  await expect(rows.first()).toBeHidden();
-  await section.locator('[data-test="safe-keys-more"] summary').click();
+  // No Keys fold: the keys are lines of a terminal box (the activity log's
+  // box and font), in columns: name, kind, size, then [copy | delete]; its
+  // last line is [delete all], in the danger colour.
+  await expect(section.locator('[data-test="safe-keys-more"]')).toHaveCount(0);
+  await expect(section.locator('details')).toHaveCount(0);
+  const term = section.locator('[data-test="safe-term"]');
+  await expect(term).toHaveClass(/dp-term/);
+  await expect(term).toHaveCSS('font-family', /mono/i);
+  const rows = term.locator('[data-test="safe-key"]');
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toBeVisible();
-  await expect(rows.nth(0)).toContainText('a/token');
-  await expect(rows.nth(0)).toContainText('json');
-  await expect(rows.nth(1)).toContainText('bytes');
+  const cells = (n) => rows.nth(n).locator('> span');
+  await expect(cells(0)).toHaveText(['a/token', 'json', '9 B', '[copy | delete]']);
+  await expect(cells(1)).toHaveText(['b/raw', 'bytes', '3 B', '[copy | delete]']);
+  await expect(cells(0).first()).toBeVisible();
+  // The columns line up from one key to the next.
+  const lefts = (n) => cells(n).evaluateAll((spans) => spans.map((x) => Math.round(x.getBoundingClientRect().left)));
+  expect(await lefts(0)).toEqual(await lefts(1));
+  for (const word of ['safe-copy', 'safe-delete'])
+    await expect(rows.nth(0).locator(`[data-test="${word}"]`)).toHaveCSS('text-decoration-line', 'underline');
+  const all = term.locator('[data-test="safe-delete-all"]');
+  await expect(term.locator('> :last-child')).toHaveText('[delete all]');
+  await expect(all).toHaveCSS('text-decoration-line', 'underline');
+  const danger = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--danger)';
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  await expect(all).toHaveCSS('color', danger);
   await expect(page.locator('body')).not.toContainText('hunter2');
+  // copy: main writes the value to the clipboard (stubbed here, so the host's
+  // own clipboard is left alone) and answers the page its kind and size; the
+  // word says "copied" for a moment and no value is ever on the page.
+  await electronApp.evaluate(({ clipboard }) => {
+    globalThis.__safeCopied = [];
+    clipboard.writeText = async (text) => {
+      globalThis.__safeCopied.push(text);
+    };
+  });
+  const copiedTexts = () => electronApp.evaluate(() => globalThis.__safeCopied);
+  const answers = await page.evaluate(async (k) => [
+    await window.freedomAPI.safeCopy(k, 'a/token'),
+    await window.freedomAPI.safeCopy(k, 'nothing'),
+  ], `dev:safe:${port}`);
+  expect(answers).toEqual([
+    { ok: true, kind: 'json', size: 9 },
+    { ok: false, missing: true },
+  ]);
+  const copy = (n) => rows.nth(n).locator('[data-test="safe-copy"]');
+  await copy(1).click();
+  await expect(copy(1)).toHaveText('copied');
+  await expect(copy(1)).toHaveText('copy', { timeout: 5000 });
+  await copy(0).click();
+  await expect(copy(0)).toHaveText('copied');
+  expect(await copiedTexts()).toEqual(['hunter2', 'AQID', 'hunter2']);
+  await expect(page.locator('body')).not.toContainText('hunter2');
+  await expect(page.locator('body')).not.toContainText('AQID');
+  // A dApp's own page has no way to the channel: the preload's guard refuses
+  // it there, and main's sender policy refuses the page's own webContents.
+  expect(
+    await evalInGuest(
+      window,
+      url,
+      `(typeof freedomAPI === "undefined" || typeof freedomAPI.safeCopy !== "function")
+        ? "absent"
+        : Promise.resolve()
+            .then(() => freedomAPI.safeCopy(${JSON.stringify(`dev:safe:${port}`)}, "a/token"))
+            .then((r) => "answered " + JSON.stringify(r), () => "refused")`
+    )
+  ).toMatch(/^(absent|refused)$/);
+  expect(
+    await electronApp.evaluate(({ webContents }, u) => {
+      const req = process.mainModule.require;
+      const { isSenderAllowed } = req(req('path').join(process.cwd(), 'src/main/ipc-sender-policy.js'));
+      const all = webContents.getAllWebContents();
+      const event = (w) => ({ sender: w, senderFrame: w.mainFrame });
+      const guest = all.find((w) => w.getURL() === u);
+      const details = all.find((w) => w.getURL().includes('/pages/dapps.html'));
+      return {
+        dapp: isSenderAllowed('dapps:safe-copy', event(guest)),
+        detailsPage: isSenderAllowed('dapps:safe-copy', event(details)),
+      };
+    }, url)
+  ).toEqual({ dapp: false, detailsPage: true });
+  expect(await copiedTexts()).toEqual(['hunter2', 'AQID', 'hunter2']);
   // Its one permission, under Permissions: the Safe tag, the consent string, a switch, on, and no Auto-approve.
   const perm = page.locator('[data-test="cap-row-safe:store"]');
   await expect(perm.locator('.dp-ptag')).toHaveText('Safe');
@@ -161,12 +237,40 @@ test('the details page: keys without values, Delete, Export, Delete all, the log
   });
   fs.rmSync(out, { recursive: true, force: true });
 
-  // Delete one: the dapp hears of it.
-  await rows.nth(0).locator('button', { hasText: 'Delete' }).click();
+  // delete on a key's line: the dapp hears of it.
+  await rows.nth(0).locator('[data-test="safe-delete"]').click();
   await expect(rows).toHaveCount(1);
+  await expect(cells(0).first()).toHaveText('b/raw');
   await expect
     .poll(() => evalInGuest(window, url, 'window.__ev'))
     .toEqual(['set a/token', 'deleted a/token']);
+
+  // The provider's one permission switched off: the tile stays for its data,
+  // greyed (the tag, the figure and the terminal's text muted), and what it
+  // offers still works. Switched on again it is as it was.
+  const tag = section.locator('.dp-card-h .dp-ptag');
+  const inkOf = (loc) => loc.evaluate((n) => getComputedStyle(n).color);
+  const lit = { tag: await inkOf(tag), figure: await inkOf(section.locator('[data-test="safe-usage"]')) };
+  await expect(section).toHaveAttribute('data-active', 'true');
+  await perm.locator('[data-test="cap-switch"]').uncheck({ force: true });
+  await expect(perm).toHaveAttribute('data-on', 'false');
+  await expect(section).toHaveAttribute('data-active', 'false');
+  await expect(section).toHaveClass(/idle/);
+  expect(await inkOf(tag)).not.toBe(lit.tag);
+  expect(await inkOf(section.locator('[data-test="safe-usage"]'))).not.toBe(lit.figure);
+  await expect(rows).toHaveCount(1);
+  await expect(section.locator('[data-test="safe-export"]')).toBeEnabled();
+  await copy(0).click();
+  await expect(copy(0)).toHaveText('copied');
+  expect((await copiedTexts()).at(-1)).toBe('AQID');
+  // About is never greyed.
+  await expect(page.locator('[data-test="dapp-section-about"]')).not.toHaveClass(/idle/);
+  await perm.locator('[data-test="cap-switch"]').check({ force: true });
+  await expect(perm).toHaveAttribute('data-on', 'true');
+  await expect(section).toHaveAttribute('data-active', 'true');
+  await expect(section).not.toHaveClass(/idle/);
+  expect(await inkOf(tag)).toBe(lit.tag);
+
   await page.evaluate(() => {
     window.confirm = () => true;
   });

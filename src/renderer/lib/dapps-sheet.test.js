@@ -126,6 +126,7 @@ const {
   allowanceSlider,
   removeTable,
   readRemoveOptions,
+  meterWidth,
 } = require('./dapps-sheet.js');
 
 afterAll(() => {
@@ -167,6 +168,18 @@ describe('the parts of a dApps sheet', () => {
     expect(compactBytes(1024 * 1024 * 1024 - 1)).toBe('1 GB');
     expect(compactBytes(8 * 1024 ** 3)).toBe('8 GB');
     expect(compactBytes(NaN)).toBe('–');
+  });
+
+  test('a usage bar: nothing used is no fill, anything used is at least a sliver, never a whole percent', () => {
+    const GB = 1024 ** 3;
+    expect(meterWidth(0, 8 * GB)).toBe('0');
+    expect(meterWidth(425 * 1024, 8 * GB)).toBe('max(3px, 0.0051%)');
+    expect(meterWidth(1, 8 * GB)).toBe('max(3px, 0%)');
+    expect(meterWidth(3 * GB, 8 * GB)).toBe('max(3px, 37.5%)');
+    expect(meterWidth(9 * GB, 8 * GB)).toBe('max(3px, 100%)');
+    // No cap, or figures that are not numbers: no fill.
+    expect(meterWidth(5, 0)).toBe('0');
+    expect(meterWidth(undefined, 8 * GB)).toBe('0');
   });
 
   test('a provider is a tag with its icon; one this host does not have is Other', () => {

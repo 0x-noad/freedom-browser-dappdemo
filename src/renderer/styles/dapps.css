@@ -25,12 +25,35 @@
   --dapp-c: var(--dapp-state-grey);
 }
 
-/* ---- address-bar indicator (§10.1): the label dApp in the state's colour ---- */
+/* ---- address-bar indicator (§10.1): the label dApp in the state's colour ----
+   The address bar's trailing icons are 24 px buttons 6 px apart, the star
+   last (toolbar.css: right 6px). The indicator takes the slot beside the star
+   and moves one slot (30 px) further left for each other icon that is
+   showing, so its gap to its neighbour is the same 6 px whichever are there.
+   Its width is a variable too: the input's padding is worked out from where
+   the indicator ends, so a long URL stops short of it. */
+.address-wrapper {
+  --dapp-indicator-width: 38px;
+  --dapp-indicator-right: calc(
+    36px + var(--dapp-indicator-past-permission, 0px) + var(--dapp-indicator-past-popup, 0px) +
+      var(--dapp-indicator-past-bridge, 0px)
+  );
+}
+.address-wrapper:has(.permission-indicator:not(.hidden)) {
+  --dapp-indicator-past-permission: 30px;
+}
+.address-wrapper:has(.popup-blocked-indicator:not(.hidden)) {
+  --dapp-indicator-past-popup: 30px;
+}
+.address-wrapper:has(.github-bridge-btn:not(.hidden)) {
+  --dapp-indicator-past-bridge: 30px;
+}
+
 .dapp-indicator {
-  right: 60px;
+  right: var(--dapp-indicator-right);
   width: auto;
-  min-width: 24px;
-  padding: 0 6px;
+  min-width: var(--dapp-indicator-width);
+  padding: 0 4px;
   border-radius: 6px;
   font-family: var(--font-mono);
   font-weight: 700;
@@ -45,6 +68,9 @@
 
 /* Too narrow a bar for the label: the letter d alone (§10.1). */
 @media (max-width: 720px) {
+  .address-wrapper {
+    --dapp-indicator-width: 24px;
+  }
   .dapp-indicator {
     padding: 0;
   }
@@ -54,7 +80,7 @@
 }
 
 .address-wrapper:has(.dapp-indicator:not(.hidden)) .address-input {
-  padding-right: 112px;
+  padding-right: calc(var(--dapp-indicator-right) + var(--dapp-indicator-width) + 8px);
 }
 
 /* ---- pane ---- */

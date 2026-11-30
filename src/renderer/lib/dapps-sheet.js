@@ -39,6 +39,18 @@ export function compactBytes(bytes) {
   return `${figure} ${UNITS[k]}`;
 }
 
+/**
+ * The width of a usage bar's fill, as a CSS value: the share used, to a
+ * fraction of a percent, and never thinner than a sliver once anything is
+ * used at all (a few kilobytes of the pool round to 0%). The pages' kit has
+ * the same sum (pages/scripts/dapps-page-kit.js).
+ */
+export function meterWidth(used, total) {
+  if (!(used > 0) || !(total > 0)) return '0';
+  const share = Math.min(100, (used / total) * 100);
+  return `max(3px, ${Number(share.toFixed(4))}%)`;
+}
+
 /** A stroked 24-unit icon from its shapes: `[['path', { d }], ['rect', { x, … }]]`. */
 export function icon(shapes, { strokeWidth = 2 } = {}) {
   const svg = document.createElementNS(SVG_NS, 'svg');

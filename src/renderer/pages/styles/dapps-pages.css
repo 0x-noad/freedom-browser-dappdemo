@@ -304,11 +304,15 @@ code,
   right: -4px;
   bottom: -4px;
 }
-.dp-icon-wrap.band .dp-icon {
-  width: 64px;
-  height: 64px;
-  border-radius: 16px;
-  font-size: 28px;
+/* The icon at the head of the details page's About tile; its dot sits on the tile's ground. */
+.dp-icon-wrap.head .dp-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 21px;
+}
+.dp-icon-wrap.head .dp-dot {
+  border-color: var(--bg-card);
 }
 /* §10.8: the DEV tag beside a `dev:` dApp, in the state yellow. */
 .dapps-dev-tag {
@@ -485,56 +489,78 @@ code,
 .dp-nav .dp-back {
   margin: 0;
 }
-.dp-band {
+/* The head of the About tile, where the page names the dApp: the icon with
+   its state dot, the name with its tags over the key, then Pause or Resume
+   and Launch at equal width. */
+.dp-about-id {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 16px 48px 0;
-}
-.dp-band > #d-icon {
-  display: inline-flex;
-}
-.dp-band-id {
+  gap: 12px;
   min-width: 0;
 }
-.dp-band h1 {
+.dp-about-icon {
+  display: inline-flex;
+}
+.dp-about-text {
+  flex: 1;
+  min-width: 0;
+}
+.dp-about-name {
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 26px;
+  gap: 8px;
+  min-width: 0;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.4px;
+  letter-spacing: -0.2px;
   color: var(--text-strong);
 }
-.dp-band-tags {
+/* A long name is cut with an ellipsis (it is whole in its title); the tags stay. */
+.dp-about-n,
+.dp-about-k {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-about-tags {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
-.dp-band-key {
+.dp-about-key {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 4px;
+  min-width: 0;
+  margin-top: 3px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-muted);
-  word-break: break-all;
 }
-.dp-band .right {
-  margin-left: auto;
-  display: flex;
-  gap: 10px;
-  align-items: center;
+.dp-about-key .dp-iconbtn {
   flex-shrink: 0;
+}
+.dp-about-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+.dp-about-acts .dp-btn {
+  justify-content: center;
+  min-width: 0;
+  padding: 8px 12px;
+  font-size: 13px;
 }
 .dp-cols {
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr);
   gap: 24px;
   align-items: start;
-  padding: 24px 48px 28px;
+  padding: 16px 48px 28px;
 }
 .dp-left {
   display: flex;
@@ -656,55 +682,133 @@ code,
   font-size: 12px;
   color: var(--warn);
 }
-/* The Files allowance: the one native control on the page, kept small. */
-.dp-native-select {
-  font-size: 12px;
-  padding: 3px 6px;
+/* The Files allowance: the figure after "of", in a small field that looks
+   like the page's dropdown, with two stacked arrows at its right edge. */
+.dp-stepper {
+  display: inline-flex;
+  align-items: stretch;
+  margin-left: 2px;
+  vertical-align: middle;
   color: var(--text);
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 6px;
+  overflow: hidden;
 }
-/* What a tile keeps that the board has no line for, folded under a word. */
-.dp-more {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
+.dp-stepper-v {
+  padding: 2px 7px;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
 }
-.dp-more > summary {
+.dp-stepper-arrows {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+}
+.dp-stepper-arrows button {
+  flex: 1;
+  width: 18px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: var(--text-muted);
+  background: transparent;
+  border: 0;
   cursor: pointer;
 }
-.dp-more-foot {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
+.dp-stepper-arrows button + button {
+  border-top: 1px solid var(--border);
 }
-.dp-keys {
-  width: 100%;
-  margin-top: 6px;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.dp-keys td {
-  padding: 4px 6px 4px 0;
-  border-bottom: 1px solid var(--border);
-}
-.dp-keys td.mono {
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dp-stepper-arrows button:hover:not(:disabled) {
   color: var(--text);
+  background: var(--bg-raised);
 }
-.dp-keys td.dim {
-  color: var(--text-muted);
+.dp-stepper-arrows button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.dp-stepper-arrows button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.dp-stepper-arrows svg {
+  width: 8px;
+  height: 8px;
+}
+/* A terminal box in a tile (the Safe's keys, Swarm's feeds and publishes):
+   the activity log's box, font and colours (.dp-term, .dlog, below). */
+.dp-tterm {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+/* The Safe's keys in columns: name, kind, size, then the line's actions. */
+.dp-tgrid {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) repeat(3, max-content);
+  justify-content: start;
+  column-gap: 2ch;
+}
+.dp-trow {
+  display: contents;
+}
+.dp-tname {
+  min-width: 0;
+}
+.dp-tnum,
+.dp-tacts {
   white-space: nowrap;
 }
-.dp-keys td.c {
-  padding-right: 0;
-  text-align: right;
+/* A line that is longer than the box wraps under itself, indented, and a
+   date and time stay in one piece. */
+.dp-tline {
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+.dp-tkeep {
+  white-space: nowrap;
+}
+/* A word of a terminal line that does something: underlined, in the line's font. */
+.dp-tlink {
+  padding: 0;
+  text-indent: 0;
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.dp-tlink:hover {
+  color: var(--accent);
+}
+.dp-tlink.danger,
+.dp-tlink.danger:hover {
+  color: var(--danger);
+}
+.dp-tlink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+/* A provider with no permission switched on: its tile stays for its data and
+   the rows that are off, muted. Buttons and links keep their own ink: they
+   still work. */
+.dp-card.idle {
+  background: var(--surface-translucent);
+}
+.dp-card.idle .dp-ptag,
+.dp-card.idle .dp-v,
+.dp-card.idle .dp-f > span:last-child,
+.dp-card.idle .dp-apart-t,
+.dp-card.idle .dp-stepper-v,
+.dp-card.idle .dp-tterm {
+  color: var(--text-muted);
+}
+.dp-card.idle .dp-meter i {
+  background: var(--dapp-state-grey);
 }
 /* Data set apart from the dApp's own: a previous build, a previous identity. */
 .dp-apart {
@@ -715,13 +819,6 @@ code,
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
-}
-.dp-more .dp-apart {
-  margin-top: 6px;
-  padding-top: 6px;
-}
-.dp-more .dp-apart:first-of-type {
-  border-top: 0;
 }
 .dp-apart-text {
   min-width: 0;

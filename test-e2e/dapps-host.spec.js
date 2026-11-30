@@ -102,6 +102,14 @@ test('the same fixture on two ports is two dapps; Wipe dev data removes the dev 
   await expect(rows.first().locator('.dapps-dev-tag')).toHaveCount(0);
   await expect(filesPage.locator('[data-test="files-dev-usage"]')).toBeHidden();
   await expect(filesPage.locator('[data-test="files-usage"]')).toHaveText('1 file · 1 B of 8 GB');
+  // The pane's Files storage is that one byte of 8 GB: its meter still draws
+  // a sliver (the share alone would be no width at all).
+  await expect(window.locator('[data-test="dapps-figure-files"]')).toHaveText('1 B of 8 GB');
+  const meter = window.locator('#dapps-figure-meter');
+  await expect(meter).toBeVisible();
+  const width = await meter.evaluate((n) => n.getBoundingClientRect().width);
+  expect(width).toBeGreaterThanOrEqual(3);
+  expect(width).toBeLessThan(6);
 });
 
 test('a private window has no window.dapp and no indicator', async ({ electronApp, window }) => {

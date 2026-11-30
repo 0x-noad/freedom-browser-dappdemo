@@ -83,7 +83,7 @@
       </div>
     </main>
 
-    <!-- Details (SPEC.md §10.4; board R2-16D): one screen, no tabs. -->
+    <!-- Details (SPEC.md §10.4; board R2-16D): one screen, no tabs, no title band. -->
     <main id="details" class="view dp-details hidden" data-test="dapp-details">
       <div class="dp-nav"><a href="#" id="back-link" class="dp-back">← All dApps</a></div>
       <!-- The not-found state keeps the details markup below in place: the page
@@ -93,28 +93,10 @@
         <p>No such dApp</p>
       </div>
       <div id="d-body">
-        <!-- The title band: icon with its state dot, name with its tags, key
-             with a copy button; Pause or Resume, and Launch. -->
-        <header class="dp-band" data-test="dapp-title-bar">
-          <span id="d-icon"></span>
-          <div class="dp-band-id">
-            <h1><span id="d-name"></span><span id="d-tags" class="dp-band-tags"></span></h1>
-            <div class="dp-band-key"><span id="d-key" data-test="dapp-key"></span><span id="d-key-copy"></span></div>
-          </div>
-          <div class="right">
-            <button type="button" class="dp-btn" id="d-pause" data-test="dapp-pause"></button>
-            <button type="button" class="dp-btn primary" id="d-launch" data-test="dapp-launch">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 17 17 7" />
-                <path d="M8 7h9v9" />
-              </svg>
-              Launch
-            </button>
-          </div>
-        </header>
         <div class="dp-cols">
-          <!-- Left: a tile per thing the dApp holds, each headed by a provider tag;
-               About first, Wallet last. -->
+          <!-- Left: a tile per thing the dApp holds, each headed by a provider tag.
+               About is first and names the dApp (icon with its state dot, name,
+               tags, key, Pause or Resume, Launch); Wallet is last. -->
           <div class="dp-left" id="d-tiles" data-test="dapp-tiles"></div>
           <div class="dp-right">
             <!-- A notice waiting on the dApp's tab (§5): said plainly, above the lists. -->

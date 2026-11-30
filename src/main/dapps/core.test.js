@@ -19,6 +19,7 @@ jest.mock('electron', () => ({
   webContents: { getAllWebContents: () => [], fromId: () => null },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
   dialog: {},
+  clipboard: { writeText: jest.fn(async () => {}) },
   nativeImage: { createFromBuffer: () => ({ isEmpty: () => true }) },
 }));
 jest.mock('electron-log', () => ({
@@ -3325,6 +3326,113 @@ describe('the details page after the agreed mocks (stage 3)', () => {
     // Declared and never granted, with no data: a section for the chrome, no tile.
     await handlers['dapps:revoke']({ sender: win }, { key: KEY, ids: ['safe:store'] });
     expect((await details()).sections.find((s) => s.id === 'safe')).toMatchObject({ holds: false });
+  });
+});
+
+describe('the details page after the hands-on pass (2026-11-30)', () => {
+  const win = {
+    id: 882,
+    getType: () => 'window',
+    isDestroyed: () => false,
+    send: (c, p) => chromeSent.push([c, p]),
+    on: () => {},
+  };
+  const details = () => handlers['dapps:get']({}, KEY);
+  const copy = (name, key = KEY) => handlers['dapps:safe-copy']({ sender: win }, { key, name });
+  const { clipboard } = require('electron');
+  const copied = () => clipboard.writeText.mock.calls.map(([text]) => text);
+  let guest;
+  beforeEach(async () => {
+    guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    clipboard.writeText.mockReset();
+    clipboard.writeText.mockImplementation(async () => {});
+  });
+
+  describe('copy on a key of the Safe tile (dapps:safe-copy)', () => {
+    beforeEach(async () => {
+      await addCore(guest, [{ id: 'safe:store' }]);
+      chromeSent.length = 0;
+    });
+
+    test('main writes the clipboard: compact JSON, a JSON string as its text, bytes as base64; the page gets kind and size', async () => {
+      await request(guest, 'safe_set', { key: 'note', json: '{ "title": "Day 3",\n "tags": ["a", "b"] }' });
+      await request(guest, 'safe_set', { key: 'a/token', json: '"hunter2"' });
+      await request(guest, 'safe_set', { key: 'raw', bytes: new Uint8Array([1, 2, 3, 250]) });
+      expect(await copy('note')).toEqual({ ok: true, kind: 'json', size: 41 });
+      expect(await copy('a/token')).toEqual({ ok: true, kind: 'json', size: 9 });
+      expect(await copy('raw')).toEqual({ ok: true, kind: 'bytes', size: 4 });
+      expect(copied()).toEqual(['{"title":"Day 3","tags":["a","b"]}', 'hunter2', 'AQID+g==']);
+      // Nothing of a value rides on the page's own data, and a copy is not a change.
+      expect(JSON.stringify(await details())).not.toContain('hunter2');
+      expect(rowsOf('change').map((r) => r.event)).toEqual(['dapp-added']);
+      expect(promptsSent()).toEqual([]);
+    });
+
+    test('a key that is not there, a name that is no key, a dApp that is not added: nothing is copied', async () => {
+      expect(await copy('nothing')).toEqual({ ok: false, missing: true });
+      expect(await copy('not a key')).toMatchObject({ ok: false, error: { code: -32602 } });
+      expect(await copy(undefined)).toMatchObject({ ok: false, error: { code: -32602 } });
+      expect(await copy('k', 'dev:nothing:1')).toEqual({ ok: false });
+      expect(copied()).toEqual([]);
+      expect(promptsSent()).toEqual([]);
+    });
+
+    test('a clipboard that refuses is an error, without the value', async () => {
+      await request(guest, 'safe_set', { key: 'k', json: '"secret"' });
+      clipboard.writeText.mockImplementation(async () => {
+        throw new Error('clipboard busy: secret');
+      });
+      const out = await copy('k');
+      expect(out).toMatchObject({ ok: false, error: { code: -32603 } });
+      expect(JSON.stringify(out)).not.toContain('secret');
+    });
+
+    test('locked, it asks for the unlock first, as the export does; sealed, it answers nothing', async () => {
+      await request(guest, 'safe_set', { key: 'k', json: '"secret"' });
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+      chromeSent.length = 0;
+      const pending = copy('k');
+      expect((await answerPrompt({ outcome: 'dismissed' })).kind).toBe('unlock');
+      expect(await pending).toEqual({ ok: false, refused: 'locked' });
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true, sealed: true });
+      chromeSent.length = 0;
+      expect(await copy('k')).toMatchObject({ ok: false, refused: 'locked', sealed: true });
+      expect(promptsSent()).toEqual([]);
+      expect(copied()).toEqual([]);
+      identityKeys._setForTests(OPEN_IDENTITY);
+      expect(await copy('k')).toEqual({ ok: true, kind: 'json', size: 8 });
+      expect(copied()).toEqual(['secret']);
+    });
+  });
+
+  test('a section is active while one of its provider’s permissions is switched on', async () => {
+    await addCore(guest, [{ id: 'safe:store' }, { id: 'files:own' }, { id: 'files:read' }]);
+    await request(guest, 'safe_set', { key: 'k', json: '1' });
+    const flags = async () =>
+      (await details()).sections.filter((s) => s.holds).map((s) => [s.id, s.active]);
+    const flip = (id, on) => handlers['dapps:set-capability']({ sender: win }, { key: KEY, id, on });
+    expect(await flags()).toEqual([
+      ['safe', true],
+      ['files', true],
+    ]);
+    // One of two Files rows off: the provider still has one on.
+    await flip('files:own', false);
+    expect(await flags()).toEqual([
+      ['safe', true],
+      ['files', true],
+    ]);
+    // Its only row off: the tile stays for its data, inactive.
+    await flip('safe:store', false);
+    expect(await flags()).toEqual([
+      ['safe', false],
+      ['files', true],
+    ]);
+    await flip('safe:store', true);
+    expect((await flags())[0]).toEqual(['safe', true]);
+    // A row left paused by an earlier build is not on either.
+    await handlers['dapps:set-capability-enabled']({ sender: win }, { key: KEY, id: 'files:read', enabled: false });
+    expect((await flags())[1]).toEqual(['files', false]);
   });
 });
 

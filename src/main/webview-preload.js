@@ -1437,6 +1437,11 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   safeExport: guardDappsPage('safeExport', (key, heldId) =>
     ipcRenderer.invoke('dapps:safe-export', { key, heldId })
   ),
+  // **copy** in the Safe tile's terminal: main writes the value to the
+  // clipboard and answers its kind and size, never the value.
+  safeCopy: guardDappsPage('safeCopy', (key, name) =>
+    ipcRenderer.invoke('dapps:safe-copy', { key, name })
+  ),
   safeDelete: guardDappsPage('safeDelete', (key, name) =>
     ipcRenderer.invoke('dapps:safe-delete', { key, name })
   ),

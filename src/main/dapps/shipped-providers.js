@@ -196,7 +196,8 @@ function swarmDetails(key) {
           topic: f.topic,
           owner: f.owner || null,
           lastIndex: f.lastIndex ?? null,
-          updatedAt: f.updatedAt ?? null,
+          // The feed store keeps the time of the last write as `lastUpdated`.
+          updatedAt: f.updatedAt ?? f.lastUpdated ?? null,
           reference: f.manifestReference || f.reference || null,
         })),
         publishHistory: history.slice(0, 50),

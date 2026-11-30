@@ -1,9 +1,10 @@
 // The parts freedom://dapps and freedom://files are both built from (the
 // agreed boards R2-15A, R2-16D, R2-18A, R2-19C and R2-20A): the stroked
 // icons, a dApp's icon with its state dot, the provider tag, the DEV tag, the
-// Settings toggle, the small checkbox, a copy button and a dropdown filter.
-// A classic script: each page loads it and reads `window.DappsPageKit`. It
-// decides nothing: the pages hand it what main sent.
+// Settings toggle, the small checkbox, a copy button, a terminal line's link
+// and a dropdown filter, with the two sums a tile needs (a usage bar's width,
+// the allowance's next steps). A classic script: each page loads it and reads
+// `window.DappsPageKit`. It decides nothing: the pages hand it what main sent.
 
 (function () {
   'use strict';
@@ -104,6 +105,8 @@
       ['path', { d: 'm20 20-4-4' }],
     ],
     chevron: [['path', { d: 'm6 9 6 6 6-6' }]],
+    up: [['path', { d: 'm6 15 6-6 6 6' }]],
+    down: [['path', { d: 'm6 9 6 6 6-6' }]],
     share: [
       ['circle', { cx: 9, cy: 8, r: 3 }],
       ['path', { d: 'M3 20a6 6 0 0 1 12 0' }],
@@ -156,6 +159,33 @@
     const s = String(value || '');
     if (s.length <= head + tail + 1) return s;
     return `${s.slice(0, head)}…${tail > 0 ? s.slice(-tail) : ''}`;
+  }
+
+  /**
+   * The width of a usage bar's fill, as a CSS value: the share used, to a
+   * fraction of a percent, and never thinner than a sliver once anything is
+   * used at all (a few kilobytes of a gigabyte round to 0%).
+   */
+  function meterWidth(used, total) {
+    if (!(used > 0) || !(total > 0)) return '0';
+    const share = Math.min(100, (used / total) * 100);
+    return `max(3px, ${Number(share.toFixed(4))}%)`;
+  }
+
+  /**
+   * providers/files.md §8.8: where the allowance's two arrows lead from
+   * `current`: the next larger and the next smaller preset, never above the
+   * pool cap; null at the end of the range. A figure that is no preset steps
+   * to the nearest one in each direction.
+   */
+  function allowanceSteps(current, presets, poolCap) {
+    const options = presets.filter((b) => b <= poolCap).sort((a, b) => a - b);
+    const larger = options.filter((b) => b > current);
+    const smaller = options.filter((b) => b < current);
+    return {
+      up: larger.length ? larger[0] : null,
+      down: smaller.length ? smaller[smaller.length - 1] : null,
+    };
   }
 
   const monogram = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?';
@@ -277,6 +307,26 @@
     return a;
   }
 
+  /**
+   * A word of a terminal line that does something: underlined, in the line's
+   * own font. With `url` it opens that address in a new tab on a click only;
+   * otherwise it runs `onClick`.
+   */
+  function termLink(text, { url, onClick, danger = false, test, title, label } = {}) {
+    const b = el('button', danger ? 'dp-tlink danger' : 'dp-tlink', text);
+    b.type = 'button';
+    if (test) b.dataset.test = test;
+    if (title || url) b.title = title || url;
+    if (label) b.setAttribute('aria-label', label);
+    if (url) b.setAttribute('role', 'link');
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (url) freedomAPI.openInNewTab(url);
+      else if (onClick) onClick(e);
+    });
+    return b;
+  }
+
   // One menu is open at a time; a click anywhere else, or Escape, closes it.
   let openMenu = null;
   function closeMenu() {
@@ -285,15 +335,18 @@
     openMenu.trigger.setAttribute('aria-expanded', 'false');
     openMenu = null;
   }
-  document.addEventListener('click', (e) => {
-    if (openMenu && !openMenu.root.contains(e.target)) closeMenu();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !openMenu) return;
-    const { trigger } = openMenu;
-    closeMenu();
-    trigger.focus();
-  });
+  // (No document under the unit tests, which run the pure parts alone.)
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', (e) => {
+      if (openMenu && !openMenu.root.contains(e.target)) closeMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !openMenu) return;
+      const { trigger } = openMenu;
+      closeMenu();
+      trigger.focus();
+    });
+  }
 
   /**
    * Opens a menu under `trigger`, inside `root` (their shared, positioned
@@ -389,12 +442,14 @@
     };
   }
 
-  window.DappsPageKit = {
+  const kit = {
     el,
     icon,
     fmtBytes,
     plural,
     shorten,
+    meterWidth,
+    allowanceSteps,
     monogram,
     appIcon,
     devTag,
@@ -404,8 +459,11 @@
     button,
     copyButton,
     newTabLink,
+    termLink,
     showMenu,
     closeMenu,
     dropdown,
   };
+  if (typeof window !== 'undefined') window.DappsPageKit = kit;
+  if (typeof module !== 'undefined' && module.exports) module.exports = kit;
 })();

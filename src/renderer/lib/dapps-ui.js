@@ -40,6 +40,7 @@ import {
   allowanceSlider,
   removeTable,
   readRemoveOptions,
+  meterWidth,
 } from './dapps-sheet.js';
 
 const api = () => window.dapps;
@@ -302,8 +303,8 @@ async function refreshSummary() {
   els.figureSafe.textContent = fmtBytes(s.safeTotal);
   els.figureFiles.textContent = fmtBytes(s.poolUsed);
   els.figureCap.textContent = `of ${fmtBytes(s.poolCap)}`;
-  const share = s.poolCap > 0 ? Math.min(100, (s.poolUsed / s.poolCap) * 100) : 0;
-  els.figureMeter.style.width = `${s.poolUsed > 0 ? Math.max(1, share) : 0}%`;
+  // Anything stored at all draws a sliver of the bar (1% of this tile was a pixel).
+  els.figureMeter.style.width = meterWidth(s.poolUsed, s.poolCap);
   els.poolCapSlot?.replaceChildren(poolCapChooser(s.poolCap));
   renderList(s.dapps || []);
   const devOn = Boolean(s.settings.developerRealm);

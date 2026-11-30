@@ -143,20 +143,33 @@
     return row;
   }
 
-  // Which folds are open, by id, while this page shows this dApp: the page is
-  // drawn again on every change, and a fold the user opened stays open.
-  const openFolds = new Set();
-
-  /** What a tile keeps that its board has no line for, folded under a word. */
-  function more(summary, id) {
-    const { el } = kit();
-    const box = document.createElement('details');
-    box.className = 'dp-more';
-    box.dataset.test = id;
-    box.open = openFolds.has(id);
-    box.addEventListener('toggle', () => (box.open ? openFolds.add(id) : openFolds.delete(id)));
-    box.appendChild(el('summary', null, summary));
+  /** A terminal box of a tile: the activity log's box, font and colours. */
+  function termBox(test) {
+    const box = kit().el('div', 'dp-term dlog dp-tterm');
+    box.dataset.test = test;
     return box;
+  }
+
+  /**
+   * A further part of a terminal line, after its ` · `. The part stays in one
+   * piece: a line too long for the box breaks before the dot, never inside a
+   * date and time.
+   */
+  function termPart(text, cls = 'dlog-dim') {
+    return [document.createTextNode(' '), kit().el('span', `${cls} dp-tkeep`, `· ${text}`)];
+  }
+
+  /** The actions that end a terminal line, as `[one | two]`. */
+  function termActions(...links) {
+    const { el } = kit();
+    const span = el('span', 'dp-tacts');
+    span.appendChild(el('span', 'dlog-dim', '['));
+    links.forEach((link, n) => {
+      if (n) span.appendChild(el('span', 'dlog-dim', ' | '));
+      span.appendChild(link);
+    });
+    span.appendChild(el('span', 'dlog-dim', ']'));
+    return span;
   }
 
   /** The build's root reference (`bzz:<hash>`, `ipfs:<cid>`) as the board prints it: `bzz://e2b8c1…51f3`. */
@@ -166,10 +179,83 @@
     return m ? `${m[1]}://${shorten(m[2])}` : shorten(d.reference);
   }
 
-  /** About: the manifest's own facts, each only when known. Author text is the dApp's own words (§11 N12). */
+  /**
+   * The head of the About tile, where the page names the dApp: its icon with
+   * the state dot, the name with its tags, the key with a copy button; then
+   * Pause or Resume, and Launch, side by side.
+   */
+  function aboutHead(d) {
+    const { el, appIcon, devTag, copyButton, button } = kit();
+    const head = el('div', 'dp-about-head');
+    head.dataset.test = 'dapp-about-head';
+    const id = el('div', 'dp-about-id');
+    const iconSlot = el('span', 'dp-about-icon');
+    iconSlot.id = 'd-icon';
+    iconSlot.appendChild(appIcon({ icon: d.icon, name: d.name, state: d.state, size: 'head' }));
+    const text = el('div', 'dp-about-text');
+    const title = el('h1', 'dp-about-name');
+    const name = el('span', 'dp-about-n', d.name);
+    name.id = 'd-name';
+    name.title = d.name;
+    const tags = el('span', 'dp-about-tags');
+    tags.id = 'd-tags';
+    // §4.6: signed by its author, or the warning an unsigned dApp carries.
+    const signed = el('span', d.signed ? 'dp-tag ok' : 'dp-tag bad', d.signed ? 'signed' : 'unsigned');
+    signed.dataset.test = 'dapp-signed';
+    if (!d.signed) signed.title = 'This dApp is not signed by its author.';
+    tags.appendChild(signed);
+    if (d.realm === 'dev') tags.appendChild(devTag());
+    title.append(name, tags);
+    const keyRow = el('div', 'dp-about-key');
+    const key = el('span', 'dp-about-k', d.key);
+    key.id = 'd-key';
+    key.dataset.test = 'dapp-key';
+    key.title = d.key;
+    const copy = el('span');
+    copy.id = 'd-key-copy';
+    copy.appendChild(copyButton(d.key, 'Copy the key'));
+    keyRow.append(key, copy);
+    text.append(title, keyRow);
+    id.append(iconSlot, text);
+
+    const acts = el('div', 'dp-about-acts');
+    // §6.9: the whole-dApp pause. Paused, its calls reject until it is resumed; nothing is deleted.
+    const pause = button({
+      text: d.enabled ? 'Pause' : 'Resume',
+      iconName: d.enabled ? 'pause' : 'resume',
+      test: 'dapp-pause',
+      onClick: async () => {
+        await api().dappsSetEnabled(d.key, !d.enabled);
+        loadDetails();
+      },
+    });
+    pause.id = 'd-pause';
+    pause.dataset.enabled = String(d.enabled);
+    const launch = button({
+      text: 'Launch',
+      iconName: 'launch',
+      cls: 'dp-btn primary',
+      test: 'dapp-launch',
+      onClick: async () => {
+        const url = await api().dappsCanonicalUrl(d.key);
+        if (url) api().openInNewTab(url);
+      },
+    });
+    launch.id = 'd-launch';
+    acts.append(pause, launch);
+    head.append(id, acts);
+    return head;
+  }
+
+  /**
+   * About, always the first tile: the head that names the dApp, then the
+   * manifest's own facts, each only when known. Author text is the dApp's own
+   * words (§11 N12).
+   */
   function aboutTile(d) {
     const { el, copyButton, newTabLink, shorten } = kit();
     const box = tileBox('about', 'About');
+    box.appendChild(aboutHead(d));
     if (d.description) {
       const row = el('div', 'dp-f col');
       row.appendChild(el('span', null, 'Description'));
@@ -225,9 +311,59 @@
     loadDetails();
   };
 
-  /** providers/safe.md §9.2: usage always; the keys while unlocked, never their values. */
+  /**
+   * One key of the safe as a terminal line: its name, kind and size in
+   * columns, then `[copy | delete]`. Copy asks main to put the value on the
+   * clipboard: the value itself never comes to this page.
+   */
+  function safeKeyLine(d, item) {
+    const { el, fmtBytes, termLink } = kit();
+    const row = el('div', 'dp-trow');
+    row.dataset.test = 'safe-key';
+    row.dataset.key = item.key;
+    const name = el('span', 'dp-tname', item.key);
+    name.title = `${item.key} · changed ${fmtTime(item.mtime)}`;
+    const copy = termLink('copy', {
+      test: 'safe-copy',
+      label: `Copy the value of ${item.key}`,
+      onClick: async () => {
+        const r = await api()
+          .safeCopy(d.key, item.key)
+          .catch(() => null);
+        if (!r?.ok) {
+          // Refused at the unlock prompt, or the key went meanwhile: drawn again from what main holds.
+          loadDetails();
+          return;
+        }
+        copy.textContent = 'copied';
+        setTimeout(() => {
+          copy.textContent = 'copy';
+        }, 1200);
+      },
+    });
+    const del = termLink('delete', {
+      test: 'safe-delete',
+      label: `Delete ${item.key}`,
+      onClick: async () => {
+        await api().safeDelete(d.key, item.key);
+        loadDetails();
+      },
+    });
+    row.append(
+      name,
+      el('span', 'dlog-dim', item.kind),
+      el('span', 'dlog-dim dp-tnum', fmtBytes(item.size)),
+      termActions(copy, del)
+    );
+    return row;
+  }
+
+  /**
+   * providers/safe.md §9.2: usage always; the keys while unlocked, each with
+   * copy and delete, and never a value on the page.
+   */
   function safeTile(d, sec) {
-    const { el, fmtBytes, plural } = kit();
+    const { el, fmtBytes, plural, termLink } = kit();
     const box = tileBox('safe', 'Safe');
     const row = el('div', 'dp-card-row');
     const v = el('div', 'dp-v', `${fmtBytes(sec.usage.used)} `);
@@ -257,46 +393,28 @@
       box.appendChild(el('p', 'dp-warnline', 'This safe is damaged and could not be opened.'));
     if (sec.locked && !sec.usage.count) return box;
     if (sec.usage.count) {
-      const keys = more('Keys', 'safe-keys-more');
-      if (sec.items?.length) {
-        const table = el('table', 'dp-keys');
-        table.dataset.test = 'safe-keys';
-        const tbody = el('tbody');
-        for (const i of sec.items) {
-          const tr = el('tr');
-          const name = el('td', 'mono', i.key);
-          name.title = `${i.kind} · changed ${fmtTime(i.mtime)}`;
-          tr.appendChild(name);
-          tr.appendChild(el('td', 'dim', i.kind));
-          tr.appendChild(el('td', 'dim', fmtBytes(i.size)));
-          const td = el('td', 'c');
-          td.appendChild(
-            act('Delete', null, async () => {
-              await api().safeDelete(d.key, i.key);
-              loadDetails();
-            })
-          );
-          tr.appendChild(td);
-          tbody.appendChild(tr);
-        }
-        table.appendChild(tbody);
-        keys.appendChild(table);
-      } else if (sec.locked) {
-        keys.appendChild(el('p', 'dp-sub2', 'The keys open when you unlock your identity.'));
-      }
+      const term = termBox('safe-term');
+      const grid = el('div', 'dp-tgrid');
+      for (const item of sec.items || []) grid.appendChild(safeKeyLine(d, item));
+      if (grid.childElementCount) term.appendChild(grid);
+      else if (sec.locked)
+        term.appendChild(el('div', 'dlog-dim', 'The keys open when you unlock your identity.'));
       // Deleting narrows (§6.11): it stays through a lock.
-      const all = act(
-        'Delete all',
-        'trash',
-        confirmThen(`Delete everything ${d.name} keeps in its safe? This cannot be undone.`, () =>
-          api().safeDeleteAll(d.key)
-        ),
-        { danger: true, test: 'safe-delete-all' }
+      const foot = el('div', 'dp-tfoot');
+      foot.appendChild(
+        termActions(
+          termLink('delete all', {
+            danger: true,
+            test: 'safe-delete-all',
+            onClick: confirmThen(
+              `Delete everything ${d.name} keeps in its safe? This cannot be undone.`,
+              () => api().safeDeleteAll(d.key)
+            ),
+          })
+        )
       );
-      const foot = el('div', 'dp-more-foot');
-      foot.appendChild(all);
-      keys.appendChild(foot);
-      box.appendChild(keys);
+      term.appendChild(foot);
+      box.appendChild(term);
     }
     // §8.7, §6.11: what a signing-key change or a change of identity left, the user's alone.
     for (const h of sec.held) {
@@ -351,18 +469,25 @@
     return box;
   }
 
-  /** providers/files.md §9.2: used of the allowance, the count, the previous build's size, the allowance. */
+  /**
+   * providers/files.md §9.2: used of the allowance (the allowance figure is
+   * its own control), a meter, the count and the previous build's size.
+   */
   function filesTile(d, sec) {
-    const { el, fmtBytes, plural, newTabLink } = kit();
+    const { el, fmtBytes, plural, newTabLink, meterWidth } = kit();
     const u = sec.usage;
     const box = tileBox('files', 'Files');
     const v = el('div', 'dp-v', `${fmtBytes(u.used)} `);
     v.dataset.test = 'files-usage';
-    v.appendChild(el('small', null, `of ${fmtBytes(u.allowance)}`));
+    const of = el('small', null, 'of ');
+    of.appendChild(allowanceStepper(d, u));
+    v.appendChild(of);
     box.appendChild(v);
     const meter = el('div', 'dp-meter');
+    meter.dataset.test = 'files-meter';
     const fill = el('i');
-    fill.style.width = `${u.allowance > 0 ? Math.min(100, Math.round((u.used / u.allowance) * 100)) : 0}%`;
+    // Anything used at all draws a sliver: a few kilobytes of a gigabyte is still a bar.
+    fill.style.width = meterWidth(u.used, u.allowance);
     meter.appendChild(fill);
     box.appendChild(meter);
     const sub = el('div', 'dp-sub2');
@@ -376,49 +501,53 @@
     sub.appendChild(link);
     if (u.heldCount) sub.appendChild(document.createTextNode(` · previous build ${fmtBytes(u.heldUsed)}`));
     box.appendChild(sub);
-    const split = el(
-      'div',
-      'dp-sub2',
-      `${u.sharedCount} shared ${fmtBytes(u.sharedUsed)} · ${u.privateCount} private ${fmtBytes(u.privateUsed)}`
-    );
-    split.dataset.test = 'files-split';
-    box.appendChild(split);
-    box.appendChild(allowanceRow(d, u));
     return box;
   }
 
   /**
-   * providers/files.md §8.8: the allowance as a preset chooser (1, 2, 4,
-   * 8 GB), never above the pool cap; the current figure is kept as an extra
-   * option when it is none of the presets. Lowering it deletes nothing.
+   * providers/files.md §8.8: the allowance, shown as the figure after "of"
+   * in a small field with two arrows. Up is the next larger preset (1, 2, 4,
+   * 8 GB), down the next smaller, never above the pool cap; a figure that is
+   * none of the presets steps to the nearest one. Lowering it deletes nothing.
    */
-  function allowanceRow(d, u) {
-    const { fmtBytes } = kit();
-    const select = document.createElement('select');
-    select.className = 'dp-native-select';
-    select.id = 'd-allowance';
-    select.dataset.test = 'dapp-allowance';
-    select.setAttribute('aria-label', 'Storage allowance');
-    select.title = `Covers its files of both marks. Total dApp storage is ${fmtBytes(u.poolCap)}, set in the dApps pane. Lowering it deletes nothing.`;
-    const options = ALLOWANCE_PRESETS.filter((b) => b <= u.poolCap);
-    if (!options.includes(u.allowance)) options.push(u.allowance);
-    for (const bytes of options.sort((a, b) => a - b)) {
-      const o = document.createElement('option');
-      o.value = String(bytes);
-      o.textContent = ALLOWANCE_PRESETS.includes(bytes) ? fmtBytes(bytes) : `${fmtBytes(bytes)} (custom)`;
-      o.selected = bytes === u.allowance;
-      select.appendChild(o);
+  function allowanceStepper(d, u) {
+    const { el, fmtBytes, icon, allowanceSteps } = kit();
+    const field = el('span', 'dp-stepper');
+    field.id = 'd-allowance';
+    field.dataset.test = 'dapp-allowance';
+    field.dataset.value = String(u.allowance);
+    field.setAttribute('role', 'group');
+    field.setAttribute('aria-label', 'Storage allowance');
+    field.title = `Covers its files of both marks. Total dApp storage is ${fmtBytes(u.poolCap)}, set in the dApps pane. Lowering it deletes nothing.`;
+    field.appendChild(el('span', 'dp-stepper-v', fmtBytes(u.allowance)));
+    const steps = allowanceSteps(u.allowance, ALLOWANCE_PRESETS, u.poolCap);
+    const arrows = el('span', 'dp-stepper-arrows');
+    for (const [dir, to, label] of [
+      ['up', steps.up, 'Raise the allowance'],
+      ['down', steps.down, 'Lower the allowance'],
+    ]) {
+      const b = el('button');
+      b.type = 'button';
+      b.dataset.test = `dapp-allowance-${dir}`;
+      b.disabled = to === null;
+      b.setAttribute('aria-label', to === null ? label : `${label} to ${fmtBytes(to)}`);
+      b.appendChild(icon(dir, { strokeWidth: 3 }));
+      b.addEventListener('click', async () => {
+        await api().filesSetAllowance(d.key, to);
+        loadDetails();
+      });
+      arrows.appendChild(b);
     }
-    select.addEventListener('change', async () => {
-      await api().filesSetAllowance(d.key, Number(select.value));
-      loadDetails();
-    });
-    return line('Allowance', select, { test: 'dapp-storage-row' });
+    field.appendChild(arrows);
+    return field;
   }
 
-  /** providers/swarm.md §9.2: what it published, the postage that took, its feed identity; feeds and history folded. */
+  /**
+   * providers/swarm.md §9.2: what it published, the postage that took, its
+   * feed identity; then its feeds and its publishes, a terminal line each.
+   */
   function swarmTile(d, sec) {
-    const { el, fmtBytes, copyButton, newTabLink, shorten, plural } = kit();
+    const { el, fmtBytes, copyButton, newTabLink, shorten, termLink } = kit();
     const swarm = sec.swarm || {};
     const box = tileBox('swarm', 'Swarm');
     box.appendChild(
@@ -434,57 +563,55 @@
     box.appendChild(
       line(
         'Feed identity',
-        id?.address ? [shorten(id.address), copyButton(id.address, 'Copy the feed identity')] : 'none yet',
-        { mono: Boolean(id?.address), test: 'swarm-identity' }
+        id?.address ? [shorten(id.address), copyButton(id.address, 'Copy the feed identity')] : '-',
+        {
+          mono: Boolean(id?.address),
+          test: 'swarm-identity',
+          // The whole address, and how the identity is kept (app-scoped, …).
+          title: id?.address
+            ? [id.address, id.mode ? `${id.mode}${id.label ? ` (${id.label})` : ''}` : ''].filter(Boolean).join(' · ')
+            : undefined,
+        }
       )
     );
     const feeds = swarm.feeds || [];
     const history = swarm.publishHistory || [];
     if (!feeds.length && !history.length) return box;
-    const fold = more(
-      [feeds.length ? plural(feeds.length, 'feed') : '', history.length ? plural(history.length, 'publish', 'publishes') : '']
-        .filter(Boolean)
-        .join(' · '),
-      'swarm-more'
-    );
-    if (id?.mode) fold.appendChild(el('p', 'dp-sub2', `Identity: ${id.mode}${id.label ? ` (${id.label})` : ''}`));
+    const term = termBox('swarm-term');
     for (const f of feeds) {
-      const row = el('div', 'dp-apart');
-      const text = el('div', 'dp-apart-text');
-      text.appendChild(el('span', 'dp-apart-t', f.name));
-      text.appendChild(
-        el(
-          'span',
-          'dp-sub2',
-          `topic ${shorten(f.topic || '–', 8, 4)} · last index ${f.lastIndex ?? '–'} · ${f.updatedAt ? `updated ${fmtTime(f.updatedAt)}` : 'never updated'}`
-        )
+      const row = el('div', 'dp-tline');
+      row.dataset.test = 'swarm-feed';
+      row.appendChild(el('span', 'dlog-dim', 'feed '));
+      row.appendChild(
+        f.reference
+          ? termLink(f.name, { url: `bzz://${f.reference}/`, test: 'swarm-feed-link' })
+          : el('span', null, f.name)
       );
-      row.appendChild(text);
-      if (f.reference) {
-        const ctl = el('div', 'dp-apart-ctl');
-        ctl.appendChild(newTabLink('bzz', `bzz://${f.reference}/`));
-        row.appendChild(ctl);
-      }
-      fold.appendChild(row);
+      row.append(
+        ...termPart(`index ${f.lastIndex ?? '-'}`),
+        ...termPart(f.updatedAt ? `updated ${fmtTime(f.updatedAt)}` : 'never updated')
+      );
+      term.appendChild(row);
     }
     for (const e of history) {
-      const row = el('div', 'dp-apart');
-      const text = el('div', 'dp-apart-text');
-      const ref = el('span', 'dp-apart-t mono');
-      if (e.reference) ref.appendChild(newTabLink(shorten(e.reference, 8, 4), `bzz://${e.reference}/`));
-      else ref.textContent = 'reference unavailable';
-      text.appendChild(ref);
-      text.appendChild(
-        el(
-          'span',
-          'dp-sub2',
-          `${Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '–'} · ${fmtTime(e.completedAt || e.timestamp)}${e.status && e.status !== 'completed' ? ` · ${e.status}` : ''}`
-        )
+      const row = el('div', 'dp-tline');
+      row.dataset.test = 'swarm-publish';
+      row.appendChild(
+        e.reference
+          ? termLink(shorten(e.reference, 8, 4), {
+              url: `bzz://${e.reference}/`,
+              test: 'swarm-publish-link',
+            })
+          : el('span', 'dlog-dim', 'reference unavailable')
       );
-      row.appendChild(text);
-      fold.appendChild(row);
+      row.appendChild(
+        document.createTextNode(` ${Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '-'}`)
+      );
+      row.append(...termPart(fmtTime(e.completedAt || e.timestamp)));
+      if (e.status && e.status !== 'completed') row.append(...termPart(e.status, 'dlog-bad'));
+      term.appendChild(row);
     }
-    box.appendChild(fold);
+    box.appendChild(term);
     return box;
   }
 
@@ -493,7 +620,7 @@
     const { shorten } = kit();
     const box = tileBox('radicle', 'Radicle');
     const seeds = sec.radicle?.seeds || [];
-    box.appendChild(line('Seeded', seeds.length ? String(seeds.length) : 'none', { test: 'radicle-seeded' }));
+    box.appendChild(line('Seeded', seeds.length ? String(seeds.length) : '-', { test: 'radicle-seeded' }));
     for (const rid of seeds) {
       const unseed = act('Unseed', null, async () => {
         await api().dappsRadicleUnseed(d.key, rid);
@@ -661,7 +788,7 @@
   }
 
   async function loadDetails({ openRemove = false } = {}) {
-    const { el, appIcon, devTag, copyButton, icon, toggle } = kit();
+    const { toggle } = kit();
     const key = currentKey;
     details = await api().dappsGet(key);
     if (key !== currentKey) return;
@@ -676,30 +803,7 @@
     if (openNotesFor !== key) {
       openNotesFor = key;
       openNotes.clear();
-      openFolds.clear();
     }
-
-    // The title band.
-    $('d-icon').replaceChildren(appIcon({ icon: d.icon, name: d.name, state: d.state, size: 'band' }));
-    $('d-name').textContent = d.name;
-    const tags = $('d-tags');
-    tags.replaceChildren();
-    // §4.6: signed by its author, or the warning an unsigned dApp carries.
-    const signed = el('span', d.signed ? 'dp-tag ok' : 'dp-tag bad', d.signed ? 'signed' : 'unsigned');
-    signed.dataset.test = 'dapp-signed';
-    if (!d.signed) signed.title = 'This dApp is not signed by its author.';
-    tags.appendChild(signed);
-    if (d.realm === 'dev') tags.appendChild(devTag());
-    $('d-key').textContent = d.key;
-    $('d-key-copy').replaceChildren(copyButton(d.key, 'Copy the key'));
-    // §6.9: the whole-dApp pause. Paused, its calls reject until it is resumed; nothing is deleted.
-    const pause = $('d-pause');
-    pause.replaceChildren(icon(d.enabled ? 'pause' : 'resume'), document.createTextNode(d.enabled ? 'Pause' : 'Resume'));
-    pause.dataset.enabled = String(d.enabled);
-    pause.onclick = async () => {
-      await api().dappsSetEnabled(d.key, !d.enabled);
-      loadDetails();
-    };
 
     // A notice waiting on the dApp's tab is answered there, in the dApps pane.
     const pend = $('d-pending');
@@ -713,12 +817,18 @@
       pend.classList.remove('hidden');
     } else pend.classList.add('hidden');
 
-    // The tiles: About, then a provider's tile for each the dApp holds something
-    // under (in main's order), and Wallet last, only while one is connected.
+    // The tiles: About (which names the dApp), then a provider's tile for each
+    // the dApp holds something under (in main's order), and Wallet last, only
+    // while one is connected. A provider with no permission switched on now
+    // has its tile greyed: what it shows is data, and rows that are off.
     const tiles = [aboutTile(d)];
     for (const sec of d.sections) {
       const render = PROVIDER_TILES[sec.id];
-      if (render && sec.holds) tiles.push(render(d, sec));
+      if (!render || !sec.holds) continue;
+      const box = render(d, sec);
+      box.classList.toggle('idle', !sec.active);
+      box.dataset.active = String(Boolean(sec.active));
+      tiles.push(box);
     }
     if (d.wallet) tiles.push(walletTile(d));
     $('d-tiles').replaceChildren(...tiles);
@@ -863,10 +973,6 @@
       location.hash = LOG_ROUTE;
     });
     $('open-files').addEventListener('click', () => api().openInNewTab('freedom://files'));
-    $('d-launch').addEventListener('click', async () => {
-      const url = await api().dappsCanonicalUrl(currentKey);
-      if (url) api().openInNewTab(url);
-    });
     $('d-open-log').addEventListener('click', (e) => {
       e.preventDefault();
       api().openInNewTab('freedom://dapps/log');

@@ -46,6 +46,41 @@ test('core: indicator states, shipped connect prompt before Add and 4100 after, 
   // The colours are the specification's fixed values (the button's colour eases in).
   const inkOf = () => indicator.evaluate((n) => getComputedStyle(n).color);
   await expect.poll(inkOf).toBe('rgb(234, 179, 8)');
+  // The label takes the slot beside the star, as far from it as the address
+  // bar's other trailing icons are from each other (6 px); it moves one slot
+  // left for another icon that shows, and the input's text stops short of it.
+  const edges = () =>
+    window.evaluate(() => {
+      const box = (id) => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return { left: Math.round(r.left), right: Math.round(r.right) };
+      };
+      const input = document.getElementById('address-input');
+      return {
+        label: box('dapp-indicator'),
+        star: box('add-bookmark-btn'),
+        permission: box('permission-indicator'),
+        textEnd: Math.round(
+          input.getBoundingClientRect().right - parseFloat(getComputedStyle(input).paddingRight)
+        ),
+      };
+    });
+  await expect(window.locator('#add-bookmark-btn')).toBeVisible();
+  let at = await edges();
+  expect(at.star.left - at.label.right).toBe(6);
+  expect(at.textEnd).toBeLessThan(at.label.left);
+  expect(at.label.left - at.textEnd).toBeLessThanOrEqual(12);
+  const showPermission = (on) =>
+    window.evaluate((show) => {
+      document.getElementById('permission-indicator').classList.toggle('hidden', !show);
+    }, on);
+  await showPermission(true);
+  at = await edges();
+  expect(at.star.left - at.permission.right).toBe(6);
+  expect(at.permission.left - at.label.right).toBe(6);
+  expect(at.textEnd).toBeLessThan(at.label.left);
+  await showPermission(false);
+  expect((await edges()).star.left - (await edges()).label.right).toBe(6);
   // The label opens the pane. Its banner takes the same colour and shows the
   // state's exact label, its helper line and its one action; the dApp's three
   // buttons are there and disabled until it is added (§10.2).
@@ -212,17 +247,46 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await search.fill('');
   await tile.click();
 
-  // The details page (R2-16D): one screen. The band: the icon with its state
-  // dot, the name with its tags, the key with a copy button, Pause and Launch.
+  // The details page (R2-16D): one screen, with no title band. The About
+  // tile, always first, names the dApp: the icon with its state dot, the name
+  // (whole in its title) with its tags, the key with a copy button, then
+  // Pause and Launch side by side at equal width.
   await expect(dappsPage.locator('#d-key')).toHaveText(key);
   await expect(dappsPage.locator('#d-name')).toHaveText('Files check');
-  const band = dappsPage.locator('[data-test="dapp-title-bar"]');
-  await expect(band.locator('.dp-dot')).toHaveAttribute('aria-label', 'Connected');
-  await expect(band.locator('[data-test="dapp-signed"]')).toHaveText('unsigned');
-  await expect(band.locator('.dapps-dev-tag')).toHaveText('DEV');
-  await expect(band.locator('[data-test="dp-copy"]')).toHaveAttribute('aria-label', 'Copy the key');
-  await expect(band.locator('button.dp-btn')).toHaveText(['Pause', 'Launch']);
+  await expect(dappsPage.locator('#d-name')).toHaveAttribute('title', 'Files check');
+  await expect(dappsPage.locator('[data-test="dapp-title-bar"]')).toHaveCount(0);
+  await expect(dappsPage.locator('.dp-band')).toHaveCount(0);
+  const head = dappsPage.locator(
+    '[data-test="dapp-tiles"] > :first-child[data-test="dapp-section-about"] [data-test="dapp-about-head"]'
+  );
+  await expect(head.locator('.dp-dot')).toHaveAttribute('aria-label', 'Connected');
+  await expect(head.locator('[data-test="dapp-signed"]')).toHaveText('unsigned');
+  await expect(head.locator('.dapps-dev-tag')).toHaveText('DEV');
+  await expect(head.locator('#d-key')).toHaveCSS('font-family', /mono/i);
+  await expect(head.locator('[data-test="dp-copy"]')).toHaveAttribute('aria-label', 'Copy the key');
+  await expect(head.locator('button.dp-btn')).toHaveText(['Pause', 'Launch']);
+  const actWidths = await head
+    .locator('button.dp-btn')
+    .evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().width)));
+  expect(actWidths[0]).toBe(actWidths[1]);
+  // The head comes before the About lines, and the way back stays at the top of the page.
+  expect(
+    await dappsPage
+      .locator('[data-test="dapp-section-about"]')
+      .evaluate(
+        (box) =>
+          box.querySelector('[data-test="dapp-about-head"]').getBoundingClientRect().bottom <=
+          box.querySelector('[data-test="dapp-version"]').getBoundingClientRect().top
+      )
+  ).toBe(true);
   await expect(dappsPage.locator('#back-link')).toHaveText('← All dApps');
+  expect(
+    await dappsPage.evaluate(
+      () =>
+        document.getElementById('back-link').getBoundingClientRect().bottom <=
+        document.getElementById('d-tiles').getBoundingClientRect().top
+    )
+  ).toBe(true);
   // Left: a tile per thing the dApp holds, each headed by a tag: About, then
   // Files; no wallet connection, no Wallet tile.
   await expect(dappsPage.locator('[data-test="dapp-tiles"] .dp-card-h .dp-ptag')).toHaveText([
@@ -249,11 +313,29 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
     'Activity log',
     'Settings',
   ]);
-  // Usage of the allowance, with the count and the split by mark (providers/files.md §9.2).
+  // Usage of the allowance, with the count (providers/files.md §9.2); no split
+  // by mark and no Allowance row: the allowance figure is its own control.
   const section = dappsPage.locator('[data-test="dapp-section-files"]');
   await expect(section.locator('[data-test="files-usage"]')).toHaveText('2.9 KB of 1 GB');
   await expect(section.locator('[data-test="files-counts"]')).toHaveText('2 files');
-  await expect(section.locator('[data-test="files-split"]')).toHaveText('1 shared 7 B · 1 private 2.9 KB');
+  await expect(section.locator('[data-test="files-split"]')).toHaveCount(0);
+  await expect(section.locator('[data-test="dapp-storage-row"]')).toHaveCount(0);
+  await expect(section).not.toContainText('shared');
+  // 2.9 KB of 1 GB is 0.0003%: the bar still draws a sliver, in the accent.
+  const fill = section.locator('[data-test="files-meter"] i');
+  const fillWidth = () => fill.evaluate((n) => n.getBoundingClientRect().width);
+  expect(await fillWidth()).toBeGreaterThanOrEqual(3);
+  expect(await fillWidth()).toBeLessThan(6);
+  const accent = await dappsPage.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.background = 'var(--accent)';
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return colour;
+  });
+  await expect(fill).toHaveCSS('background-color', accent);
+  await expect(section).toHaveAttribute('data-active', 'true');
+  await expect(section).not.toHaveClass(/idle/);
   // Two permission rows, each tagged Files with its consent string, its (i) and
   // its switch, on; a Files row has no Auto-approve.
   const permissions = dappsPage.locator('[data-test="dapp-permissions"]');
@@ -287,6 +369,8 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(ownRow.locator('[data-test="cap-switch"]')).not.toBeChecked();
   await expect(permissions.locator('tr[data-test^="cap-row-"]')).toHaveCount(2);
   expect(await writeNow()).toBe('4100 unauthorized');
+  // One of the provider's two permissions is still on: its tile is not greyed.
+  await expect(section).toHaveAttribute('data-active', 'true');
   await ownRow.locator('[data-test="cap-switch"]').check({ force: true });
   await expect(ownRow).toHaveAttribute('data-on', 'true');
   await expect(sheet).toBeHidden();
@@ -312,15 +396,45 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(agentControl).not.toBeChecked();
   await agentControl.check({ force: true });
   await expect(agentControl).toBeChecked();
-  // providers/files.md §8.8: the allowance as presets, never above the cap.
-  const allowance = dappsPage.locator('#d-allowance');
+  // providers/files.md §8.8: the allowance is the figure after "of", in a
+  // small field with two arrows that step through the presets (1, 2, 4, 8 GB),
+  // never above the cap. At 1 GB there is nothing below.
+  const allowance = section.locator('[data-test="files-usage"] [data-test="dapp-allowance"]');
+  const up = allowance.locator('[data-test="dapp-allowance-up"]');
+  const down = allowance.locator('[data-test="dapp-allowance-down"]');
   await expect(allowance).toBeVisible();
-  expect(await allowance.locator('option').evaluateAll((o) => o.map((x) => x.textContent))).toEqual(
-    ['1 GB', '2 GB', '4 GB', '8 GB']
+  await expect(allowance).toHaveText('1 GB');
+  await expect(allowance).toHaveAttribute('data-value', String(1024 ** 3));
+  await expect(allowance).toHaveAttribute(
+    'title',
+    'Covers its files of both marks. Total dApp storage is 8 GB, set in the dApps pane. Lowering it deletes nothing.'
   );
-  await expect(allowance).toHaveValue(String(1024 ** 3));
-  await allowance.selectOption(String(2 * 1024 ** 3));
+  await expect(down).toBeDisabled();
+  await expect(up).toBeEnabled();
+  // The arrows are stacked at the field's right edge, up over down.
+  const arrows = await allowance.evaluate((n) => {
+    const box = (sel) => n.querySelector(sel).getBoundingClientRect();
+    const [f, u, d] = [n.getBoundingClientRect(), box('[data-test="dapp-allowance-up"]'), box('[data-test="dapp-allowance-down"]')];
+    return { stacked: u.bottom <= d.top + 1 && Math.abs(u.left - d.left) < 1, atEdge: f.right - u.right < 3 };
+  });
+  expect(arrows).toEqual({ stacked: true, atEdge: true });
+  const stepsUp = [];
+  for (const next of ['2 GB', '4 GB', '8 GB']) {
+    await up.click();
+    await expect(section.locator('[data-test="files-usage"]')).toHaveText(`2.9 KB of ${next}`);
+    stepsUp.push(await allowance.getAttribute('data-value'));
+  }
+  expect(stepsUp).toEqual([2, 4, 8].map((n) => String(n * 1024 ** 3)));
+  await expect(up).toBeDisabled();
+  expect(
+    await evalInGuest(window, url, 'window.dapp.files.getQuota().then((q) => q.limit)')
+  ).toBe(8 * 1024 ** 3);
+  await down.click();
+  await expect(section.locator('[data-test="files-usage"]')).toHaveText('2.9 KB of 4 GB');
+  await down.click();
   await expect(section.locator('[data-test="files-usage"]')).toHaveText('2.9 KB of 2 GB');
+  await expect(up).toBeEnabled();
+  await expect(down).toBeEnabled();
   // The pool cap is set in the dApps pane's Settings (SPEC §10.2); lowering it
   // to 4 GB hides the 8 GB allowance preset.
   const settingsHeader = window.locator('[data-test="dapps-header-settings"]');
@@ -335,12 +449,23 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   ]);
   await poolCap.selectOption(String(4 * 1024 ** 3));
   await expect(window.locator('#dapps-summary-grid')).toContainText('of 4 GB');
-  await expect(dappsPage.locator('#d-allowance option')).toHaveText(['1 GB', '2 GB', '4 GB']);
+  // At 2 GB under a 4 GB cap: one step up to 4 GB, and no further.
+  await up.click();
+  await expect(section.locator('[data-test="files-usage"]')).toHaveText('2.9 KB of 4 GB');
+  await expect(allowance).toHaveAttribute(
+    'title',
+    'Covers its files of both marks. Total dApp storage is 4 GB, set in the dApps pane. Lowering it deletes nothing.'
+  );
+  await expect(up).toBeDisabled();
+  await down.click();
+  await expect(section.locator('[data-test="files-usage"]')).toHaveText('2.9 KB of 2 GB');
   // Remove dApp (§8.4) is asked in the pane: the dApp named, what is deleted
   // under each provider with its figures, the shared files kept by default.
-  // Export and Remove are rows of the page's Settings; there is no Remove in the band.
+  // Export and Remove are rows of the page's Settings; there is no Remove in the About tile.
   await expect(dappsPage.locator('[data-test="dapp-export"]')).toHaveText('Export');
-  await expect(band.locator('button', { hasText: 'Remove' })).toHaveCount(0);
+  await expect(
+    dappsPage.locator('[data-test="dapp-section-about"] button', { hasText: 'Remove' })
+  ).toHaveCount(0);
   await expect(dappsPage.locator('[data-test="dapp-remove"]')).toHaveText('Remove');
   await dappsPage.locator('[data-test="dapp-remove"]').click();
   await expect(sheet).toBeVisible({ timeout: 10000 });

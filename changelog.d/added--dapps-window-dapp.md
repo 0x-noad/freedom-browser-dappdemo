@@ -2,6 +2,7 @@
   - One consent sheet in the new dApps sidebar pane grants Safe, Files, Swarm and Radicle access together; the pane lists your dapps and folds into Summary, Dapps, Session log, Settings and Developer settings
   - Each dapp gets a safe for its secrets and files it can keep private or share, encrypted at rest and managed on its details page and in freedom://files
   - freedom://dapps lists added dApps as tiles, each with a dot in the colour of its state, and has a search; a dApp's details page is one screen: a tile for what it holds under each provider, its permissions, its latest activity and its settings
+  - The details page's About tile names the dApp and carries Pause and Launch; the Safe tile lists its keys with copy (to the clipboard) and delete, the Files allowance is stepped with two arrows, the Swarm tile lists feeds and publishes with links, and a provider's tile is greyed while none of its permissions is on
   - On the details page each permission has a switch (off revokes it and keeps the row, on grants it again) and, for Swarm and Radicle, an Auto-approve checkbox; Allow Freedom Agent control, on by default, can be switched off so the dApp is refused outright on tabs Freedom Agent holds
   - A changed build raises an update notice before the new build may use anything
   - A developer setting admits http://<label>.localhost:<port> pages as dapps keyed `dev:<label>:<port>` for local development, with their own data and a one-action wipe

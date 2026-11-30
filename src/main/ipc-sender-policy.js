@@ -108,6 +108,7 @@ const DAPPS_PAGES_CHANNELS = [
   'dapps:request-remove',
   'dapps:export',
   'dapps:safe-export',
+  'dapps:safe-copy',
   'dapps:safe-delete',
   'dapps:safe-delete-all',
   'dapps:safe-delete-held',

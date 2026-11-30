@@ -415,7 +415,14 @@ describe('the dapps channels (src/main/dapps/core.js)', () => {
   // The pages manage the user's grants and files; the chrome does too and
   // also answers prompts; a guest page or a sub-frame gets nothing. The
   // window.dapp request channel is for any top-level dapp document.
-  const pageOnly = ['dapps:revoke', 'dapps:remove', 'dapps:files-set-pool-cap', 'dapps:set-agent-access'];
+  const pageOnly = [
+    'dapps:revoke',
+    'dapps:remove',
+    'dapps:files-set-pool-cap',
+    'dapps:set-agent-access',
+    'dapps:safe-export',
+    'dapps:safe-copy',
+  ];
   const chromeOnly = ['dapps:prompt-answer', 'dapps:add', 'dapps:request-provider-rows', 'dapps:site-state'];
 
   test('freedom://dapps and freedom://files reach the management channels', () => {

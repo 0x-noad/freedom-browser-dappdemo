@@ -701,6 +701,74 @@ that a board has no place for is kept, plainly, in the nearest tile.
   previous build are listed beneath under their own heading, with Export and
   Delete; a previous identity's pool is one line above the table.
 
+## After the hands-on pass (2026-11-30): the details page
+
+Asked for by the owner after using the build; where this differs from the
+stage 3 section above, this is what the page does now.
+
+- **No title band.** "← All dApps", then the two columns. The **About** tile
+  is always first and names the dApp: the icon with its state dot, the name
+  (one line, cut with an ellipsis, whole in its title) with **signed** /
+  **unsigned** and **DEV**, the key in monospace with its copy button, then
+  **Pause** (or **Resume**) and **Launch** at equal width, then the About
+  lines. The ids and hooks are the band's (`#d-icon`, `#d-name`, `#d-tags`,
+  `#d-key`, `#d-pause`, `#d-launch`, `dapp-pause`, `dapp-launch`,
+  `dapp-signed`); the head is `data-test="dapp-about-head"`. It is built with
+  the tile on every draw, so nothing of it is in `dapps.html`.
+- **Terminal boxes in tiles** (`.dp-tterm`, on the Activity log's `.dp-term`
+  and `.dlog`): `termBox`, `termActions` and `termPart` in `dapps.js`, the
+  kit's `termLink` for an underlined word that acts. A line too long for the
+  340 px column wraps under itself, indented, before a ` · `.
+- **Safe**: no Keys fold. While there are keys, a terminal box
+  (`safe-term`): one line per key in columns (name, kind, size) ending
+  `[copy | delete]`, and `[delete all]` last, in the danger colour, with its
+  confirm. Locked, the box names no key: one muted line and `[delete all]`,
+  which narrows and so stays through a lock (providers/safe.md §9.2).
+  **copy** is `dapps:safe-copy` (`freedomAPI.safeCopy(key, name)`): main reads
+  the value and writes the clipboard itself (`clipboard.writeText`), compact
+  JSON for a JSON value, a JSON string as its bare text, base64 for bytes,
+  and answers `{ ok, kind, size }` only, so no value reaches the page. It
+  asks for the unlock first as the export does, is refused while sealed, is
+  not logged, and is in the dApps pages' tier of `ipc-sender-policy.js`, so a
+  dApp's own page cannot call it. This differs from providers/safe.md, which
+  has the details page give no value at all. The word reads "copied" for a
+  moment.
+- **Files**: no split by mark and no Allowance row. The allowance in
+  "425 KB of 1 GB" is a small field (`#d-allowance`, `dapp-allowance`) with
+  two stacked arrows (`dapp-allowance-up`, `-down`): the next larger and the
+  next smaller preset (1, 2, 4, 8 GB), never above the pool cap, a figure
+  that is no preset stepping to the nearest one, an arrow disabled at the
+  end of the range (`allowanceSteps` in the kit). It calls
+  `dapps:files-set-allowance` as the chooser did and keeps its tooltip.
+- **The usage bar** drew nothing for small usage: its width was the share
+  rounded to a whole percent. `meterWidth(used, total)` (the kit, and
+  `lib/dapps-sheet.js` for the pane) gives `max(3px, <share>%)` for anything
+  used at all. The pane's **Files storage** meter had a floor of 1% of its
+  tile, about a pixel, and uses the same sum now. The figures the bar is
+  drawn from do not depend on the lock, and it measures the same locked and
+  unlocked.
+- **Swarm**: a missing **Feed identity** reads `-` (its mode is in the row's
+  title). No fold: a terminal box (`swarm-term`) with a line per feed, `feed
+  <name> · index <n> · updated <time>` (the name a link to its `bzz://`
+  reference), then a line per publish, `<reference> <size> · <time>` and its
+  status when not completed (the reference a link to `bzz://<reference>/`).
+  `shipped.swarmDetails` now reads the feed store's `lastUpdated`; the store
+  keeps no index, so `index` reads `-`.
+- **Radicle**: nothing seeded reads `-`.
+- **Greyed tiles**: `section.active` (main) is whether a capability of that
+  provider is held and enabled. A tile that is not active has the class
+  `idle` (`data-active="false"`): its tag, figures and text in the muted ink
+  and its bar grey, on the translucent ground; its buttons and links keep
+  their own ink and work. About and Wallet have no such state.
+- **The address bar's dApp label** sat at a fixed `right: 60px`, a slot away
+  from the star whether or not another icon was showing (and flush against
+  the permission icon when one was). It now takes the slot beside the star,
+  6 px from it as the other trailing icons are from each other, and moves a
+  slot left for each of the permission, pop-up-blocked and GitHub-bridge
+  icons that shows; the input's right padding is worked out from the same
+  variables (`--dapp-indicator-right`, `--dapp-indicator-width`), so a long
+  URL stops short of the label.
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in

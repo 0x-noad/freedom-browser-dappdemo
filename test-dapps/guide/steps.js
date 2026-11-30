@@ -98,7 +98,7 @@
     'launcher.tiles': 'tiles: the icon with its state dot, then name, key and version; DEV tags, no heading',
     'launcher.search': 'the launcher’s search, Log and Files',
     'launcher.dots': 'the state dot on a tile’s icon, and no badge',
-    'details.title': 'the title band: state dot, signed tag, key with a copy button, Pause, Launch',
+    'details.title': 'the head of the About tile: state dot, signed tag, key with a copy button, Pause, Launch',
     'details.dapp': 'the About tile',
     'details.links': 'homepage, source and author links',
     'details.rows': 'Permissions: a switch per row, Auto-approve where eligible',
@@ -107,7 +107,8 @@
     'details.pending': 'the pending line',
     'details.safe': 'the Safe tile',
     'details.safe-locked': 'the Safe tile while locked',
-    'details.files': 'the Files tile and the allowance',
+    'details.files': 'the Files tile and the allowance arrows',
+    'details.greyed': 'a provider’s tile greyed while none of its permissions is on',
     'details.swarm': 'the Swarm tile',
     'details.radicle': 'the Radicle tile',
     'details.unknown-provider': 'a provider this browser lacks: no tile and no row',
@@ -627,7 +628,7 @@
         },
         {
           id: 'details-dapp',
-          title: 'Title band and About',
+          title: 'The About tile',
           covers: ['details.title', 'details.dapp', 'details.links', 'details.settings'],
           open: [
             { label: 'Details of Changing dapp', details: 'changing' },
@@ -639,8 +640,9 @@
             'Click the homepage, the source and the author’s address.',
           ],
           see: [
-            'One screen, no tabs. “← All dApps”, then the band: the icon with its state dot, the name with a green **signed** or a red **unsigned** tag (and **DEV**), the key with a copy button; on the right **Pause** and **Launch**. No Remove in the band.',
-            'Left, a column of tiles, each headed by a tag: **About** first (Description as the dApp’s own words, Version, and where known Build and Signed by with copy buttons, Homepage ↗, Source ↗, Author), then a tile for each provider the dApp holds something under, and **Wallet** last while one is connected.',
+            'One screen, no tabs and no title band: “← All dApps”, then two columns.',
+            'Left, a column of tiles, each headed by a tag. **About** is always first and names the dApp: the icon with its state dot, beside it the name (cut with … when long, whole on hover) with a green **signed** or a red **unsigned** tag (and **DEV**), under the name the key in monospace with a copy button; then **Pause** and **Launch** side by side at equal width; then Description as the dApp’s own words, Version, and where known Build and Signed by with copy buttons, Homepage ↗, Source ↗, Author. No Remove there.',
+            'After About, a tile for each provider the dApp holds something under, and **Wallet** last while one is connected.',
             'Right: **Permissions**, **Activity log** and **Settings**, each under a small grey heading. Settings has three rows: **Allow Freedom Agent control**, **Export this dApp’s data** and **Remove this dApp**.',
             'Links are cut short on the page, show whole on hover, and open a new tab only when clicked. The `rad:` source opens Freedom’s repository page.',
           ],
@@ -682,10 +684,24 @@
             { label: 'Details of Files check', details: 'files' },
             { label: 'freedom://dapps', url: 'freedom://dapps' },
           ],
-          do: ['Press **Pause** in the band, look at the launcher, press **Resume**.'],
+          do: ['Press **Pause** in the About tile, look at the launcher, press **Resume**.'],
           see: [
-            'The button reads **Resume**; the dot on the icon, in the band and on the tile, is yellow and says “Paused” on hover; the **dApp** label on the dApp’s tab is yellow.',
+            'The button reads **Resume**; the dot on the icon, in the About tile and on the launcher’s tile, is yellow and says “Paused” on hover; the **dApp** label on the dApp’s tab is yellow.',
             'Resumed, the dot is purple again while the dApp is open in a tab.',
+          ],
+        },
+        {
+          id: 'details-greyed',
+          title: 'A provider with nothing switched on',
+          covers: ['details.greyed'],
+          open: [{ label: 'Details of Prompt lab', details: 'prompts' }],
+          do: [
+            'Set a safe value from the Prompt lab first. Switch “Store private data for this dApp” off, look at the **Safe** tile, press **copy** on a key, then switch it on again.',
+            'Switch one of the two Files rows off, then the other.',
+          ],
+          see: [
+            'With its one permission off the **Safe** tile stays (it holds data) and is greyed: its tag, its figure and its lines are muted. **Export**, **copy**, **delete** and **delete all** still work. Switched on again it is as before.',
+            '**Files** greys only once both of its rows are off, and its usage bar turns grey with it. **About** and **Wallet** are never greyed.',
           ],
         },
         {
@@ -729,7 +745,7 @@
           ],
           see: [
             'A **Safe** tile: the bytes used and the number of keys, with **Export** on the right.',
-            '**Keys** opens the list: each key with its kind and size (its date on hover) and **Delete**, then **Delete all**; no value anywhere.',
+            'Under them a terminal box, as the Activity log’s: one line per key in columns (name, kind, size, its date on the name’s hover), each ending `[copy | delete]`, both words underlined; the last line is `[delete all]`, underlined and red. No fold, and no value anywhere on the page.',
             'No Safe entry in freedom://files.',
           ],
         },
@@ -744,9 +760,14 @@
           do: [
             'Press **Set a value** and **Set bytes** on the page.',
             '**Export** in the Safe tile to a folder of yours, open it.',
-            'Open **Keys**, **Delete** one key, then **Delete all**.',
+            'Press **copy** on the JSON key’s line and paste somewhere; do the same for the bytes key.',
+            'Press **delete** on one key’s line, then **delete all**.',
           ],
-          see: ['The folder holds one file per key and an `index.json`.', 'Delete all asks first.'],
+          see: [
+            'The folder holds one file per key and an `index.json`.',
+            'copy reads “copied” for a second. What is pasted is the value: compact JSON for a JSON value (a JSON string as its bare text), base64 for bytes. Nothing of the value appears on the page.',
+            'delete removes that key at once; delete all asks first.',
+          ],
         },
       ],
     },
@@ -844,11 +865,13 @@
             { label: 'Details of Files check', details: 'files' },
           ],
           do: [
-            'On the details page look at the **Files** tile, follow its “n files ↗”, come back and change **Allowance** to 2 GB and back.',
+            'On the details page look at the **Files** tile, follow its “n files ↗”, come back and press the up arrow beside the allowance until it stops, then the down arrow until it stops.',
           ],
           see: [
             'The explorer’s line under the title has the pool’s use of the cap; the cap is set in the dApps pane.',
-            'The tile shows what the dApp uses of its allowance with a meter, the number of files (a link into the explorer, filtered to this dApp) and the split into shared and private; the allowance’s choices are 1, 2, 4 and 8 GB.',
+            'The tile shows what the dApp uses of its allowance, as “425 KB of 1 GB”, a meter, and the number of files (a link into the explorer, filtered to this dApp). No split into shared and private and no Allowance row.',
+            'The allowance figure sits in a small field with two stacked arrows: up goes 1, 2, 4, 8 GB (never above Total dApp storage), down comes back; an arrow is dimmed at the end of the range; the field’s tooltip names the total and says lowering deletes nothing.',
+            'The meter shows a blue sliver for any usage at all, however small, and is the same before and after an unlock; the pane’s **Files storage** meter does too.',
           ],
         },
       ],
@@ -986,7 +1009,7 @@
           act: [{ label: 'Lock the identity', action: 'lock' }],
           do: ['Press the action and look. Press **Unlock** in the Safe tile.'],
           see: [
-            'Safe: usage and **Unlock** in place of Export; **Keys** has **Delete all** and no key. Files and the Activity log are unaffected.',
+            'Safe: usage and **Unlock** in place of Export; the terminal box names no key and has no copy, only “The keys open when you unlock your identity.” and `[delete all]`. Files (its meter included) and the Activity log are unaffected.',
           ],
         },
         {
@@ -1371,7 +1394,8 @@
             'On Swarm check press **Request capabilities**, **Add**, then **Run**, approving each prompt.',
           ],
           see: [
-            'The tile has three rows: **Published** (the number of its files with a Swarm record, a link into freedom://files), **Postage used** (the bytes it published) and **Feed identity** with a copy button. Under them a fold opens to the feed and the publish history, with links.',
+            'The tile has three rows: **Published** (the number of its files with a Swarm record, a link into freedom://files), **Postage used** (the bytes it published) and **Feed identity** with a copy button (“-” before the dApp has one).',
+            'Under them a terminal box, with no fold: a line per feed, “feed spec-check · index - · updated <time>”, the name underlined and opening its `bzz://` address in a new tab; then a line per publish, the shortened reference underlined (it opens `bzz://<reference>/` in a new tab), its size and its time, and its status when it did not complete.',
             'The published file’s location is “Swarm”, and its name’s tooltip says “verified by Freedom”.',
           ],
         },

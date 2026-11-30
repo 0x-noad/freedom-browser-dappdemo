@@ -237,19 +237,35 @@ test.describe('with an identity vault', () => {
     const page = await pageFor(electronApp, '/pages/dapps.html');
     const section = page.locator('[data-test="dapp-section-safe"]');
     await expect(section.locator('[data-test="safe-usage"]')).toHaveText('8 B 2 keys');
-    await expect(section.locator('[data-test="safe-keys"]')).toHaveCount(0);
+    await expect(section.locator('[data-test="safe-key"]')).toHaveCount(0);
     await expect(section.locator('[data-test="safe-export"]')).toHaveCount(0);
-    // The keys are folded under **Keys**; locked, the fold holds Delete all alone.
-    await section.locator('[data-test="safe-keys-more"] summary').click();
+    // Locked, the terminal names no key and offers no copy: it holds delete all alone.
+    await expect(section.locator('[data-test="safe-copy"]')).toHaveCount(0);
+    await expect(section.locator('[data-test="safe-term"]')).toHaveText(
+      'The keys open when you unlock your identity.[delete all]'
+    );
     await expect(section.locator('[data-test="safe-delete-all"]')).toBeVisible();
+    // The copy channel is gated as the export is: locked, it asks for the
+    // unlock, and a dismissed prompt copies nothing.
+    await electronApp.evaluate(({ clipboard }) => {
+      globalThis.__safeCopied = [];
+      clipboard.writeText = async (text) => {
+        globalThis.__safeCopied.push(text);
+      };
+    });
+    const lockedCopy = page.evaluate((k) => window.freedomAPI.safeCopy(k, 'a'), key);
+    await expect(window.locator('#dapp-unlock-password')).toBeVisible({ timeout: 10000 });
+    await window.locator('#dapp-sheet-back').click();
+    expect(await lockedCopy).toEqual({ ok: false, refused: 'locked' });
+    expect(await electronApp.evaluate(() => globalThis.__safeCopied)).toEqual([]);
     await section.locator('[data-test="safe-unlock"]').click();
     await enterPassword();
-    await expect(section.locator('[data-test="safe-keys"] tbody tr')).toHaveCount(2);
+    await expect(section.locator('[data-test="safe-key"]')).toHaveCount(2);
     await expect(section.locator('[data-test="safe-export"]')).toBeVisible();
     await expect(section).not.toContainText('"hi"');
-    // Locked again, Delete all still works.
+    // Locked again, delete all still works.
     await lockVault(electronApp);
-    await expect(section.locator('[data-test="safe-keys"]')).toHaveCount(0);
+    await expect(section.locator('[data-test="safe-key"]')).toHaveCount(0);
     await page.evaluate(() => {
       window.confirm = () => true;
     });
