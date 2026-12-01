@@ -276,7 +276,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
       .evaluate(
         (box) =>
           box.querySelector('[data-test="dapp-about-head"]').getBoundingClientRect().bottom <=
-          box.querySelector('[data-test="dapp-version"]').getBoundingClientRect().top
+          box.querySelector('[data-test="dapp-description"]').getBoundingClientRect().top
       )
   ).toBe(true);
   await expect(dappsPage.locator('#back-link')).toHaveText('← All dApps');
@@ -302,7 +302,14 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
     'title',
     "The dApp's own words"
   );
-  await expect(about.locator('[data-test="dapp-version"]')).toHaveText('Version1.0.0');
+  // The tags sit on their own line under the key: the version first, then unsigned, then DEV.
+  await expect(head.locator('#d-tags > *')).toHaveText(['v1.0.0', 'unsigned', 'DEV']);
+  await expect(about.locator('[data-test="dapp-version"]')).toHaveText('v1.0.0');
+  expect(
+    await head.evaluate(
+      (h) => h.querySelector('#d-key').getBoundingClientRect().bottom <= h.querySelector('#d-tags').getBoundingClientRect().top
+    )
+  ).toBe(true);
   // A dev origin has no root reference and no signing key: neither row is drawn.
   await expect(about.locator('[data-test="dapp-build"]')).toHaveCount(0);
   await expect(about.locator('[data-test="dapp-signed-by"]')).toHaveCount(0);

@@ -138,15 +138,35 @@ test('the details page: keys without values, copy, delete, Export, delete all, t
   const cells = (n) => rows.nth(n).locator('> span');
   await expect(cells(0)).toHaveText(['a/token', 'json', '9 B', '[copy | delete]']);
   await expect(cells(1)).toHaveText(['b/raw', 'bytes', '3 B', '[copy | delete]']);
+  // Each key is a bullet, and its actions sit at the terminal's right edge.
+  expect(
+    await cells(0)
+      .first()
+      .evaluate((n) => getComputedStyle(n, '::before').content)
+  ).toContain('\u2022');
+  const edges = await rows.nth(0).evaluate((row) => {
+    const acts = row.querySelector('.dp-tacts').getBoundingClientRect();
+    const grid = row.parentElement.getBoundingClientRect();
+    return Math.round(grid.right - acts.right);
+  });
+  expect(edges).toBeLessThanOrEqual(1);
   await expect(cells(0).first()).toBeVisible();
   // The columns line up from one key to the next.
   const lefts = (n) => cells(n).evaluateAll((spans) => spans.map((x) => Math.round(x.getBoundingClientRect().left)));
   expect(await lefts(0)).toEqual(await lefts(1));
   for (const word of ['safe-copy', 'safe-delete'])
     await expect(rows.nth(0).locator(`[data-test="${word}"]`)).toHaveCSS('text-decoration-line', 'underline');
-  const all = term.locator('[data-test="safe-delete-all"]');
-  await expect(term.locator('> :last-child')).toHaveText('[delete all]');
-  await expect(all).toHaveCSS('text-decoration-line', 'underline');
+  // Delete all is a button beside Export, not a line of the terminal.
+  const all = section.locator('[data-test="safe-delete-all"]');
+  await expect(term.locator('[data-test="safe-delete-all"]')).toHaveCount(0);
+  await expect(all).toHaveText('Delete all');
+  expect(
+    await section.evaluate((sec) => {
+      const exp = sec.querySelector('[data-test="safe-export"]').getBoundingClientRect();
+      const del = sec.querySelector('[data-test="safe-delete-all"]').getBoundingClientRect();
+      return exp.right <= del.left && Math.abs(exp.top - del.top) < 2;
+    })
+  ).toBe(true);
   const danger = await page.evaluate(() => {
     const probe = document.body.appendChild(document.createElement('i'));
     probe.style.color = 'var(--danger)';

@@ -239,10 +239,10 @@ test.describe('with an identity vault', () => {
     await expect(section.locator('[data-test="safe-usage"]')).toHaveText('8 B 2 keys');
     await expect(section.locator('[data-test="safe-key"]')).toHaveCount(0);
     await expect(section.locator('[data-test="safe-export"]')).toHaveCount(0);
-    // Locked, the terminal names no key and offers no copy: it holds delete all alone.
+    // Locked, the terminal names no key and offers no copy; Delete all stays beside Unlock.
     await expect(section.locator('[data-test="safe-copy"]')).toHaveCount(0);
     await expect(section.locator('[data-test="safe-term"]')).toHaveText(
-      'The keys open when you unlock your identity.[delete all]'
+      'The keys open when you unlock your identity.'
     );
     await expect(section.locator('[data-test="safe-delete-all"]')).toBeVisible();
     // The copy channel is gated as the export is: locked, it asks for the

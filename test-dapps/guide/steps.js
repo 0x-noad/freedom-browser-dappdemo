@@ -641,7 +641,7 @@
           ],
           see: [
             'One screen, no tabs and no title band: “← All dApps”, then two columns.',
-            'Left, a column of tiles, each headed by a tag. **About** is always first and names the dApp: the icon with its state dot, beside it the name (cut with … when long, whole on hover) with a green **signed** or a red **unsigned** tag (and **DEV**), under the name the key in monospace with a copy button; then **Pause** and **Launch** side by side at equal width; then Description as the dApp’s own words, Version, and where known Build and Signed by with copy buttons, Homepage ↗, Source ↗, Author. No Remove there.',
+            'Left, a column of tiles, each headed by a tag. **About** is always first and names the dApp: a large icon with its state dot, beside it the name (cut with … when long, whole on hover), under the name the key in monospace with a copy button, and under the key a line of tags: the version (**v1.0.0**), a green **signed** or a red **unsigned**, and **DEV**; then **Pause** and **Launch** side by side at equal width; then Description as the dApp’s own words, and where known Build and Signed by with copy buttons, Homepage ↗, Source ↗, and Author as one value (the author’s name, a link when the manifest gives a URL). No Remove there.',
             'After About, a tile for each provider the dApp holds something under, and **Wallet** last while one is connected.',
             'Right: **Permissions**, **Activity log** and **Settings**, each under a small grey heading. Settings has three rows: **Allow Freedom Agent control**, **Export this dApp’s data** and **Remove this dApp**.',
             'Links are cut short on the page, show whole on hover, and open a new tab only when clicked. The `rad:` source opens Freedom’s repository page.',
@@ -745,7 +745,7 @@
           ],
           see: [
             'A **Safe** tile: the bytes used and the number of keys, with **Export** on the right.',
-            'Under them a terminal box, as the Activity log’s: one line per key in columns (name, kind, size, its date on the name’s hover), each ending `[copy | delete]`, both words underlined; the last line is `[delete all]`, underlined and red. No fold, and no value anywhere on the page.',
+            'Under them a terminal box, as the Activity log’s: one line per key in columns (name, kind, size, its date on the name’s hover), each a bullet, ending `[copy | delete]` at the box’s right edge, both words underlined. **Delete all** is a red button beside **Export**. No fold, and no value anywhere on the page.',
             'No Safe entry in freedom://files.',
           ],
         },
@@ -1009,7 +1009,7 @@
           act: [{ label: 'Lock the identity', action: 'lock' }],
           do: ['Press the action and look. Press **Unlock** in the Safe tile.'],
           see: [
-            'Safe: usage and **Unlock** in place of Export; the terminal box names no key and has no copy, only “The keys open when you unlock your identity.” and `[delete all]`. Files (its meter included) and the Activity log are unaffected.',
+            'Safe: usage, **Unlock** in place of Export, and **Delete all** beside it; the terminal box names no key and has no copy, only “The keys open when you unlock your identity.” Files (its meter included) and the Activity log are unaffected.',
           ],
         },
         {

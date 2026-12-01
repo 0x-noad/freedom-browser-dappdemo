@@ -197,15 +197,21 @@
     const name = el('span', 'dp-about-n', d.name);
     name.id = 'd-name';
     name.title = d.name;
-    const tags = el('span', 'dp-about-tags');
+    // Its tags, on their own line under the key: the version, then signed or
+    // unsigned (§4.6: the warning an unsigned dApp carries), then DEV.
+    const tags = el('div', 'dp-about-tags');
     tags.id = 'd-tags';
-    // §4.6: signed by its author, or the warning an unsigned dApp carries.
+    if (d.version) {
+      const version = el('span', 'dp-tag', `v${d.version}`);
+      version.dataset.test = 'dapp-version';
+      tags.appendChild(version);
+    }
     const signed = el('span', d.signed ? 'dp-tag ok' : 'dp-tag bad', d.signed ? 'signed' : 'unsigned');
     signed.dataset.test = 'dapp-signed';
     if (!d.signed) signed.title = 'This dApp is not signed by its author.';
     tags.appendChild(signed);
     if (d.realm === 'dev') tags.appendChild(devTag());
-    title.append(name, tags);
+    title.append(name);
     const keyRow = el('div', 'dp-about-key');
     const key = el('span', 'dp-about-k', d.key);
     key.id = 'd-key';
@@ -215,7 +221,7 @@
     copy.id = 'd-key-copy';
     copy.appendChild(copyButton(d.key, 'Copy the key'));
     keyRow.append(key, copy);
-    text.append(title, keyRow);
+    text.append(title, keyRow, tags);
     id.append(iconSlot, text);
 
     const acts = el('div', 'dp-about-acts');
@@ -265,7 +271,6 @@
       row.appendChild(quote);
       box.appendChild(row);
     }
-    if (d.version) box.appendChild(line('Version', d.version, { test: 'dapp-version' }));
     if (d.reference)
       box.appendChild(
         line('Build', [buildText(d), copyButton(d.reference, 'Copy the build reference')], {
@@ -290,12 +295,15 @@
       box.appendChild(
         line('Source', newTabLink(shorten(host(d.source), d.source.startsWith('rad:') ? 16 : 28, 0), d.source))
       );
+    // One value: the author's name, as a link when the manifest gives a URL
+    // (the URL itself when it gives no name).
     if (d.author?.name || d.author?.url) {
-      const name = el('span', 'dp-author', d.author.name || '');
-      name.title = "The dApp's own words";
-      box.appendChild(
-        line('Author', d.author.url ? [name, newTabLink(shorten(host(d.author.url), 22, 0), d.author.url)] : name)
-      );
+      let value;
+      if (d.author.url) value = newTabLink(d.author.name || shorten(host(d.author.url), 28, 0), d.author.url);
+      else value = el('span', 'dp-author', d.author.name);
+      value.classList.add('dp-author');
+      if (d.author.name) value.title = d.author.url ? `${d.author.url} · the dApp's own words` : "The dApp's own words";
+      box.appendChild(line('Author', value, { test: 'dapp-author' }));
     }
     if (d.minSpecVersion && d.needsNewerHost) {
       // §4.2: marked when above the host's; nothing is blocked.
@@ -363,7 +371,7 @@
    * copy and delete, and never a value on the page.
    */
   function safeTile(d, sec) {
-    const { el, fmtBytes, plural, termLink } = kit();
+    const { el, fmtBytes, plural } = kit();
     const box = tileBox('safe', 'Safe');
     const row = el('div', 'dp-card-row');
     const v = el('div', 'dp-v', `${fmtBytes(sec.usage.used)} `);
@@ -388,6 +396,22 @@
     } else if (sec.usage.count) {
       row.appendChild(act('Export', 'export', () => api().safeExport(d.key), { test: 'safe-export' }));
     }
+    // Deleting narrows (§6.11): it stays through a lock.
+    if (sec.usage.count) {
+      const ctl = el('div', 'dp-card-acts');
+      ctl.append(
+        ...[...row.querySelectorAll('button')],
+        act(
+          'Delete all',
+          'trash',
+          confirmThen(`Delete everything ${d.name} keeps in its safe? This cannot be undone.`, () =>
+            api().safeDeleteAll(d.key)
+          ),
+          { danger: true, test: 'safe-delete-all' }
+        )
+      );
+      row.appendChild(ctl);
+    }
     box.appendChild(row);
     if (sec.unavailable)
       box.appendChild(el('p', 'dp-warnline', 'This safe is damaged and could not be opened.'));
@@ -399,22 +423,7 @@
       if (grid.childElementCount) term.appendChild(grid);
       else if (sec.locked)
         term.appendChild(el('div', 'dlog-dim', 'The keys open when you unlock your identity.'));
-      // Deleting narrows (§6.11): it stays through a lock.
-      const foot = el('div', 'dp-tfoot');
-      foot.appendChild(
-        termActions(
-          termLink('delete all', {
-            danger: true,
-            test: 'safe-delete-all',
-            onClick: confirmThen(
-              `Delete everything ${d.name} keeps in its safe? This cannot be undone.`,
-              () => api().safeDeleteAll(d.key)
-            ),
-          })
-        )
-      );
-      term.appendChild(foot);
-      box.appendChild(term);
+      if (term.childElementCount) box.appendChild(term);
     }
     // §8.7, §6.11: what a signing-key change or a change of identity left, the user's alone.
     for (const h of sec.held) {
@@ -477,7 +486,7 @@
     const { el, fmtBytes, plural, newTabLink, meterWidth } = kit();
     const u = sec.usage;
     const box = tileBox('files', 'Files');
-    const v = el('div', 'dp-v', `${fmtBytes(u.used)} `);
+    const v = el('div', 'dp-v mid', `${fmtBytes(u.used)} `);
     v.dataset.test = 'files-usage';
     const of = el('small', null, 'of ');
     of.appendChild(allowanceStepper(d, u));
@@ -579,7 +588,7 @@
     if (!feeds.length && !history.length) return box;
     const term = termBox('swarm-term');
     for (const f of feeds) {
-      const row = el('div', 'dp-tline');
+      const row = el('div', 'dp-tline bullet');
       row.dataset.test = 'swarm-feed';
       row.appendChild(el('span', 'dlog-dim', 'feed '));
       row.appendChild(
@@ -594,21 +603,21 @@
       term.appendChild(row);
     }
     for (const e of history) {
-      const row = el('div', 'dp-tline');
+      // One line: the reference takes whatever width the size and the time
+      // leave, cut in its middle only as far as it must be.
+      const row = el('div', 'dp-pline');
       row.dataset.test = 'swarm-publish';
-      row.appendChild(
-        e.reference
-          ? termLink(shorten(e.reference, 8, 4), {
-              url: `bzz://${e.reference}/`,
-              test: 'swarm-publish-link',
-            })
-          : el('span', 'dlog-dim', 'reference unavailable')
-      );
-      row.appendChild(
-        document.createTextNode(` ${Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '-'}`)
-      );
-      row.append(...termPart(fmtTime(e.completedAt || e.timestamp)));
-      if (e.status && e.status !== 'completed') row.append(...termPart(e.status, 'dlog-bad'));
+      if (e.reference) {
+        const ref = String(e.reference);
+        const link = termLink('', { url: `bzz://${ref}/`, test: 'swarm-publish-link' });
+        link.classList.add('dp-ref');
+        link.setAttribute('aria-label', ref);
+        link.append(el('span', 'dp-ref-head', ref.slice(0, -4)), el('span', 'dp-ref-tail', ref.slice(-4)));
+        row.appendChild(link);
+      } else row.appendChild(el('span', 'dlog-dim dp-ref', 'reference unavailable'));
+      row.appendChild(el('span', 'dp-tkeep', Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '-'));
+      row.appendChild(el('span', 'dlog-dim dp-tkeep', `· ${fmtTime(e.completedAt || e.timestamp)}`));
+      if (e.status && e.status !== 'completed') row.appendChild(el('span', 'dlog-bad dp-tkeep', `· ${e.status}`));
       term.appendChild(row);
     }
     box.appendChild(term);
