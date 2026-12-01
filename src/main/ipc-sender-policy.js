@@ -27,7 +27,9 @@
  *       SETTINGS the top frame of settings.html;
  *       AGENT_LAUNCHER settings.html or home.html (open the UI, and read
  *                whether a model is connected);
- *       PROFILE_MANAGER settings.html or profiles.html.
+ *       PROFILE_MANAGER settings.html or profiles.html;
+ *       DAPPS_PAGES dapps.html or files.html;
+ *       PUBLISH_PAGE publish.html.
  *     `ipc-sender-policy.test.js` parses webview-preload.js and fails if a
  *     channel is added there without a tier here, or given a different tier.
  *   - Anything else (another webContents type, a sub-frame of the chrome, a
@@ -54,6 +56,7 @@ const SETTINGS_FILE = internalPages.routable.settings;
 const PROFILES_FILE = internalPages.routable.profiles;
 const DAPPS_FILE = internalPages.routable.dapps;
 const FILES_FILE = internalPages.routable.files;
+const PUBLISH_FILE = internalPages.routable.publish;
 
 const TIER = Object.freeze({
   PUBLIC: 'public',
@@ -62,6 +65,7 @@ const TIER = Object.freeze({
   AGENT_LAUNCHER: 'agent-launcher',
   PROFILE_MANAGER: 'profile-manager',
   DAPPS_PAGES: 'dapps-pages',
+  PUBLISH_PAGE: 'publish-page',
 });
 
 // Channels webview-preload.js reaches main on, outside any freedomAPI guard.
@@ -129,6 +133,8 @@ const DAPPS_PAGES_CHANNELS = [
   'dapps:files-set-visibility-many',
   'dapps:files-add',
   'dapps:files-export',
+  'dapps:files-stage-publish',
+  'dapps:files-copy',
   'dapps:files-set-pool-cap',
   'dapps:files-set-allowance',
   'dapps:files-purge-previous',
@@ -138,6 +144,12 @@ const DAPPS_PAGES_CHANNELS = [
   'dapps:notes',
   'dapps:dismiss-note',
 ];
+
+// A file sent from freedom://files to be published (its row's Publish to
+// Swarm): what the staged id names, the publish that redeems it, and its
+// discard. freedom://publish alone shows and spends such an id; the other
+// internal pages have no use for one.
+const PUBLISH_PAGE_CHANNELS = ['swarm:discard-staged', 'swarm:publish-staged', 'swarm:staged-info'];
 
 // freedomAPI methods wrapped in guardInternal (plus the internal-page theme
 // read, which the preload only issues on an internal page).
@@ -264,6 +276,7 @@ const WEBVIEW_CHANNEL_TIERS = new Map([
   ...SETTINGS_CHANNELS.map((c) => [c, TIER.SETTINGS]),
   ...PROFILE_MANAGER_CHANNELS.map((c) => [c, TIER.PROFILE_MANAGER]),
   ...DAPPS_PAGES_CHANNELS.map((c) => [c, TIER.DAPPS_PAGES]),
+  ...PUBLISH_PAGE_CHANNELS.map((c) => [c, TIER.PUBLISH_PAGE]),
   ['agent:open', TIER.AGENT_LAUNCHER],
   ['agent:setup-state', TIER.AGENT_LAUNCHER],
 ]);
@@ -352,6 +365,7 @@ function isSenderAllowed(channel, event) {
   if (tier === TIER.AGENT_LAUNCHER) return file === SETTINGS_FILE || file === internalPages.routable.home;
   if (tier === TIER.PROFILE_MANAGER) return file === SETTINGS_FILE || file === PROFILES_FILE;
   if (tier === TIER.DAPPS_PAGES) return file === DAPPS_FILE || file === FILES_FILE;
+  if (tier === TIER.PUBLISH_PAGE) return file === PUBLISH_FILE;
   return false;
 }
 
@@ -476,6 +490,7 @@ module.exports = {
   isChromeSender,
   refusedSettingsKeys,
   describeSender,
+  internalPageFileOf,
   internalPageFileForUrl,
   isChromeIndexUrl,
   TIER,
@@ -484,6 +499,7 @@ module.exports = {
   INTERNAL_CHANNELS,
   SETTINGS_CHANNELS,
   PROFILE_MANAGER_CHANNELS,
+  PUBLISH_PAGE_CHANNELS,
   CHROME_INDEX,
   PAGES_DIR,
 };

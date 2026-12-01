@@ -19,7 +19,13 @@ jest.mock('electron', () => ({
   webContents: { getAllWebContents: () => [], fromId: () => null },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
   dialog: {},
-  clipboard: { writeText: jest.fn(async () => {}) },
+  clipboard: { writeText: jest.fn(async () => {}), write: jest.fn(async () => {}) },
+  ClipboardItem: class {
+    constructor(entries) {
+      this.entries = entries;
+      this.types = Object.keys(entries);
+    }
+  },
   nativeImage: { createFromBuffer: () => ({ isEmpty: () => true }) },
 }));
 jest.mock('electron-log', () => ({
@@ -199,7 +205,7 @@ beforeEach(() => {
   };
   if (!handlers['dapp:request'])
     core.registerDappsIpc({
-      isPrivateWebContents: () => false,
+      isPrivateWebContents: (wc) => wc?.isPrivate === true,
       isAgentPage: () => agentHolds,
       custodyEpoch: () => agentEpoch,
     });
@@ -3554,5 +3560,274 @@ describe('the explorer and the log page after the agreed mocks (stage 3)', () =>
     expect(await handlers['dapps:log-export']({ sender: win })).toMatchObject({ refused: 'locked' });
     expect(electron.dialog.showSaveDialog).not.toHaveBeenCalled();
     delete electron.dialog.showSaveDialog;
+  });
+});
+
+describe('freedom://files after the hands-on pass (2026-11-30): a row’s Publish to Swarm and Copy', () => {
+  const { plainCopies, PUBLISH_PAGE } = require('./plain-copies');
+  const electron = require('electron');
+  const win = {
+    id: 883,
+    getType: () => 'window',
+    isDestroyed: () => false,
+    send: (c, p) => chromeSent.push([c, p]),
+    on: () => {},
+  };
+  const REF = 'e'.repeat(64);
+  const dappFile = (name) => ({ realm: 'dev', author: KEY, name });
+  const mine = { realm: 'web', author: 'user', name: 'mine.txt' };
+  const stage = (target, sender = win) => handlers['dapps:files-stage-publish']({ sender }, target);
+  const copy = (target, sender = win) => handlers['dapps:files-copy']({ sender }, target);
+  const listed = async (name) =>
+    (await handlers['dapps:files-list']({})).items.find((f) => f.name === name);
+  const tempFiles = () => {
+    const walk = (d) =>
+      fs.existsSync(d)
+        ? fs
+            .readdirSync(d, { withFileTypes: true })
+            .flatMap((x) => (x.isDirectory() ? walk(path.join(d, x.name)) : [path.join(d, x.name)]))
+        : [];
+    return walk(path.join(tmpDir, 'tmp'));
+  };
+
+  beforeEach(async () => {
+    plainCopies.clear();
+    electron.clipboard.write.mockReset();
+    electron.clipboard.write.mockImplementation(async () => {});
+    electron.clipboard.writeText.mockReset();
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    await request(guest, 'files_write', {
+      name: 'p.txt',
+      data: 'kept private',
+      type: 'text/plain',
+      visibility: 'private',
+    });
+    await request(guest, 'files_write', { name: 's.txt', data: 'shared', type: 'text/plain' });
+    const userFile = path.join(tmpDir, 'mine.txt');
+    fs.writeFileSync(userFile, 'mine');
+    await filesService.userAdd(userFile);
+    chromeSent.length = 0;
+  });
+  afterEach(() => plainCopies.clear());
+
+  describe('Publish to Swarm stages the file (dapps:files-stage-publish)', () => {
+    test('a plaintext copy in the profile’s temp area, and only `{ ok, id }` for the page', async () => {
+      const out = await stage(dappFile('p.txt'));
+      expect(Object.keys(out).sort()).toEqual(['id', 'ok']);
+      expect(out.ok).toBe(true);
+      expect(out.id).toMatch(/^[0-9a-f]{64}$/);
+      const files = tempFiles();
+      expect(files).toHaveLength(1);
+      expect(path.basename(files[0])).toBe('p.txt');
+      expect(fs.readFileSync(files[0], 'utf8')).toBe('kept private');
+      // Not in the user's Downloads or anywhere a dialog chose: under <userData>/tmp.
+      expect(path.relative(path.join(tmpDir, 'tmp'), files[0]).startsWith('..')).toBe(false);
+      if (process.platform !== 'win32') expect(fs.statSync(files[0]).mode & 0o777).toBe(0o600);
+      // The id names it for the publish page alone.
+      expect(plainCopies.describe(out.id, { page: PUBLISH_PAGE })).toEqual({ name: 'p.txt', size: 12 });
+      expect(plainCopies.describe(out.id, { page: 'files' })).toBeNull();
+      const entry = plainCopies.redeem(out.id, { page: PUBLISH_PAGE });
+      expect(entry).toMatchObject({
+        name: 'p.txt',
+        type: 'text/plain',
+        author: KEY,
+        realm: 'dev',
+        cid: (await listed('p.txt')).cid,
+      });
+      // Staging publishes nothing, records nothing and logs nothing.
+      expect((await listed('p.txt')).publications).toBeUndefined();
+      expect(changeEvents()).not.toContain('file-published');
+    });
+
+    test('the export’s gate: unsealed is enough, private or not; sealed, nothing is staged', async () => {
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+      expect((await stage(dappFile('p.txt'))).ok).toBe(true);
+      expect((await stage(mine)).ok).toBe(true);
+      expect(promptsSent()).toEqual([]);
+      expect(tempFiles()).toHaveLength(2);
+      plainCopies.clear();
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true, sealed: true });
+      expect(await stage(dappFile('p.txt'))).toMatchObject({ ok: false, refused: 'locked', sealed: true });
+      identityKeys._setForTests({ exists: false, sealed: false, locked: false });
+      expect(await stage(dappFile('p.txt'))).toMatchObject({ ok: false, refused: 'no_identity' });
+      expect(tempFiles()).toEqual([]);
+      expect(plainCopies.size()).toBe(0);
+    });
+
+    test('a private window stages nothing; a file that is not there is missing; no path is taken', async () => {
+      const privateSender = { ...win, isPrivate: true };
+      expect(await stage(dappFile('p.txt'), privateSender)).toEqual({
+        ok: false,
+        refused: 'private_window',
+      });
+      for (const target of [
+        dappFile('nope.txt'),
+        { realm: 'web', author: KEY, name: 'p.txt' },
+        { path: path.join(tmpDir, 'mine.txt') },
+        { realm: 'dev', author: KEY, name: '../mine.txt' },
+        {},
+        undefined,
+        null,
+        'p.txt',
+      ])
+        expect(await stage(target)).toEqual({ ok: false, missing: true });
+      expect(tempFiles()).toEqual([]);
+    });
+  });
+
+  describe('the publication is recorded on the file (onUserPublished)', () => {
+    test('a verified Swarm record, a change entry, and the pages are told', async () => {
+      const { id } = await stage(dappFile('p.txt'));
+      const staged = plainCopies.redeem(id, { page: PUBLISH_PAGE });
+      const told = [];
+      const before = electron.BrowserWindow.getAllWindows;
+      electron.BrowserWindow.getAllWindows = () => [
+        { isDestroyed: () => false, webContents: { send: (c, p) => told.push([c, p]) } },
+      ];
+      try {
+        expect(core.onUserPublished(staged, REF.toUpperCase())).toBe(true);
+      } finally {
+        electron.BrowserWindow.getAllWindows = before;
+      }
+      expect((await listed('p.txt')).publications).toEqual({
+        swarm: { ref: REF, at: expect.any(Number), verified: true },
+      });
+      expect((await listed('p.txt')).location).toBe('published');
+      expect((await listed('s.txt')).publications).toBeUndefined();
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'file-published',
+        by: 'user',
+        dapp: { key: KEY },
+        detail: { name: 'p.txt', provider: 'swarm' },
+      });
+      expect(told).toEqual([['dapps:changed', { key: null }]]);
+    });
+
+    test('the user’s own file: the entry names no dApp', async () => {
+      const { id } = await stage(mine);
+      expect(core.onUserPublished(plainCopies.redeem(id, { page: PUBLISH_PAGE }), REF)).toBe(true);
+      expect((await listed('mine.txt')).publications.swarm).toMatchObject({ ref: REF, verified: true });
+      const row = rowsOf('change').at(-1);
+      expect(row).toMatchObject({ event: 'file-published', detail: { name: 'mine.txt' } });
+      expect(row.dapp).toBeUndefined();
+    });
+
+    test('content changed, renamed or deleted since it was staged: no record and no entry', async () => {
+      const guest = makeGuest(URL_CORE);
+      const staged = async (name) =>
+        plainCopies.redeem((await stage(dappFile(name))).id, { page: PUBLISH_PAGE });
+      const changed = await staged('p.txt');
+      await request(guest, 'files_write', { name: 'p.txt', data: 'other bytes', type: 'text/plain' });
+      expect(core.onUserPublished(changed, REF)).toBe(false);
+      expect((await listed('p.txt')).publications).toBeUndefined();
+      const gone = await staged('s.txt');
+      await handlers['dapps:files-delete']({ sender: win }, { items: [dappFile('s.txt')] });
+      expect(core.onUserPublished(gone, REF)).toBe(false);
+      // A reference that is not one, and nothing at all.
+      expect(core.onUserPublished(await staged('p.txt'), 'not-a-reference')).toBe(false);
+      expect(core.onUserPublished(undefined, REF)).toBe(false);
+      expect(changeEvents()).not.toContain('file-published');
+      // Sealed since: the index cannot be read, the publish is not undone, nothing throws.
+      const sealedLater = await staged('p.txt');
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true, sealed: true });
+      expect(core.onUserPublished(sealedLater, REF)).toBe(false);
+    });
+  });
+
+  describe('Copy puts the file itself on the clipboard (dapps:files-copy)', () => {
+    const onClipboard = () => plainCopies.clipboardPath();
+
+    test('main writes a plaintext copy and names it on the clipboard as a file; the page gets no path', async () => {
+      expect(await copy(dappFile('p.txt'))).toEqual({ ok: true, name: 'p.txt', size: 12 });
+      expect(electron.clipboard.write).toHaveBeenCalledTimes(1);
+      const [[item]] = electron.clipboard.write.mock.calls[0];
+      expect(item).toBeInstanceOf(electron.ClipboardItem);
+      const file = onClipboard();
+      expect(tempFiles()).toEqual([file]);
+      expect(path.basename(file)).toBe('p.txt');
+      expect(fs.readFileSync(file, 'utf8')).toBe('kept private');
+      if (process.platform !== 'win32') {
+        expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+        expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
+      }
+      // What is written names the file; it is never the file's text.
+      const written = await Promise.all(
+        item.types.map(async (t) => Buffer.from(await item.entries[t].arrayBuffer()))
+      );
+      for (const bytes of written) expect(bytes.toString()).not.toContain('kept private');
+      const names = written.map((b) => `${b.toString()}${b.toString('utf16le')}`).join('\n');
+      expect(names).toContain('p.txt');
+      expect(electron.clipboard.writeText).not.toHaveBeenCalled();
+      // Logged as the Safe's copy is: the file's name, size and mark.
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'file-copied',
+        by: 'user',
+        dapp: { key: KEY },
+        detail: { name: 'p.txt', size: 12, mark: 'private' },
+      });
+    });
+
+    test('the copy outlives the click and is replaced by the next Copy', async () => {
+      await copy(dappFile('p.txt'));
+      const first = onClipboard();
+      expect(fs.existsSync(first)).toBe(true);
+      expect(await copy(mine)).toEqual({ ok: true, name: 'mine.txt', size: 4 });
+      const second = onClipboard();
+      expect(second).not.toBe(first);
+      expect(fs.existsSync(first)).toBe(false);
+      expect(tempFiles()).toEqual([second]);
+      expect(fs.readFileSync(second, 'utf8')).toBe('mine');
+      const row = rowsOf('change').at(-1);
+      expect(row).toMatchObject({ event: 'file-copied', detail: { name: 'mine.txt', size: 4, mark: 'shared' } });
+      expect(row.dapp).toBeUndefined();
+      // The quit deletes it.
+      plainCopies.clear();
+      expect(tempFiles()).toEqual([]);
+    });
+
+    test('where the clipboard cannot take a file the answer is a refusal, with no text fallback', async () => {
+      await copy(dappFile('s.txt'));
+      const kept = onClipboard();
+      const entries = changeEvents().length;
+      electron.clipboard.write.mockRejectedValueOnce(new Error('no pasteboard'));
+      expect(await copy(dappFile('p.txt'))).toEqual({ ok: false, refused: 'clipboard_unavailable' });
+      expect(electron.clipboard.writeText).not.toHaveBeenCalled();
+      // The refused copy is gone; the file the clipboard still names is not.
+      expect(tempFiles()).toEqual([kept]);
+      expect(onClipboard()).toBe(kept);
+      expect(changeEvents()).toHaveLength(entries);
+      // A build of Electron without the write.
+      const write = electron.clipboard.write;
+      delete electron.clipboard.write;
+      try {
+        expect(await copy(dappFile('p.txt'))).toEqual({ ok: false, refused: 'clipboard_unavailable' });
+      } finally {
+        electron.clipboard.write = write;
+      }
+      expect(tempFiles()).toEqual([kept]);
+    });
+
+    test('the export’s gate: unsealed is enough; sealed or with no identity nothing is copied', async () => {
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+      expect((await copy(dappFile('p.txt'))).ok).toBe(true);
+      expect(promptsSent()).toEqual([]);
+      plainCopies.clear();
+      electron.clipboard.write.mockClear();
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true, sealed: true });
+      expect(await copy(dappFile('p.txt'))).toMatchObject({ ok: false, refused: 'locked', sealed: true });
+      identityKeys._setForTests({ exists: false, sealed: false, locked: false });
+      expect(await copy(dappFile('p.txt'))).toMatchObject({ ok: false, refused: 'no_identity' });
+      expect(electron.clipboard.write).not.toHaveBeenCalled();
+      expect(tempFiles()).toEqual([]);
+    });
+
+    test('a file that is not there is missing, and nothing touches the clipboard', async () => {
+      for (const target of [dappFile('nope.txt'), { path: '/etc/hosts' }, {}, undefined])
+        expect(await copy(target)).toEqual({ ok: false, missing: true });
+      expect(electron.clipboard.write).not.toHaveBeenCalled();
+      expect(tempFiles()).toEqual([]);
+    });
   });
 });

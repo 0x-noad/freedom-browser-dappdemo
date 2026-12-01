@@ -1,7 +1,10 @@
 // freedom://files: the files explorer (SPEC.md §10.5, providers/files.md
 // §9.3; board R2-19C): one table across the page, of every file of every
-// author and either mark. freedomAPI is exposed by webview-preload.js; the
-// store lives in src/main/dapps. The parts are dapps-page-kit.js's.
+// author and either mark. Where a file is (its mark and its publications)
+// is the Location column's icons; a row's own actions (its mark, Publish to
+// Swarm, Copy) are in its "⋯" menu. freedomAPI is exposed by
+// webview-preload.js; the store lives in src/main/dapps. The parts are
+// dapps-page-kit.js's.
 
 (function () {
   'use strict';
@@ -30,26 +33,50 @@
   let dapps = new Map();
   let selected = new Set();
   let authorFilter = '';
-  let markFilter = '';
+  let placeFilter = '';
+  // The row whose file was just copied: its menu button shows a check for a moment.
+  let copiedKey = null;
+  let copiedTimer = null;
   // The list reads newest first until a column is chosen.
   let sortBy = 'date';
   let sortDir = -1;
   let sortChosen = false;
   let filters = null;
 
-  // The providers' display names for the location column (SPEC §10.5 slot 1; providers/swarm.md §9.4).
-  const PROVIDERS = { swarm: 'Swarm' };
+  // The providers' display names (SPEC §10.5 slot 1; providers/swarm.md §9.4).
+  const PROVIDERS = { swarm: 'Swarm', radicle: 'Radicle' };
   const providerName = (id) => PROVIDERS[id] || id;
 
-  /** SPEC §10.5 slot 1: the provider names that hold a record, "dApp-reported" where the dApp wrote it. */
-  function locationText(f) {
+  /**
+   * Where a file is, as the Location column draws it and the Location filter
+   * reads it: each provider that holds a publication record (Swarm first,
+   * then Radicle, then any other), then `private` for a private file. A
+   * shared file with no record is on this device only: an empty list.
+   */
+  function placesOf(f) {
     const pubs = f.publications || {};
-    const ids = Object.keys(pubs);
-    if (!ids.length) return 'local';
-    return ids
-      .map((id) => `${providerName(id)}${pubs[id].verified ? '' : ' · dApp-reported'}`)
-      .join(', ');
+    const order = (id) => (id === 'swarm' ? 0 : id === 'radicle' ? 1 : 2);
+    const places = Object.keys(pubs)
+      .sort((a, b) => order(a) - order(b) || a.localeCompare(b))
+      .map((id) => ({
+        place: id,
+        // SPEC §10.5 slot 1: "dApp-reported" where the dApp wrote the record.
+        title: `On ${providerName(id)}${pubs[id].verified ? '' : ' · dApp-reported'}`,
+      }));
+    if (f.visibility === 'private') places.push({ place: 'private', title: 'Private' });
+    return places;
   }
+
+  const isPublished = (f) => Object.keys(f.publications || {}).length > 0;
+  /** The Location heading's order: private first, then published, then on this device only. */
+  const placeRank = (f) => (f.visibility === 'private' ? 0 : isPublished(f) ? 1 : 2);
+  /** The Location filter: a place's files, or the shared files that are nowhere but here. */
+  const inPlace = (f, place) => {
+    if (!place) return true;
+    if (place === 'device') return f.visibility !== 'private' && !isPublished(f);
+    if (place === 'private') return f.visibility === 'private';
+    return Boolean((f.publications || {})[place]);
+  };
 
   /** The inspector's facts, kept on the row: the type, the CID, the dates and each publication's reference. */
   function factsTitle(f) {
@@ -136,11 +163,21 @@
     ];
   }
 
-  const MARKS = [
-    { value: '', label: 'All' },
-    { value: 'shared', label: 'shared' },
-    { value: 'private', label: 'private' },
-  ];
+  /** The Location filter's choices: All, each place with the column's own icon, then This device. */
+  function placeOptions() {
+    const { PLACES } = kit();
+    return [
+      { value: '', label: 'All' },
+      ...Object.entries(PLACES).map(([value, p]) => ({
+        value,
+        label: p.label,
+        icon: p.icon,
+        provider: p.provider,
+        tone: p.tone,
+      })),
+      { value: 'device', label: 'This device' },
+    ];
+  }
 
   function ensureFilters() {
     if (filters) return filters;
@@ -155,18 +192,18 @@
         render();
       },
     });
-    const mark = dropdown({
-      key: 'Visibility',
-      options: () => MARKS,
-      test: 'files-mark',
+    const place = dropdown({
+      key: 'Location',
+      options: placeOptions,
+      test: 'files-location',
       onChange: (v) => {
-        markFilter = v;
+        placeFilter = v;
         render();
       },
     });
     $('author-slot').replaceWith(author.root);
-    $('mark-slot').replaceWith(mark.root);
-    filters = { author, mark };
+    $('place-slot').replaceWith(place.root);
+    filters = { author, place };
     return filters;
   }
 
@@ -175,8 +212,7 @@
     const by = {
       name: (a, b) => c(a.name, b.name),
       author: (a, b) => c(authorOf(a.author).name, authorOf(b.author).name) || c(a.name, b.name),
-      visibility: (a, b) => c(a.visibility, b.visibility) || c(a.name, b.name),
-      location: (a, b) => c(locationText(a), locationText(b)) || c(a.name, b.name),
+      location: (a, b) => c(placeRank(a), placeRank(b)) || c(a.name, b.name),
       date: (a, b) => c(a.ctime || 0, b.ctime || 0) || c(b.name, a.name),
       size: (a, b) => c(a.size, b.size) || c(a.name, b.name),
     }[sortBy];
@@ -186,7 +222,6 @@
   const COLUMNS = [
     ['name', 'Name'],
     ['author', 'Author'],
-    ['visibility', 'Visibility'],
     ['location', 'Location'],
     ['date', 'Added'],
     ['size', 'Size'],
@@ -199,7 +234,7 @@
       items.filter(
         (f) =>
           (!authorFilter || f.author === authorFilter) &&
-          (!markFilter || f.visibility === markFilter) &&
+          inPlace(f, placeFilter) &&
           (!q || f.name.toLowerCase().includes(q) || authorOf(f.author).name.toLowerCase().includes(q))
       )
     );
@@ -231,7 +266,7 @@
       const b = el('button', 'dp-th', label);
       b.type = 'button';
       b.dataset.sort = id;
-      // §10.5: sortable by author, date added, visibility and location.
+      // §10.5: sortable by author, date added and location (which carries the mark).
       if (sortChosen && sortBy === id) {
         b.appendChild(el('span', 'dp-sort', sortDir === 1 ? ' ↑' : ' ↓'));
         th.setAttribute('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
@@ -245,16 +280,85 @@
       th.appendChild(b);
       tr.appendChild(th);
     }
+    // The column of each row's menu.
+    const more = el('th', 'more');
+    more.setAttribute('aria-label', 'Actions');
+    tr.appendChild(more);
     return tr;
   }
 
-  function fileRow(f) {
-    const { el, checkbox, fmtBytes, icon, devTag } = kit();
+  const NO_MARK = 'Files you or Freedom Agent added are always shared';
+
+  /** A row's menu button: the three dots, or a check for a moment after its file was copied. */
+  function paintMore(trigger, name, copied) {
+    trigger.setAttribute('aria-label', copied ? `${name} copied` : `Actions for ${name}`);
+    trigger.title = copied ? 'Copied' : 'Actions';
+    trigger.classList.toggle('done', copied);
+    trigger.replaceChildren(kit().icon(copied ? 'check' : 'more'));
+  }
+
+  /**
+   * A row's menu (its "⋯"): re-mark the file, publish it to Swarm, copy it.
+   * The mark is set as code, as an identifier is in the pane's notes.
+   */
+  function rowMenu(f) {
+    const { el, showMenu } = kit();
     const k = keyOf(f);
+    const root = el('span', 'dp-dd');
+    const trigger = el('button', 'dp-morebtn');
+    trigger.type = 'button';
+    trigger.dataset.test = 'files-more';
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+    paintMore(trigger, f.name, copiedKey === k);
+    const to = f.visibility === 'private' ? 'shared' : 'private';
+    const actions = {
+      mark: () => remark(f, to),
+      publish: () => publishToSwarm(f),
+      copy: () => copyFile(f),
+    };
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      showMenu(
+        root,
+        trigger,
+        [
+          {
+            value: 'mark',
+            label: 'Mark ',
+            code: to,
+            icon: to === 'private' ? 'lock' : 'share',
+            test: 'files-row-mark',
+            // Only a dApp's file has a mark to change.
+            disabled: !isDappKey(f.author),
+            title: isDappKey(f.author) ? '' : NO_MARK,
+          },
+          {
+            value: 'publish',
+            label: 'Publish to Swarm',
+            icon: 'swarm',
+            provider: 'swarm',
+            test: 'files-row-publish',
+          },
+          { value: 'copy', label: 'Copy', icon: 'copy', test: 'files-row-copy' },
+        ],
+        (what) => actions[what](),
+        { radio: false, align: 'right', float: true }
+      );
+    });
+    root.appendChild(trigger);
+    return root;
+  }
+
+  function fileRow(f) {
+    const { el, checkbox, fmtBytes, placeIcon, devTag } = kit();
+    const k = keyOf(f);
+    const places = placesOf(f);
     const tr = el('tr', selected.has(k) ? 'sel' : '');
     tr.dataset.name = f.name;
     tr.dataset.author = f.author;
     tr.dataset.visibility = f.visibility;
+    tr.dataset.location = places.map((p) => p.place).join(' ') || 'device';
     tr.dataset.test = 'files-row';
     const flip = (on) => {
       if (on) selected.add(k);
@@ -285,16 +389,20 @@
     // §10.8: a `dev:` author carries the DEV tag.
     if (f.realm === 'dev') who.appendChild(devTag());
     author.appendChild(who);
-    const vis = el('td', 'dim');
-    if (f.visibility === 'private') {
-      const badge = el('span', 'dp-lockbadge');
-      badge.append(icon('lock'), document.createTextNode('private'));
-      vis.appendChild(badge);
-    } else vis.textContent = 'shared';
+    // Where the file is, in icons; a shared file that is only here has none.
+    const where = el('td', 'where');
+    where.dataset.test = 'files-location-cell';
+    if (places.length) {
+      const marks = el('span', 'dp-places');
+      marks.append(...places.map((p) => placeIcon(p.place, p.title)));
+      where.appendChild(marks);
+    } else where.setAttribute('aria-label', 'On this device');
     const size = el('td', 'dim num', fmtBytes(f.size));
     const added = el('td', 'dim', fmtDay(f.ctime));
     added.title = fmtTime(f.ctime);
-    tr.append(pick, name, author, vis, el('td', 'dim', locationText(f)), added, size);
+    const more = el('td', 'more');
+    more.appendChild(rowMenu(f));
+    tr.append(pick, name, author, where, added, size, more);
     // A click anywhere on the row ticks it, as its box does.
     tr.addEventListener('click', (e) => {
       if (e.target.closest('label, button, a, input')) return;
@@ -344,9 +452,11 @@
   const chosen = () => items.filter((f) => selected.has(keyOf(f)));
 
   function render() {
-    const { plural } = kit();
+    const { plural, closeMenu, menuOpenIn } = kit();
     const shown = visibleItems();
     const table = $('files-table');
+    // A row's open menu goes with the rows it was drawn in.
+    if (menuOpenIn(table)) closeMenu();
     table.querySelector('thead').replaceChildren(headRow(shown));
     table.querySelector('tbody').replaceChildren(...shown.map(fileRow));
     table.classList.toggle('hidden', shown.length === 0);
@@ -357,19 +467,10 @@
     $('held-table').querySelector('tbody').replaceChildren(...heldShown.map(heldRow));
     $('held-section').classList.toggle('hidden', heldShown.length === 0);
 
-    // Delete and the two mark changes show only while rows are ticked.
+    // The count and Delete show only while rows are ticked.
     const picked = chosen();
     $('selection').classList.toggle('hidden', picked.length === 0);
     $('selected-count').textContent = `${picked.length} selected`;
-    // Only a dApp's file has a mark to change: `user` and `agent` files are always shared.
-    const remarkable = picked.filter((f) => isDappKey(f.author));
-    const noMark = 'Files you or Freedom Agent added are always shared';
-    const priv = $('make-private');
-    priv.disabled = !remarkable.some((f) => f.visibility === 'shared');
-    priv.title = remarkable.length ? '' : noMark;
-    const shared = $('make-shared');
-    shared.disabled = !remarkable.some((f) => f.visibility === 'private');
-    shared.title = remarkable.length ? '' : noMark;
     $('export-files').title = picked.length ? `Export ${plural(picked.length, 'file')}` : '';
   }
 
@@ -412,15 +513,61 @@
   }
 
   /**
-   * Make private / Make shared for the ticked rows: main applies it under
-   * the explorer's own rules (only a dApp's file has a mark to change;
-   * marking a file shared needs the vault unlocked) and says how many changed.
+   * Mark shared / Mark private in a row's menu: main applies it under the
+   * explorer's own rules (only a dApp's file has a mark to change; marking a
+   * file shared needs the vault unlocked, asked for in the pane) and the
+   * list is read again, so a refusal shows as the mark it left.
    */
-  async function remark(visibility) {
-    const list = chosen().filter((f) => isDappKey(f.author) && f.visibility !== visibility);
-    if (!list.length) return;
-    await api().filesSetVisibilityMany(list.map(targetOf), visibility);
+  async function remark(f, visibility) {
+    if (!isDappKey(f.author) || f.visibility === visibility) return;
+    await api().filesSetVisibilityMany([targetOf(f)], visibility);
     refresh();
+  }
+
+  /** What a refused or failed row action says; nothing for a dismissed unlock, which the pane already showed. */
+  function refusalText(r, what) {
+    if (!r) return `${what} failed.`;
+    if (r.refused === 'locked' || r.refused === 'no_identity') return '';
+    if (r.refused === 'private_window') return 'Publishing is unavailable in private windows.';
+    if (r.refused === 'clipboard_unavailable')
+      return 'This file could not be put on the clipboard. Use Export instead.';
+    if (r.missing) return 'That file is no longer in your files.';
+    return `${what} failed${r.error?.message ? `: ${r.error.message}` : '.'}`;
+  }
+
+  /**
+   * Publish to Swarm: main stages a copy of the file and answers the id that
+   * names it; freedom://publish opens with the file chosen there, and
+   * nothing is uploaded until Publish is pressed on that page.
+   */
+  async function publishToSwarm(f) {
+    const r = await api().filesStagePublish(targetOf(f)).catch(() => null);
+    if (r?.ok && r.id) {
+      api().openInNewTab(`freedom://publish/staged/${r.id}`);
+      return;
+    }
+    const text = refusalText(r, 'Publish to Swarm');
+    if (text) window.alert(text);
+    refresh();
+  }
+
+  /** Copy: main puts the file itself on the system clipboard; the row's button shows a check for a moment. */
+  async function copyFile(f) {
+    const r = await api().filesCopy(targetOf(f)).catch(() => null);
+    if (!r?.ok) {
+      const text = refusalText(r, 'Copy');
+      if (text) window.alert(text);
+      return;
+    }
+    copiedKey = keyOf(f);
+    clearTimeout(copiedTimer);
+    // The check goes back to the dots in place: a menu opened meanwhile stays open.
+    copiedTimer = setTimeout(() => {
+      copiedKey = null;
+      for (const b of document.querySelectorAll('#files-table .dp-morebtn.done'))
+        paintMore(b, b.closest('tr').dataset.name, false);
+    }, 1200);
+    render();
   }
 
   /** Export writes the ticked files; with none ticked it asks which: all of them, or the ones shown. */
@@ -481,8 +628,6 @@
       exportFiles();
     });
     $('delete-selected').addEventListener('click', () => confirmDelete(chosen()));
-    $('make-private').addEventListener('click', () => remark('private'));
-    $('make-shared').addEventListener('click', () => remark('shared'));
     $('unlock-btn').addEventListener('click', async () => {
       await requestUnlock('Open your dApp files');
       refresh();

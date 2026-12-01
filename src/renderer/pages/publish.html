@@ -70,6 +70,25 @@
           <button type="button" class="publish-cancel-btn" id="publish-text-cancel">Cancel</button>
         </div>
 
+        <!-- A file sent from freedom://files (its row's Publish to Swarm): shown
+             here, and uploaded only when Publish is pressed. -->
+        <div id="publish-staged" class="publish-text-section hidden" data-test="publish-staged">
+          <div class="publish-staged-file">
+            <div class="publish-staged-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+              </svg>
+            </div>
+            <div class="publish-staged-text">
+              <div class="publish-staged-name" id="publish-staged-name"></div>
+              <div class="publish-staged-size" id="publish-staged-size"></div>
+            </div>
+          </div>
+          <button type="button" class="publish-submit-btn" id="publish-staged-submit">Publish</button>
+          <button type="button" class="publish-cancel-btn" id="publish-staged-cancel">Cancel</button>
+        </div>
+
         <!-- Progress -->
         <div id="publish-progress" class="publish-progress hidden">
           <div class="publish-progress-text" id="publish-progress-text">Uploading…</div>

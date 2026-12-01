@@ -162,6 +162,47 @@ body {
   color: var(--pub-text);
 }
 
+/* A file sent from freedom://files, waiting for Publish */
+.publish-staged-file {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: var(--pub-surface);
+  border: 1px solid var(--pub-border);
+  border-radius: 8px;
+}
+
+.publish-staged-icon {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.publish-staged-icon svg {
+  width: 100%;
+  height: 100%;
+  stroke: var(--pub-accent);
+}
+
+.publish-staged-text {
+  min-width: 0;
+}
+
+.publish-staged-name {
+  font-size: 14px;
+  font-weight: 500;
+  font-family: var(--font-mono);
+  color: var(--pub-text);
+  overflow-wrap: anywhere;
+}
+
+.publish-staged-size {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--pub-muted);
+}
+
 /* Progress */
 .publish-progress {
   text-align: center;

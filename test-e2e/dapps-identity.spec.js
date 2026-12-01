@@ -309,17 +309,33 @@ test.describe('with an identity vault', () => {
     await expect(fileRows).toHaveCount(1);
     await expect(page.locator('[data-test="files-identity-notice"]')).toBeHidden();
     // Sharing it widens, so it asks for the unlock; dismissed, the mark stays.
-    // The mark changes show only while a row is ticked.
-    await expect(page.locator('[data-test="files-make-shared"]')).toBeHidden();
-    await fileRows.first().locator('[data-test="files-select"]').check({ force: true });
-    await expect(page.locator('[data-test="files-selected-count"]')).toHaveText('1 selected');
-    await expect(page.locator('[data-test="files-make-private"]')).toBeDisabled();
-    await page.locator('[data-test="files-make-shared"]').click();
+    // The mark change is in the row's own menu, and is the one that applies.
+    await expect(page.locator('[data-test="files-make-shared"]')).toHaveCount(0);
+    await fileRows.first().locator('[data-test="files-more"]').click();
+    const markItem = page.locator('.dp-menu [data-test="files-row-mark"]');
+    await expect(markItem).toHaveText('Mark shared');
+    await expect(markItem).toBeEnabled();
+    await markItem.click();
     await expect(unlock).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-reject').click();
     await expect(unlock).toBeHidden();
     await expect(fileRows.first()).toHaveAttribute('data-visibility', 'private');
-    await expect(fileRows.first().locator('td').nth(3)).toHaveText('private');
+    await expect(
+      fileRows.first().locator('[data-test="files-location-cell"] .dp-place[data-place="private"]')
+    ).toHaveAttribute('aria-label', 'Private');
+    // Locked but unsealed, a private file can be staged for freedom://publish
+    // as it can be exported; the staged copy is discarded here, unpublished.
+    const stagedAnswer = await page.evaluate(
+      (k) => window.freedomAPI.filesStagePublish({ realm: 'dev', author: k, name: 'p.txt' }),
+      `dev:files:${port}`
+    );
+    expect(Object.keys(stagedAnswer).sort()).toEqual(['id', 'ok']);
+    expect(stagedAnswer.id).toMatch(/^[0-9a-f]{64}$/);
+    await expect(unlock).toBeHidden();
+    await electronApp.evaluate(() => {
+      const req = process.mainModule.require;
+      req(req('path').join(process.cwd(), 'src/main/dapps/plain-copies.js')).plainCopies.clear();
+    });
     // Sealed (as a fresh launch is): the files key leaves memory in the harness's hands.
     await electronApp.evaluate(() => {
       const req = process.mainModule.require;

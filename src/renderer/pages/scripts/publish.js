@@ -17,6 +17,11 @@ const textInputSection = document.getElementById('publish-text-input');
 const textArea = document.getElementById('publish-text-area');
 const textSubmitBtn = document.getElementById('publish-text-submit');
 const textCancelBtn = document.getElementById('publish-text-cancel');
+const stagedSection = document.getElementById('publish-staged');
+const stagedName = document.getElementById('publish-staged-name');
+const stagedSize = document.getElementById('publish-staged-size');
+const stagedSubmitBtn = document.getElementById('publish-staged-submit');
+const stagedCancelBtn = document.getElementById('publish-staged-cancel');
 const progressSection = document.getElementById('publish-progress');
 const progressText = document.getElementById('publish-progress-text');
 const progressFill = document.getElementById('publish-progress-fill');
@@ -37,6 +42,9 @@ const historyClearBtn = document.getElementById('publish-history-clear');
 let progressPollTimeout = null;
 let lastResult = null;
 let textPublishInFlight = false;
+// The file freedom://files sent to be published: the id main staged it under.
+let stagedId = null;
+let stagedPublishInFlight = false;
 
 // Cmd+Enter on macOS, Ctrl+Enter elsewhere, publishes the text area like the
 // Publish button (#720). Plain Enter, and Enter with any other modifier, still
@@ -72,6 +80,8 @@ function init() {
     handlePublishText();
   });
   textCancelBtn?.addEventListener('click', resetToActions);
+  stagedSubmitBtn?.addEventListener('click', handlePublishStaged);
+  stagedCancelBtn?.addEventListener('click', cancelStaged);
   publishAnotherBtn?.addEventListener('click', resetToActions);
   errorRetryBtn?.addEventListener('click', resetToActions);
   errorSetupBtn?.addEventListener('click', () => {
@@ -100,8 +110,17 @@ function init() {
   // Load history on init
   loadHistory();
 
+  // A file sent from freedom://files arrives as this page's fragment, on the
+  // load or, when the page's tab was already open, as a new fragment.
+  window.addEventListener('hashchange', () => void showStagedFromHash());
+  void showStagedFromHash();
+
   // Clean up polling on page unload
-  window.addEventListener('pagehide', () => stopProgressPoll());
+  window.addEventListener('pagehide', () => {
+    stopProgressPoll();
+    // A file left waiting goes with the page (main also expires it).
+    if (stagedId) void swarm.discardStaged?.(stagedId).catch(() => {});
+  });
 }
 
 // ============================================
@@ -111,6 +130,7 @@ function init() {
 function showView(view) {
   actionsSection?.classList.toggle('hidden', view !== 'actions');
   textInputSection?.classList.toggle('hidden', view !== 'text');
+  stagedSection?.classList.toggle('hidden', view !== 'staged');
   progressSection?.classList.toggle('hidden', view !== 'progress');
   resultSection?.classList.toggle('hidden', view !== 'result');
   errorSection?.classList.toggle('hidden', view !== 'error');
@@ -120,7 +140,9 @@ function resetToActions() {
   stopProgressPoll();
   lastResult = null;
   if (textArea) textArea.value = '';
-  showView('actions');
+  // A file still waiting (its publish stopped at the readiness check) is
+  // shown again rather than lost behind the three actions.
+  showView(stagedId ? 'staged' : 'actions');
 }
 
 function showTextInput() {
@@ -140,6 +162,99 @@ function disableActions() {
   [publishFileBtn, publishFolderBtn, publishTextBtn].forEach((btn) => {
     if (btn) btn.disabled = true;
   });
+}
+
+// ============================================
+// A file sent from freedom://files
+// ============================================
+
+// `freedom://publish/staged/<id>` reaches this page as `#staged/<id>`
+// (`#staged=<id>` is read too). The id is opaque: main says what it names.
+function stagedIdFromHash() {
+  const match = /^#staged[/=]([0-9a-f]{64})$/.exec(window.location.hash || '');
+  return match ? match[1] : null;
+}
+
+// Once read, the id leaves the address: a reload or a restored tab must not
+// ask for a file that is published, cancelled or expired by then.
+function clearStagedHash() {
+  if (!stagedIdFromHash()) return;
+  try {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  } catch {
+    // The fragment stays; main answers nothing for a spent id.
+  }
+}
+
+function formatSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  const figure = Number.isInteger(value) ? String(value) : value < 10 ? value.toFixed(1) : String(Math.round(value));
+  return `${figure} ${units[unit]}`;
+}
+
+// Shows the staged view for the file the fragment names, when it names one.
+// Nothing is uploaded here.
+async function showStagedFromHash() {
+  const id = stagedIdFromHash();
+  if (!id || !swarm?.stagedInfo) return;
+  clearStagedHash();
+  const info = await swarm.stagedInfo(id).catch(() => null);
+  if (!info || typeof info.name !== 'string') return;
+  // A file that was waiting here is replaced by the one just sent.
+  if (stagedId && stagedId !== id) void swarm.discardStaged?.(stagedId).catch(() => {});
+  stopProgressPoll();
+  lastResult = null;
+  stagedId = id;
+  if (stagedName) stagedName.textContent = info.name;
+  if (stagedSize) stagedSize.textContent = formatSize(info.size);
+  showView('staged');
+}
+
+// Cancel: back to the three actions, and the staged file is discarded.
+function cancelStaged() {
+  const id = stagedId;
+  stagedId = null;
+  if (id) void swarm.discardStaged?.(id).catch(() => {});
+  resetToActions();
+}
+
+async function handlePublishStaged() {
+  const id = stagedId;
+  if (!id || stagedPublishInFlight) return;
+
+  stagedPublishInFlight = true;
+  try {
+    // Not ready: the file stays staged while the error (and the setup) shows.
+    if (!(await ensurePublishReady())) return;
+
+    stagedId = null;
+    showView('progress');
+    setProgress('Uploading file\u2026', 0);
+
+    const result = await swarm.publishStaged(id);
+
+    if (!result?.success) {
+      showError(result?.error || 'Upload failed.', { offerSetup: result?.needsStorage === true });
+      return;
+    }
+
+    if (result.tagUid) {
+      await pollProgress(result.tagUid, 'Sending file\u2026');
+    }
+
+    showResult(result);
+  } catch (err) {
+    showError(err.message || 'Upload failed.');
+  } finally {
+    stagedPublishInFlight = false;
+  }
 }
 
 // ============================================

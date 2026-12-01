@@ -1,7 +1,7 @@
 // The sums of the dApps pages' kit (pages/scripts/dapps-page-kit.js): the
-// width of a usage bar and where the allowance's two arrows lead. The kit is
-// a classic script the pages load; these parts are pure, so they run here
-// without a document.
+// width of a usage bar, where the allowance's two arrows lead and where a
+// row's menu goes. The kit is a classic script the pages load; these parts
+// are pure, so they run here without a document.
 
 const kit = require('../pages/scripts/dapps-page-kit.js');
 
@@ -62,5 +62,41 @@ describe('the allowance arrows (providers/files.md §8.8)', () => {
       up: 4 * GB,
       down: 1 * GB,
     });
+  });
+});
+
+describe('a row’s menu, placed against the window (freedom://files)', () => {
+  const view = { width: 1000, height: 600 };
+  const menu = { width: 200, height: 120 };
+  const at = (trigger, opts) => kit.floatPosition(trigger, menu, view, opts);
+  const row = (top, right = 980) => ({ top, bottom: top + 28, left: right - 28, right });
+
+  test('under its button, its right edge on the button’s', () => {
+    expect(at(row(100), { align: 'right' })).toEqual({ top: 134, left: 780 });
+    expect(at(row(100))).toEqual({ top: 134, left: 952 - 160 });
+  });
+
+  test('above the button when there is no room beneath (the last rows of the table)', () => {
+    // 560 + 28 + 6 + 120 runs past the window: 560 - 6 - 120.
+    expect(at(row(560), { align: 'right' })).toEqual({ top: 434, left: 780 });
+    // Exactly fits beneath: stays beneath.
+    expect(at(row(438), { align: 'right' }).top).toBe(472);
+  });
+
+  test('beneath all the same when there is no room above either', () => {
+    const short = { width: 1000, height: 150 };
+    expect(kit.floatPosition(row(60), menu, short, { align: 'right' }).top).toBe(94);
+  });
+
+  test('never off the window’s left or right edge', () => {
+    expect(at(row(100, 100), { align: 'right' }).left).toBe(8);
+    expect(at({ top: 100, bottom: 128, left: 950, right: 978 }).left).toBe(792);
+  });
+
+  test('the places of the Location column and filter: one icon each, private in its own tone', () => {
+    expect(Object.keys(kit.PLACES)).toEqual(['private', 'swarm', 'radicle']);
+    expect(kit.PLACES.private).toEqual({ icon: 'lock', label: 'Private', tone: 'private' });
+    expect(kit.PLACES.swarm).toEqual({ icon: 'swarm', label: 'Swarm', provider: 'swarm' });
+    expect(kit.PLACES.radicle).toEqual({ icon: 'radicle', label: 'Radicle', provider: 'radicle' });
   });
 });

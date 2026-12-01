@@ -403,6 +403,70 @@ describe('publication records (§8.6)', () => {
   });
 });
 
+describe('a publication the user made from the explorer (Publish to Swarm)', () => {
+  const REF = 'c'.repeat(64);
+
+  test('a verified record on the one file, only while it is still the content that was published', async () => {
+    const ctx = ctxFor('name.eth');
+    const w = await text(ctx, 'pub.txt', 'published bytes', { visibility: 'private' });
+    await text(ctx, 'twin.txt', 'published bytes');
+    const seen = events();
+    const set = (name, cid, ref = REF, provider = 'swarm') =>
+      filesService.userSetPublication('web', 'name.eth', name, provider, ref, { cid });
+    expect(set('pub.txt', w.cid, REF.toUpperCase())).toBe(true);
+    expect(filesService.stat(ctx, { name: 'pub.txt' }).publications.swarm).toMatchObject({
+      ref: REF,
+      verified: true,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      kind: 'published',
+      name: 'pub.txt',
+      publication: { provider: 'swarm', ref: REF, verified: true },
+    });
+    // The file named, not every file of that content.
+    expect(filesService.stat(ctx, { name: 'twin.txt' }).location).toBe('local');
+
+    // Replaced since it was staged: the CID no longer matches, so no record.
+    const other = await text(ctx, 'changed.txt', 'first');
+    await text(ctx, 'changed.txt', 'second');
+    expect(set('changed.txt', other.cid)).toBe(false);
+    expect(filesService.stat(ctx, { name: 'changed.txt' }).location).toBe('local');
+    // Deleted, another author's, no CID, a wrong one, a bad reference, an unknown provider.
+    expect(set('gone.txt', w.cid)).toBe(false);
+    expect(
+      filesService.userSetPublication('web', 'other.eth', 'pub.txt', 'swarm', REF, { cid: w.cid })
+    ).toBe(false);
+    expect(filesService.userSetPublication('web', 'name.eth', 'twin.txt', 'swarm', REF)).toBe(false);
+    expect(set('twin.txt', '')).toBe(false);
+    expect(set('twin.txt', `${w.cid}x`)).toBe(false);
+    expect(set('twin.txt', w.cid, 'nope')).toBe(false);
+    expect(set('twin.txt', w.cid, REF, 'radicle')).toBe(false);
+    expect(set('twin.txt', w.cid, REF, 'constructor')).toBe(false);
+    expect(filesService.stat(ctx, { name: 'twin.txt' }).location).toBe('local');
+    expect(seen).toHaveLength(3);
+  });
+
+  test('the user’s own file, and a file in the development pool', async () => {
+    const mine = path.join(tmpDir, 'mine.txt');
+    fs.writeFileSync(mine, 'mine');
+    const added = await filesService.userAdd(mine);
+    expect(
+      filesService.userSetPublication('web', 'user', 'mine.txt', 'swarm', REF, { cid: added.cid })
+    ).toBe(true);
+    expect(filesService.userList('web')[0].publications.swarm).toMatchObject({ ref: REF, verified: true });
+    const dev = ctxFor('dev:core:8080');
+    const w = await text(dev, 'd.txt', 'dev');
+    // The realm is part of what names the file.
+    expect(
+      filesService.userSetPublication('web', 'dev:core:8080', 'd.txt', 'swarm', REF, { cid: w.cid })
+    ).toBe(false);
+    expect(
+      filesService.userSetPublication('dev', 'dev:core:8080', 'd.txt', 'swarm', REF, { cid: w.cid })
+    ).toBe(true);
+  });
+});
+
 describe('quotas (§8.1, §8.2)', () => {
   test('one allowance covers both marks; the pool shows only to a holder', async () => {
     const ctx = ctxFor('name.eth');

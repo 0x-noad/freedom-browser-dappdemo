@@ -21,6 +21,9 @@ const fsOffload = require('../fs-offload');
 const log = require('electron-log');
 const { isBatchNotYetKnownError, BATCH_NOT_YET_KNOWN_MESSAGE } = require('./ant-storage-api');
 const { createPickTokenStore } = require('./publish-pick-tokens');
+const { plainCopies, PUBLISH_PAGE } = require('../dapps/plain-copies');
+const { internalPageFileOf } = require('../ipc-sender-policy');
+const internalPages = require('../../shared/internal-pages.json');
 
 // What the user reads when a publish fails. A batch bought moments ago that
 // storer peers have not synced yet gets a "try again shortly" sentence
@@ -143,6 +146,11 @@ async function publishFile(filePath, options = {}) {
   }
 
   const stream = fs.createReadStream(filePath);
+  // The upload reports a read that fails under it. An upload that failed
+  // before it read anything leaves this stream to open on its own, and a
+  // staged copy is deleted by then (swarm:publish-staged): that late ENOENT
+  // has no other listener and must not become an uncaught error.
+  stream.on('error', () => {});
   const name = options.name || path.basename(filePath);
   const contentType = options.contentType || undefined;
 
@@ -286,12 +294,24 @@ async function getUploadStatus(tagUid) {
   return normalizeTag(tag);
 }
 
+// The pool file a staged publish came from is shown as on Swarm in
+// freedom://files (dapps/core.js records it, if the file is still that
+// content). A publish that worked stays a success whatever comes of this.
+function notePoolFilePublished(staged, reference) {
+  try {
+    require('../dapps/core').onUserPublished(staged, reference);
+  } catch (err) {
+    log.error('[PublishService] Failed to record a publication on the file:', err.message);
+  }
+}
+
 /**
  * Register IPC handlers for publish operations.
  *
  * SECURITY INVARIANT — INTERNAL CALLERS ONLY
  * ==========================================
  * These handlers (swarm:publish-data/file/directory, swarm:pick-file/directory,
+ * swarm:staged-info, swarm:publish-staged, swarm:discard-staged,
  * swarm:get-upload-status, swarm:get-stamps, swarm:get-publish-history,
  * swarm:clear-publish-history) publish the user's own files and bypass the
  * per-origin permission model that guards window.swarm.* for arbitrary pages.
@@ -300,7 +320,10 @@ async function getUploadStatus(tagUid) {
  * they take only a pick token minted by swarm:pick-file / swarm:pick-directory
  * for the same sender (see publish-pick-tokens.js), so even a script injected
  * into an internal page can publish nothing the user did not just choose in a
- * native dialog.
+ * native dialog. swarm:publish-staged takes only the id of a file the user
+ * sent from freedom://files (dapps/plain-copies.js), and the sender policy
+ * opens it, with swarm:staged-info and swarm:discard-staged, to the publish
+ * page alone.
  *
  * They MUST only be reachable from trusted internal contexts:
  *
@@ -446,6 +469,65 @@ function registerPublishIpc() {
       const message = describePickedPathError(err, dirPath);
       updateEntry(historyEntry.id, { status: 'failed', errorMessage: message });
       return publishFailure(err, message);
+    }
+  });
+
+  // A file sent from freedom://files (its row's Publish to Swarm). Main
+  // staged a plaintext copy of the pool file and handed that page an opaque
+  // id (dapps/plain-copies.js); the path never left the main process. Only
+  // the top frame of the publish page resolves an id, and the publish
+  // redeems it once: the staged copy is deleted afterwards whatever came of
+  // the upload.
+  const STAGED_GONE_ERROR =
+    'That file is no longer waiting to be published. Choose Publish to Swarm on it again.';
+  const stagedPageOf = (event) =>
+    internalPageFileOf(event) === internalPages.routable.publish ? PUBLISH_PAGE : null;
+
+  // What a staged id names, for the page to show before anything uploads:
+  // `{ name, size }`, or null (unknown, used, expired, another page's).
+  ipcMain.handle('swarm:staged-info', (event, id) => {
+    if (isPrivateSender(event)) return null;
+    return plainCopies.describe(id, { page: stagedPageOf(event) });
+  });
+
+  // Cancel on the staged view: the copy goes at once.
+  ipcMain.handle('swarm:discard-staged', (event, id) => ({
+    success: plainCopies.discard(id, { page: stagedPageOf(event) }),
+  }));
+
+  ipcMain.handle('swarm:publish-staged', async (event, id) => {
+    if (isPrivateSender(event)) return PRIVATE_PUBLISH_ERROR;
+    const staged = plainCopies.redeem(id, { page: stagedPageOf(event) });
+    if (staged.error) return { success: false, error: STAGED_GONE_ERROR };
+    try {
+      if (!fs.existsSync(staged.path)) {
+        return { success: false, error: `File not found: ${staged.name}` };
+      }
+      const historyEntry = addEntry({
+        type: 'file',
+        name: staged.name,
+        status: 'uploading',
+        origin: USER_ORIGIN,
+      });
+      try {
+        // The pool knows the file's type; a picked file's is left to the node.
+        const result = await publishFile(staged.path, { contentType: staged.type || undefined });
+        updateEntry(historyEntry.id, { status: 'completed', ...result });
+        notePoolFilePublished(staged, result.reference);
+        return {
+          success: true,
+          reference: result.reference,
+          bzzUrl: result.bzzUrl,
+          tagUid: result.tagUid,
+        };
+      } catch (err) {
+        log.error('[PublishService] Failed to publish a staged file:', err.message);
+        const message = describePickedPathError(err, staged.path);
+        updateEntry(historyEntry.id, { status: 'failed', errorMessage: message });
+        return publishFailure(err, message);
+      }
+    } finally {
+      plainCopies.release(staged);
     }
   });
 

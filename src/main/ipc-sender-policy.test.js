@@ -270,6 +270,7 @@ describe('webview tiers mirror webview-preload.js', () => {
     guardProfileManagerPage: TIER.PROFILE_MANAGER,
     guardAgentLauncherPage: TIER.AGENT_LAUNCHER,
     guardDappsPage: TIER.DAPPS_PAGES,
+    guardPublishPage: TIER.PUBLISH_PAGE,
   };
 
   function preloadTiers() {
@@ -290,7 +291,7 @@ describe('webview tiers mirror webview-preload.js', () => {
     // Inside freedomAPI: attribute each call to the guard that opened the
     // chunk it sits in.
     const api = source.slice(start, end);
-    const chunks = api.split(/\b(guard(?:Internal|SettingsPage|ProfileManagerPage|AgentLauncherPage|DappsPage))\(/);
+    const chunks = api.split(/\b(guard(?:Internal|SettingsPage|ProfileManagerPage|AgentLauncherPage|DappsPage|PublishPage))\(/);
     for (let i = 1; i < chunks.length; i += 2) {
       const tier = GUARD_TIERS[chunks[i]];
       for (const match of chunks[i + 1].matchAll(CALL)) add(match[2], tier);
@@ -411,6 +412,58 @@ describe('installation', () => {
   });
 });
 
+describe('a file staged for freedom://publish (src/main/swarm/publish-service.js)', () => {
+  const staged = ['swarm:staged-info', 'swarm:publish-staged', 'swarm:discard-staged'];
+
+  test('the three channels are in a tier of their own', () => {
+    expect(policy.PUBLISH_PAGE_CHANNELS.slice().sort()).toEqual(staged.slice().sort());
+    for (const channel of staged)
+      expect(WEBVIEW_CHANNEL_TIERS.get(channel)).toBe(TIER.PUBLISH_PAGE);
+  });
+
+  test('only the top frame of the publish page (and the chrome) reaches them', () => {
+    for (const channel of staged) {
+      expect(isSenderAllowed(channel, page('publish.html'))).toBe(true);
+      expect(isSenderAllowed(channel, chrome())).toBe(true);
+      // The page that staged the file cannot look it up, publish it or discard it.
+      for (const file of ['files.html', 'dapps.html', 'history.html', 'settings.html', 'home.html', 'error.html'])
+        expect(isSenderAllowed(channel, page(file))).toBe(false);
+      expect(isSenderAllowed(channel, page('publish.html', { subFrame: true }))).toBe(false);
+      expect(isSenderAllowed(channel, page('publish.html', { noFrame: true }))).toBe(false);
+      expect(isSenderAllowed(channel, web())).toBe(false);
+      expect(isSenderAllowed(channel, web('bzz://abcd/'))).toBe(false);
+      expect(isSenderAllowed(channel, web('http://core.localhost:8768/'))).toBe(false);
+      // A look-alike file elsewhere on disk is not the publish page.
+      expect(
+        isSenderAllowed(
+          channel,
+          makeEvent({ url: fileUrl('/home/u/Downloads/x/src/renderer/pages/publish.html') })
+        )
+      ).toBe(false);
+      expect(
+        isSenderAllowed(
+          channel,
+          makeEvent({ type: 'window', url: fileUrl(path.join(PAGES_DIR, 'publish.html')) })
+        )
+      ).toBe(false);
+    }
+    // The picked-file publish stays open to the internal pages as before.
+    expect(isSenderAllowed('swarm:publish-file', page('history.html'))).toBe(true);
+  });
+
+  test('internalPageFileOf names the page a handler is answering, or nothing', () => {
+    const { internalPageFileOf } = policy;
+    expect(internalPageFileOf(page('publish.html'))).toBe('publish.html');
+    expect(internalPageFileOf(page('files.html'))).toBe('files.html');
+    expect(internalPageFileOf(page('publish.html', { subFrame: true }))).toBeNull();
+    expect(internalPageFileOf(page('evil.html'))).toBeNull();
+    expect(internalPageFileOf(web())).toBeNull();
+    expect(internalPageFileOf(chrome())).toBeNull();
+    expect(internalPageFileOf({})).toBeNull();
+    expect(internalPageFileOf(undefined)).toBeNull();
+  });
+});
+
 describe('the dapps channels (src/main/dapps/core.js)', () => {
   // The pages manage the user's grants and files; the chrome does too and
   // also answers prompts; a guest page or a sub-frame gets nothing. The
@@ -447,6 +500,25 @@ describe('the dapps channels (src/main/dapps/core.js)', () => {
       expect(isSenderAllowed(channel, chrome())).toBe(true);
       expect(isSenderAllowed(channel, page('dapps.html'))).toBe(false);
       expect(isSenderAllowed(channel, page('files.html'))).toBe(false);
+    }
+  });
+
+  test('a row’s Publish to Swarm and Copy are the dApps pages’ and the chrome’s alone', () => {
+    for (const channel of ['dapps:files-stage-publish', 'dapps:files-copy']) {
+      expect(WEBVIEW_CHANNEL_TIERS.get(channel)).toBe(TIER.DAPPS_PAGES);
+      expect(isSenderAllowed(channel, page('files.html'))).toBe(true);
+      expect(isSenderAllowed(channel, page('dapps.html'))).toBe(true);
+      expect(isSenderAllowed(channel, chrome())).toBe(true);
+      // Not the page the staged file is for, nor any other internal page.
+      for (const file of ['publish.html', 'history.html', 'settings.html', 'home.html'])
+        expect(isSenderAllowed(channel, page(file))).toBe(false);
+      expect(isSenderAllowed(channel, page('files.html', { subFrame: true }))).toBe(false);
+      expect(isSenderAllowed(channel, page('files.html', { noFrame: true }))).toBe(false);
+      expect(isSenderAllowed(channel, web('http://files.localhost:8768/'))).toBe(false);
+      expect(isSenderAllowed(channel, web('bzz://abc.eth/'))).toBe(false);
+      expect(
+        isSenderAllowed(channel, makeEvent({ url: fileUrl('/tmp/x/src/renderer/pages/files.html') }))
+      ).toBe(false);
     }
   });
 

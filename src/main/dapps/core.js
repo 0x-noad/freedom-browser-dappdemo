@@ -12,7 +12,7 @@
  *   main → guest 'dapp:event'   { event, data }
  */
 
-const { ipcMain, webContents, BrowserWindow, dialog, clipboard } = require('electron');
+const { app, ipcMain, webContents, BrowserWindow, dialog, clipboard } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const log = require('electron-log');
@@ -28,6 +28,8 @@ const { announceMainProcessFetch } = require('./main-fetches');
 const { filesService, LIMITS, matchesQuery } = require('./files-service');
 const { safeService, SAFE_LIMITS, quotaShape } = require('./safe-service');
 const dappExport = require('./dapp-export');
+const { plainCopies, PUBLISH_PAGE } = require('./plain-copies');
+const { writeFileToClipboard } = require('./file-clipboard');
 const { PromptBroker } = require('./prompt-broker');
 const { RateLimiter } = require('./rate-limiter');
 const { E, toWire, DappError } = require('./errors');
@@ -3850,7 +3852,7 @@ function registerDappsIpc(deps = {}) {
     if (out.refused || out.error) return { ok: false, ...out };
     return { ok: out.changed === 1 };
   });
-  // The explorer's **Make private** and **Make shared**, for the ticked rows.
+  // A row's **Mark shared** / **Mark private** in the explorer; it takes a list, as the ticked rows' buttons once did.
   surface('dapps:files-set-visibility-many', (event, { items, visibility } = {}) =>
     remarkFiles(event.sender, items, visibility)
   );
@@ -3872,6 +3874,72 @@ function registerDappsIpc(deps = {}) {
         ),
     }).then(exported(null, 'files'))
   );
+  // A file's own row in the explorer: **Publish to Swarm** and **Copy**. Both
+  // hand the file out in the clear, as an export does, so both are behind
+  // the export's gate, and neither takes or answers a filesystem path.
+  const readForUser = (f) =>
+    f && typeof f.author === 'string' && typeof f.name === 'string'
+      ? filesService.userRead(realmOf(f), f.author, f.name)
+      : null;
+  // **Publish to Swarm**: a plaintext copy is staged for freedom://publish
+  // (plain-copies.js) and the page is answered the id that names it, which
+  // only the publish page can redeem, once. Nothing is uploaded here: the
+  // publish page shows the file and waits for Publish. A private window
+  // cannot publish (publish-service.js), so nothing is staged from one.
+  surface('dapps:files-stage-publish', async (event, target = {}) => {
+    if (isPrivateWebContents(event?.sender)) return { ok: false, refused: 'private_window' };
+    const gate = await gateUnsealed(event.sender, 'Publish a file')();
+    if (gate) return { ok: false, refused: gate.reason };
+    try {
+      const r = await readForUser(target);
+      if (!r) return { ok: false, missing: true };
+      const id = plainCopies.stage({
+        bytes: r.bytes,
+        name: r.entry.name,
+        type: r.entry.type,
+        author: r.entry.author,
+        realm: realmOf(target),
+        cid: r.entry.cid,
+        page: PUBLISH_PAGE,
+      });
+      return { ok: true, id };
+    } catch (err) {
+      log.warn('[dapps] staging a file to publish failed:', err?.message || err);
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  // **Copy**: the file itself goes on the system clipboard, to be pasted
+  // into a file manager. Main writes the copy and the clipboard, so neither
+  // the bytes nor a path reach the page; the copy stays until the next Copy
+  // or the quit, since the clipboard holds a reference to it. Where the
+  // platform cannot take a file the answer is a refusal, never the file's
+  // text. A file that left the pool by the user's hand is in the log.
+  surface('dapps:files-copy', async (event, target = {}) => {
+    const gate = await gateUnsealed(event.sender, 'Copy a file')();
+    if (gate) return { ok: false, refused: gate.reason };
+    let copy = null;
+    try {
+      const r = await readForUser(target);
+      if (!r) return { ok: false, missing: true };
+      copy = plainCopies.clipboardCopy({ bytes: r.bytes, name: r.entry.name });
+      if (!(await writeFileToClipboard(copy.path))) {
+        copy.drop();
+        return { ok: false, refused: 'clipboard_unavailable' };
+      }
+      copy.keep();
+      logChange('file-copied', oneDapp([r.entry.author]), {
+        detail: { name: r.entry.name, size: r.entry.size, mark: r.entry.visibility },
+      });
+      broadcastChanged(null);
+      return { ok: true, name: r.entry.name, size: r.entry.size };
+    } catch (err) {
+      copy?.drop();
+      log.warn('[dapps] copying a file failed:', err?.message || err);
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  // The plaintext copies made for those two never outlive the app.
+  if (typeof app?.on === 'function') app.on('will-quit', () => plainCopies.clear());
   surface(
     'dapps:files-purge-previous',
     changing(
@@ -4081,6 +4149,36 @@ function onSwarmPublished(origin, cid, reference) {
 }
 
 /**
+ * The user published a pool file from freedom://files (its row's **Publish
+ * to Swarm**, then **Publish** on freedom://publish): the publish page's own
+ * main-process path uploaded the staged copy, so the file gets a publication
+ * record verified by Freedom, only while its content is still the content
+ * that was staged. Recorded as the explorer's other actions are (§6.12), and
+ * an open explorer redraws. Returns whether the record was written.
+ */
+function onUserPublished({ realm, author, name, cid } = {}, reference, provider = 'swarm') {
+  let recorded = false;
+  try {
+    recorded = filesService.userSetPublication(
+      realm === 'dev' ? 'dev' : 'web',
+      author,
+      name,
+      provider,
+      reference,
+      { cid }
+    );
+  } catch (err) {
+    log.warn('[dapps] a publication was not recorded:', err?.message || err);
+  }
+  if (!recorded) return false;
+  logChange('file-published', dappsStore.get(author) ? author : null, {
+    detail: { name, provider },
+  });
+  broadcastChanged(null);
+  return true;
+}
+
+/**
  * A dapp activity entry for a shipped provider's call or a wallet
  * transaction (§6.12), as the provider's Activity log table fills it.
  * `guestId` names the tab where the path knows it; without one the entry
@@ -4121,6 +4219,7 @@ module.exports = {
   shippedPromptRequired,
   relinquishProvider,
   onSwarmPublished,
+  onUserPublished,
   recordShippedActivity,
   shippedFailure,
   removeDapp,

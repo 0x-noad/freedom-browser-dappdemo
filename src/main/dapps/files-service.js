@@ -749,6 +749,25 @@ class FilesService extends EventEmitter {
     return true;
   }
 
+  /**
+   * The user published a file from the explorer: Freedom's own publish path
+   * uploaded the bytes it read from the pool, so the record is a verified
+   * one. Only while the file is still the content that was published
+   * (`cid`, as read when it left the pool): a file replaced, renamed or
+   * deleted since gets no record. Returns whether one was written.
+   */
+  userSetPublication(realm, author, name, provider, ref, { cid } = {}) {
+    const spec =
+      typeof provider === 'string' && Object.hasOwn(PUBLICATION_PROVIDERS, provider)
+        ? PUBLICATION_PROVIDERS[provider]
+        : null;
+    if (!spec || !spec.isRef(ref) || typeof cid !== 'string' || !cid) return false;
+    const entry = this.entryOf(realm, author, name);
+    if (!entry || entry.cid !== cid) return false;
+    this.publish(realm, author, entry, provider, spec.normalise(ref), true);
+    return true;
+  }
+
   async userRead(realm, author, name) {
     const entry = this.entryOf(realm, author, name);
     if (!entry) return null;

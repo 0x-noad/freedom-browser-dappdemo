@@ -202,6 +202,12 @@
     'key-change': 'signing key changed',
   };
 
+  /** A copied file's mark and size, in brackets: " (private, 4.6 KB)". */
+  function fileFacts(d) {
+    const facts = [d.mark, Number.isFinite(d.size) ? fmtBytes(d.size) : ''].filter(Boolean);
+    return facts.length ? ` (${facts.join(', ')})` : '';
+  }
+
   /** A change entry in words: what the user or the host did (§6.12's table of events). */
   function changeText(row) {
     const d = row.detail || {};
@@ -261,6 +267,10 @@
         return row.count > 1
           ? `files re-marked in freedom://files${many}`
           : `${d.name || 'a file'} marked ${d.mark} in freedom://files`;
+      case 'file-published':
+        return `${d.name || 'a file'} published to ${d.provider === 'swarm' || !d.provider ? 'Swarm' : d.provider} from freedom://files`;
+      case 'file-copied':
+        return `${d.name || 'a file'} copied to the clipboard in freedom://files${fileFacts(d)}`;
       case 'provider-control':
         return `${d.provider}: ${d.action} ${d.target || ''}`.trim();
       case 'wallet-disconnected':

@@ -1,9 +1,9 @@
 // The parts freedom://dapps and freedom://files are both built from (the
 // agreed boards R2-15A, R2-16D, R2-18A, R2-19C and R2-20A): the stroked
 // icons, a dApp's icon with its state dot, the provider tag, the DEV tag, the
-// Settings toggle, the small checkbox, a copy button, a terminal line's link
-// and a dropdown filter, with the two sums a tile needs (a usage bar's width,
-// the allowance's next steps). A classic script: each page loads it and reads
+// Settings toggle, the small checkbox, a copy button, a terminal line's link,
+// a dropdown filter and a row's menu, the mark of where a file is, with the
+// two sums a tile needs (a usage bar's width, the allowance's next steps). A classic script: each page loads it and reads
 // `window.DappsPageKit`. It decides nothing: the pages hand it what main sent.
 
 (function () {
@@ -111,6 +111,11 @@
       ['circle', { cx: 9, cy: 8, r: 3 }],
       ['path', { d: 'M3 20a6 6 0 0 1 12 0' }],
       ['path', { d: 'M17 8a3 3 0 0 1 0 6M21 20a6 6 0 0 0-3-5.2' }],
+    ],
+    more: [
+      ['circle', { cx: 5, cy: 12, r: 1 }],
+      ['circle', { cx: 12, cy: 12, r: 1 }],
+      ['circle', { cx: 19, cy: 12, r: 1 }],
     ],
   };
   // The Safe's tag is the padlock; the Files tag is the folder.
@@ -229,6 +234,26 @@
     return tag;
   }
 
+  // Where a file is (freedom://files): the place's icon in the place's
+  // colour. The Location column and the Location filter draw the same ones.
+  const PLACES = {
+    private: { icon: 'lock', label: 'Private', tone: 'private' },
+    swarm: { icon: 'swarm', label: 'Swarm', provider: 'swarm' },
+    radicle: { icon: 'radicle', label: 'Radicle', provider: 'radicle' },
+  };
+
+  /** A place's icon for a table cell, named for screen readers; `title` is its tooltip. */
+  function placeIcon(place, title) {
+    const known = PLACES[place];
+    const mark = el('span', 'dp-place');
+    mark.dataset.place = known ? place : 'other';
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', title);
+    mark.title = title;
+    mark.appendChild(icon(known ? known.icon : 'other'));
+    return mark;
+  }
+
   /** The Settings toggle. `onChange(on, input)` runs on a click; the caller repaints from main's answer. */
   function toggle({ checked = false, label, disabled = false, test, onChange }) {
     const wrap = el('label', 'dp-toggle');
@@ -344,21 +369,53 @@
       if (e.key !== 'Escape' || !openMenu) return;
       const { trigger } = openMenu;
       closeMenu();
-      trigger.focus();
+      if (trigger.isConnected) trigger.focus();
     });
+    // A floating menu is placed once, against the window: it does not follow
+    // its row when the page moves under it, so it closes instead.
+    const closeFloating = () => {
+      if (openMenu?.float) closeMenu();
+    };
+    window.addEventListener('scroll', closeFloating, true);
+    window.addEventListener('resize', closeFloating);
+  }
+
+  /**
+   * Where a floating menu goes: under its trigger, or above it when there is
+   * no room beneath and there is above; its right edge on the trigger's for
+   * `align: 'right'`; never off the window's left or right edge.
+   */
+  function floatPosition(trigger, menu, view, { align = 'left', gap = 6, margin = 8 } = {}) {
+    const below = trigger.bottom + gap;
+    const above = trigger.top - gap - menu.height;
+    const fitsBelow = below + menu.height <= view.height - margin;
+    const top = fitsBelow || above < margin ? below : above;
+    const wanted = align === 'right' ? trigger.right - menu.width : trigger.left;
+    const left = Math.max(margin, Math.min(wanted, view.width - margin - menu.width));
+    return { top: Math.round(top), left: Math.round(left) };
   }
 
   /**
    * Opens a menu under `trigger`, inside `root` (their shared, positioned
-   * parent). `items`: [{ value, label, dot?, icon?, provider?, on? }].
+   * parent). `items`: [{ value, label, code?, dot?, icon?, provider?, tone?,
+   * on?, disabled?, title?, test? }]; `code` is a word set as code after the
+   * label. `float` places the menu against the window instead of inside
+   * `root`, for a trigger whose ancestors would clip it (a table's row).
    */
-  function showMenu(root, trigger, items, onPick, { radio = true, align = 'left' } = {}) {
+  function showMenu(
+    root,
+    trigger,
+    items,
+    onPick,
+    { radio = true, align = 'left', float = false } = {}
+  ) {
     if (openMenu && openMenu.trigger === trigger) {
       closeMenu();
       return;
     }
     closeMenu();
     const menu = el('div', align === 'right' ? 'dp-menu end' : 'dp-menu');
+    if (float) menu.classList.add('float');
     menu.setAttribute('role', 'menu');
     for (const it of items) {
       const b = el('button', it.on ? 'dp-menu-i on' : 'dp-menu-i');
@@ -366,6 +423,9 @@
       b.setAttribute('role', radio ? 'menuitemradio' : 'menuitem');
       if (radio) b.setAttribute('aria-checked', String(Boolean(it.on)));
       b.dataset.value = it.value;
+      if (it.test) b.dataset.test = it.test;
+      if (it.title) b.title = it.title;
+      if (it.disabled) b.disabled = true;
       if (it.dot) {
         const dot = el('i', 'dp-menu-dot');
         dot.dataset.type = it.dot;
@@ -374,10 +434,12 @@
       if (it.icon) {
         const svg = icon(it.icon);
         if (it.provider) b.dataset.provider = it.provider;
+        if (it.tone) b.dataset.tone = it.tone;
         b.appendChild(svg);
       }
       if (it.node) b.appendChild(it.node);
       b.appendChild(document.createTextNode(it.label));
+      if (it.code) b.appendChild(el('code', 'dp-code', it.code));
       if (it.on) b.appendChild(icon('check', { cls: 'dp-menu-check' }));
       b.addEventListener('click', () => {
         closeMenu();
@@ -386,10 +448,23 @@
       menu.appendChild(b);
     }
     root.appendChild(menu);
+    if (float) {
+      const at = floatPosition(
+        trigger.getBoundingClientRect(),
+        menu.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+        { align }
+      );
+      menu.style.top = `${at.top}px`;
+      menu.style.left = `${at.left}px`;
+    }
     trigger.setAttribute('aria-expanded', 'true');
-    openMenu = { root, trigger, menu };
-    menu.querySelector('.dp-menu-i.on, .dp-menu-i')?.focus();
+    openMenu = { root, trigger, menu, float };
+    menu.querySelector('.dp-menu-i.on:not(:disabled), .dp-menu-i:not(:disabled)')?.focus();
   }
+
+  /** Whether a menu is open under `node` (a list about to be redrawn closes its own). */
+  const menuOpenIn = (node) => Boolean(openMenu && node.contains(openMenu.root));
 
   /**
    * A dropdown filter: a button reading "Key Value ⌄" that opens a menu of
@@ -454,6 +529,8 @@
     appIcon,
     devTag,
     providerTag,
+    PLACES,
+    placeIcon,
     toggle,
     checkbox,
     button,
@@ -462,6 +539,8 @@
     termLink,
     showMenu,
     closeMenu,
+    menuOpenIn,
+    floatPosition,
     dropdown,
   };
   if (typeof window !== 'undefined') window.DappsPageKit = kit;

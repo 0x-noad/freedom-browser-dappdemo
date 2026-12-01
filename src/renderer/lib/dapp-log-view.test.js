@@ -108,4 +108,19 @@ describe('the session log page’s filters', () => {
       'a safe value copied to the clipboard (41 B)'
     );
   });
+
+  test('a row’s actions in freedom://files read in words', () => {
+    expect(
+      view.changeText({ event: 'file-published', detail: { name: 'note.txt', provider: 'swarm' } })
+    ).toBe('note.txt published to Swarm from freedom://files');
+    expect(view.changeText({ event: 'file-published', detail: {} })).toBe(
+      'a file published to Swarm from freedom://files'
+    );
+    expect(
+      view.changeText({ event: 'file-copied', detail: { name: 'p.txt', size: 4710, mark: 'private' } })
+    ).toBe('p.txt copied to the clipboard in freedom://files (private, 4.6 KB)');
+    expect(view.changeText({ event: 'file-copied', detail: { name: 'p.txt' } })).toBe(
+      'p.txt copied to the clipboard in freedom://files'
+    );
+  });
 });

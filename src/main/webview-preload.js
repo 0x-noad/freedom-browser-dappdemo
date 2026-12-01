@@ -719,6 +719,15 @@ const isDappsPage = () => {
   return pathname.endsWith(`/pages/${dappsFile}`) || pathname.endsWith(`/pages/${filesFile}`);
 };
 
+// freedom://publish alone shows and publishes a file sent from freedom://files.
+const isPublishPage = () => {
+  const location = globalThis.location;
+  if (!location || location.protocol !== 'file:') return false;
+  const pathname = location.pathname || '';
+  const publishFile = internalPages.routable?.publish || 'publish.html';
+  return pathname.endsWith(`/pages/${publishFile}`);
+};
+
 const guardInternal =
   (name, fn) =>
   (...args) => {
@@ -865,6 +874,16 @@ const guardDappsPage =
     if (!isDappsPage()) {
       console.warn(`[freedomAPI] blocked "${name}" outside the dapps pages`);
       return Promise.reject(new Error(`${name} is only available on freedom://dapps and freedom://files`));
+    }
+    return fn(...args);
+  };
+
+const guardPublishPage =
+  (name, fn) =>
+  (...args) => {
+    if (!isPublishPage()) {
+      console.warn(`[freedomAPI] blocked "${name}" outside the publish page`);
+      return Promise.reject(new Error(`${name} is only available on freedom://publish`));
     }
     return fn(...args);
   };
@@ -1502,6 +1521,12 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   ),
   filesAdd: guardDappsPage('filesAdd', () => ipcRenderer.invoke('dapps:files-add')),
   filesExport: guardDappsPage('filesExport', (target) => ipcRenderer.invoke('dapps:files-export', target)),
+  // A row's Publish to Swarm: answers `{ ok, id }`, the id freedom://publish redeems.
+  filesStagePublish: guardDappsPage('filesStagePublish', (target) =>
+    ipcRenderer.invoke('dapps:files-stage-publish', target)
+  ),
+  // A row's Copy: main puts the file itself on the system clipboard.
+  filesCopy: guardDappsPage('filesCopy', (target) => ipcRenderer.invoke('dapps:files-copy', target)),
   filesSetPoolCap: guardDappsPage('filesSetPoolCap', (bytes) =>
     ipcRenderer.invoke('dapps:files-set-pool-cap', bytes)
   ),
@@ -1593,6 +1618,16 @@ contextBridge.exposeInMainWorld('freedomAPI', {
       ipcRenderer.invoke('swarm:get-upload-status', tagUid)
     ),
     getStamps: guardInternal('swarm.getStamps', () => ipcRenderer.invoke('swarm:get-stamps')),
+    // A file sent from freedom://files: the id it was staged under, never a path.
+    stagedInfo: guardPublishPage('swarm.stagedInfo', (id) =>
+      ipcRenderer.invoke('swarm:staged-info', id)
+    ),
+    publishStaged: guardPublishPage('swarm.publishStaged', (id) =>
+      ipcRenderer.invoke('swarm:publish-staged', id)
+    ),
+    discardStaged: guardPublishPage('swarm.discardStaged', (id) =>
+      ipcRenderer.invoke('swarm:discard-staged', id)
+    ),
     pickFileForPublish: guardInternal('swarm.pickFileForPublish', () =>
       ipcRenderer.invoke('swarm:pick-file')
     ),

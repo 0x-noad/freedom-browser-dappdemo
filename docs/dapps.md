@@ -15,6 +15,7 @@ granted access on one consent sheet in the Dapps sidebar pane.
 | Safe provider (`dapp-safe/`: one encrypted key-value store per dapp)                        | `src/main/dapps/safe-service.js`                                                                                                                                             |
 | Files provider (`dapp-files/`: one encrypted pool, files marked shared or private)          | `src/main/dapps/files-service.js`, `files-worker.js`, `cid.js`, `mime-sniff.js`, `file-names.js`                                                                             |
 | Decrypted exports with an `index.json`                                                      | `src/main/dapps/dapp-export.js`                                                                                                                                              |
+| Plaintext copies a file's row asks for (staged for `freedom://publish`, on the clipboard)      | `src/main/dapps/plain-copies.js`, `file-clipboard.js`; the staged publish in `src/main/swarm/publish-service.js`                                                             |
 | Prompts drawn by the chrome, one per window                                                | `src/main/dapps/prompt-broker.js`, `src/renderer/lib/dapps-ui.js`; the sheet's parts in `dapps-sheet.js`; what a per-call prompt says of a call in `dapps-percall.js`         |
 | The release a manifest's `minSpecVersion` needs                                            | `src/main/dapps/host-releases.js`                                                                                                                                            |
 | The state of a tab and of a dapp away from its tab (six colours, thirteen states)          | `src/main/dapps/dapp-state.js` (pure; `core.js` gathers the facts)                                                                                                           |
@@ -769,6 +770,95 @@ stage 3 section above, this is what the page does now.
   variables (`--dapp-indicator-right`, `--dapp-indicator-width`), so a long
   URL stops short of the label.
 
+## After the hands-on pass (2026-11-30): freedom://files
+
+Asked for by the owner after using the build; where this differs from the
+stage 3 section above, this is what the page does now.
+
+- **The toolbar.** While rows are ticked: "n selected" and **Delete**, the
+  divider, then **Add** and **Export** as before. **Make private** and
+  **Make shared** are gone from the page (`dapps:files-set-visibility-many`
+  stays: a row's menu calls it with the one file). **Add**'s word and icon
+  are the positive green (`.dp-btn.ok`, `--success`, both themes); its border
+  and ground are the other buttons'.
+- **Location takes over Visibility.** No Visibility column. The Location
+  cell is icons (`kit.placeIcon`, `.dp-place[data-place]`, `placesOf` in
+  `files.js`): the Swarm icon in `--dapp-provider-swarm` for a Swarm
+  publication record, the Radicle icon in `--dapp-provider-radicle` for a
+  Radicle one, then a padlock in `--dapp-state-blue` for a private file. Each
+  is `role="img"` with its name as label and title ("On Swarm", "Private");
+  a record the dApp wrote reads "On Swarm · dApp-reported" there. A shared
+  file with no record has no icon and the cell is labelled "On this device".
+  The row carries `data-location` (`swarm private`, `device`, …). The
+  heading sorts private first, then published, then local. The toolbar's
+  dropdown is **Location** (`files-location`): All, **Private**, **Swarm**,
+  **Radicle** (each with the column's icon, from `kit.PLACES`) and **This
+  device** (shared, with no record); a private file on Swarm is under both.
+  Files has no Radicle record in this revision (`PUBLICATION_PROVIDERS`), so
+  the Radicle choice lists nothing yet.
+- **A row's menu.** A last column with a "⋯" button (`files-more`,
+  `.dp-morebtn`) opens the kit's menu (`showMenu` with `float: true`: placed
+  against the window by `floatPosition`, above the button when there is no
+  room beneath, so the table's rounded edge does not clip it; it closes on
+  Escape, a click elsewhere, a scroll, and when the list is redrawn). The
+  kit's menu items gained `code`, `disabled`, `title`, `tone` and `test`.
+  - **Mark `shared`** / **Mark `private`** (`files-row-mark`), whichever
+    applies, the mark set as code (`.dp-code`). It is `remarkFiles` in main
+    as the bulk buttons were: only a dApp's file has a mark, sharing a
+    private file asks for the unlock in the pane, and a refusal shows as the
+    mark that stayed. On a `user` or `agent` file the line is disabled, with
+    the reason as its title.
+  - **Publish to Swarm** (`files-row-publish`). `dapps:files-stage-publish`
+    (the dApps pages' tier; behind the export's gate, `gateUnsealed`, for
+    either mark; refused `private_window` from a private window) reads the
+    file from the pool and stages a plaintext copy (`dapps/plain-copies.js`):
+    the only file of a fresh 0700 directory under one per-launch directory
+    in `<userData>/tmp`, named by its portable name, mode 0600, with
+    `{ id, path, name, size, type, author, realm, cid, page, expiresAt }`
+    kept in main. The page is answered `{ ok, id }` (32 random bytes, hex)
+    and opens `freedom://publish/staged/<id>`, which the chrome routes to the
+    publish page as `#staged/<id>` (a `freedom://` address carries a page's
+    fragment as a sub-path; the page reads `#staged=<id>` too). An id is
+    single use, expires after ten minutes (its file is deleted then, on a
+    timer), and resolves for the publish page alone: a redeem from another
+    page spends it. Everything is deleted on quit, and what a crash left is
+    deleted by the next launch's first copy.
+    The publish page (`publish.js`), on load and on `hashchange`, takes the
+    id out of its address and asks `swarm:staged-info`, which answers
+    `{ name, size }` or nothing; it then shows the staged view
+    (`#publish-staged`) where the text view goes: the name, the size,
+    **Publish** and **Cancel**. Cancel (`swarm:discard-staged`) deletes the
+    copy and returns to the three cards. Publish runs the page's readiness
+    check, then `swarm:publish-staged`: refused in a private window, it
+    redeems the id, publishes the copy through `publishFile` with the
+    history entry of a picked file (named by the file's name, the user's
+    origin; the pool's recorded type is passed as the content type), deletes
+    the copy whatever came of it, and answers the shape of
+    `swarm:publish-file`. The three channels are a tier of their own in
+    `ipc-sender-policy.js` (`PUBLISH_PAGE`: the top frame of `publish.html`),
+    and the handlers ask the policy which page is calling
+    (`internalPageFileOf`). On success `core.onUserPublished` writes a
+    verified `swarm` record on that file (`filesService.userSetPublication`)
+    only if its CID is still the staged one, logs `file-published` and tells
+    the pages, so the explorer shows the Swarm icon.
+  - **Copy** (`files-row-copy`) puts the file itself on the system
+    clipboard. `dapps:files-copy` (the dApps pages' tier, the export's gate)
+    writes a plaintext copy in the same per-launch area and names it on the
+    clipboard as a file (`dapps/file-clipboard.js`, one `clipboard.write`):
+    `public.file-url` on macOS, `FileNameW` on Windows, `text/uri-list` with
+    `x-special/gnome-copied-files` on Linux. Where that fails the answer is
+    `refused: 'clipboard_unavailable'`, which the page shows; text is never
+    copied instead. The clipboard holds a reference, so the copy stays until
+    the next Copy replaces it or the app quits. The page gets
+    `{ ok, name, size }`, never a path or the bytes, and the row's button
+    shows a check for a moment. Logged as `file-copied` with the file's
+    name, size and mark.
+- **Not checked by hand here:** a paste into Finder, Explorer or a Linux
+  file manager. On macOS the pasteboard was read back after the app's own
+  write and gives the file's URL to a reader of file URLs, and the legacy
+  file-name list with it; the Windows and Linux formats are written as their
+  platforms document them and have not been run.
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in
@@ -809,8 +899,9 @@ the summary lands in `test-results/dapps-suite.md`.
 - Not automated: the pane prompt for an Agent add and a Radicle write from a
   tab the Agent holds, which need a live Agent (the Files and Safe custody
   prompts run in the harness with the custody set from main); the OS dialogs
-  behind Add files and Export in `freedom://files` (the Safe's Export runs
-  with the dialog stubbed); `swarm_sendPss` (needs a peer to target),
+  behind Add files and Export in `freedom://files` (Add and the Safe's Export
+  run with the dialog stubbed), and a paste of a copied file into a file
+  manager (Copy runs with the clipboard stubbed); `swarm_sendPss` (needs a peer to target),
   `swarm_disconnect` and `radicle_disconnect` (they end the battery's own
   connection), and `radicle_commentPatch` (the fixture repository has no
   patch). Everything else the host does for dapps runs in `npm run

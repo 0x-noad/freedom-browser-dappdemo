@@ -2,15 +2,23 @@
 // and Files fixtures (test-dapps/core, test-dapps/files): the indicator's
 // states, the shipped Swarm connect prompt before and after Add, the
 // developer setting going off, the sheet's header, the launcher tile, the
-// details page's sections, usage and capability rows, freedom://files (marks,
-// filters, sort, the mark change), and the remove confirm's bytes, export and
-// shared-files question.
+// details page's sections, usage and capability rows, freedom://files (the
+// Location icons, filters, sort, a row's menu: the mark change, Publish to
+// Swarm and Copy), and the remove confirm's bytes, export and shared-files
+// question.
 
 const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('./fixtures');
 const { start } = require('../test-dapps/serve');
-const { allowRealHttp, navigate, waitForGuest, evalInGuest, pageFor } = require('./dapps-helpers');
+const {
+  allowRealHttp,
+  navigate,
+  waitForGuest,
+  evalInGuest,
+  pageFor,
+  addDapp,
+} = require('./dapps-helpers');
 
 test.use({ seedSettings: { dappsDeveloperRealm: true } });
 
@@ -522,26 +530,53 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
     '',
     'Name',
     'Author',
-    'Visibility',
     'Location',
     'Added',
     'Size',
+    '',
   ]);
   // Author: a mini icon and the dApp's name, with the DEV tag of a dev author.
   await expect(sharedRow.locator('td').nth(2)).toHaveText('Files checkDEV');
   await expect(sharedRow.locator('td').nth(2).locator('.dp-mini')).toBeVisible();
-  await expect(sharedRow.locator('td').nth(3)).toHaveText('shared');
-  await expect(privateRow.locator('td').nth(3)).toHaveText('private');
-  await expect(privateRow.locator('td').nth(3).locator('.dp-lockbadge svg')).toBeVisible();
-  await expect(sharedRow.locator('td').nth(4)).toHaveText('local');
-  await expect(sharedRow.locator('td').nth(6)).toHaveText('7 B');
+  // Location is icons, and takes the mark's place: a blue padlock on a
+  // private file, nothing on a shared file that is only on this device. No
+  // Visibility column, and no word in the cell.
+  const whereOf = (row) => row.locator('[data-test="files-location-cell"]');
+  await expect(whereOf(sharedRow)).toHaveText('');
+  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveCount(0);
+  await expect(whereOf(sharedRow)).toHaveAttribute('aria-label', 'On this device');
+  await expect(sharedRow).toHaveAttribute('data-location', 'device');
+  await expect(whereOf(privateRow)).toHaveText('');
+  const lock = whereOf(privateRow).locator('.dp-place');
+  await expect(lock).toHaveCount(1);
+  await expect(lock).toHaveAttribute('data-place', 'private');
+  await expect(lock).toHaveAttribute('role', 'img');
+  await expect(lock).toHaveAttribute('aria-label', 'Private');
+  await expect(lock).toHaveAttribute('title', 'Private');
+  await expect(lock.locator('svg')).toBeVisible();
+  // The state blue, the same in both themes.
+  await expect(lock).toHaveCSS('color', 'rgb(59, 130, 246)');
+  await expect(privateRow).toHaveAttribute('data-location', 'private');
+  await expect(whereOf(privateRow)).not.toHaveAttribute('aria-label', /.*/);
+  await expect(filesPage.locator('.dp-lockbadge')).toHaveCount(0);
+  await expect(sharedRow.locator('td').nth(5)).toHaveText('7 B');
   // providers/files.md §9.3: the cap shows as the usage line; no dev file counts in the pool's.
   await expect(filesPage.locator('[data-test="files-usage"]')).toHaveText('0 files · 0 B of 4 GB');
   await expect(filesPage.locator('[data-test="files-dev-usage"]')).toHaveText('DEV2 files · 2.9 KB');
-  // No inspector, no Storage or Freedom Agent section, no per-row buttons.
+  // No inspector, no Storage or Freedom Agent section; a row's one button is its menu.
   for (const gone of ['[data-test="files-inspector"]', '#allowances', '#agent-read', '#sort'])
     await expect(filesPage.locator(gone)).toHaveCount(0);
-  await expect(rows.locator('button')).toHaveCount(0);
+  await expect(rows.locator('button')).toHaveCount(2);
+  for (const row of [sharedRow, privateRow]) {
+    const more = row.locator('td').nth(6).locator('button');
+    await expect(more).toHaveAttribute('data-test', 'files-more');
+    await expect(more).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(more.locator('svg circle')).toHaveCount(3);
+  }
+  await expect(sharedRow.locator('[data-test="files-more"]')).toHaveAttribute(
+    'aria-label',
+    'Actions for shared-check.json'
+  );
   await expect(filesPage.locator('#explorer h2')).toHaveCount(0);
   // §10.5: sortable by a column's heading; the order turns on a second click.
   const names = () => rows.locator('td:nth-child(2)').allTextContents();
@@ -549,25 +584,66 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   expect(await names()).toEqual(['p.txt', 'shared-check.json']);
   await filesPage.locator('.dp-th[data-sort="name"]').click();
   expect(await names()).toEqual(['shared-check.json', 'p.txt']);
-  for (const by of ['author', 'visibility', 'location', 'date', 'size']) {
+  await expect(filesPage.locator('.dp-th[data-sort="visibility"]')).toHaveCount(0);
+  for (const by of ['author', 'location', 'date', 'size']) {
     await filesPage.locator(`.dp-th[data-sort="${by}"]`).click();
     await expect(rows).toHaveCount(2);
   }
-  // The search, and the Visibility filter.
+  // Location sorts private first, then published, then on this device only.
+  await filesPage.locator('.dp-th[data-sort="location"]').click();
+  expect(await names()).toEqual(['p.txt', 'shared-check.json']);
+  await expect(filesPage.locator('th[aria-sort]')).toHaveAttribute('aria-sort', 'ascending');
+  await filesPage.locator('.dp-th[data-sort="location"]').click();
+  expect(await names()).toEqual(['shared-check.json', 'p.txt']);
+  // The search, and the Location filter, which stands where Visibility did:
+  // All, each place with the column's own icon, then This device.
   await filesPage.locator('[data-test="files-search"]').fill('shared-ch');
   await expect(rows).toHaveCount(1);
   await filesPage.locator('[data-test="files-search"]').fill('');
-  const markFilter = filesPage.locator('[data-test="files-mark"]');
-  await markFilter.click();
-  await expect(filesPage.locator('.dp-menu .dp-menu-i')).toHaveText(['All', 'shared', 'private']);
-  await filesPage.locator('.dp-menu .dp-menu-i[data-value="private"]').click();
+  await expect(filesPage.locator('#files-toolbar .dp-select .k')).toHaveText(['Author', 'Location']);
+  const placeFilter = filesPage.locator('[data-test="files-location"]');
+  await expect(placeFilter).toHaveText('LocationAll');
+  await placeFilter.click();
+  const choices = filesPage.locator('.dp-menu .dp-menu-i');
+  await expect(choices).toHaveText(['All', 'Private', 'Swarm', 'Radicle', 'This device']);
+  const choice = (value) => filesPage.locator(`.dp-menu .dp-menu-i[data-value="${value}"]`);
+  const choiceIcon = (value) => choice(value).locator('svg:not(.dp-menu-check)');
+  for (const value of ['', 'device']) await expect(choiceIcon(value)).toHaveCount(0);
+  await expect(choiceIcon('private')).toHaveCSS('color', 'rgb(59, 130, 246)');
+  // The same drawings as the column's and the provider tags', in the same colours.
+  const lockShapes = await lock.locator('svg').evaluate((n) => n.innerHTML);
+  expect(await choiceIcon('private').evaluate((n) => n.innerHTML)).toBe(lockShapes);
+  const tokenColour = (name) =>
+    filesPage.evaluate((token) => {
+      const probe = document.createElement('span');
+      probe.style.color = `var(${token})`;
+      document.body.appendChild(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    }, name);
+  await expect(choiceIcon('swarm')).toHaveCSS('color', await tokenColour('--dapp-provider-swarm'));
+  await expect(choiceIcon('radicle')).toHaveCSS('color', await tokenColour('--dapp-provider-radicle'));
+  await choice('private').click();
+  await expect(placeFilter).toHaveText('LocationPrivate');
   await expect(rows).toHaveCount(1);
-  await markFilter.click();
-  await filesPage.locator('.dp-menu .dp-menu-i[data-value=""]').click();
+  await expect(rows).toContainText('p.txt');
+  await placeFilter.click();
+  await choice('device').click();
+  await expect(placeFilter).toHaveText('LocationThis device');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('shared-check.json');
+  for (const place of ['swarm', 'radicle']) {
+    await placeFilter.click();
+    await choice(place).click();
+    await expect(rows).toHaveCount(0);
+    await expect(filesPage.locator('#files-empty-text')).toHaveText('No file matches');
+  }
+  await placeFilter.click();
+  await choice('').click();
   await expect(rows).toHaveCount(2);
-  // The mark change, for the ticked rows: the dapp sees it happen. Delete,
-  // Make private and Make shared show only while rows are ticked; Add and
-  // Export are always there.
+  // While rows are ticked the toolbar shows the count and Delete, and nothing
+  // else of its own; Add and Export are always there. No bulk mark buttons.
   await evalInGuest(
     window,
     url,
@@ -581,36 +657,106 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await sharedRow.locator('[data-test="files-select"]').check({ force: true });
   await expect(selection).toBeVisible();
   await expect(filesPage.locator('[data-test="files-selected-count"]')).toHaveText('1 selected');
-  await expect(selection.locator('button')).toHaveText(['Delete', 'Make private', 'Make shared']);
+  await expect(selection.locator('button')).toHaveText(['Delete']);
+  await expect(filesPage.locator('#files-toolbar .right button:visible')).toHaveText([
+    'Delete',
+    'Add',
+    'Export',
+  ]);
+  for (const gone of ['#make-private', '#make-shared', '[data-test="files-make-private"]', '[data-test="files-make-shared"]'])
+    await expect(filesPage.locator(gone)).toHaveCount(0);
   await expect(sharedRow).toHaveClass(/sel/);
-  await expect(filesPage.locator('[data-test="files-make-shared"]')).toBeDisabled();
-  await filesPage.locator('[data-test="files-make-private"]').click();
-  await expect(sharedRow.locator('td').nth(3)).toHaveText('private');
-  await expect
-    .poll(() => evalInGuest(window, url, 'window.__ev'))
-    .toBe('visibility shared-check.json private');
-  // Both ticked, both private: Make shared takes them both at once.
   await filesPage.locator('[data-test="files-select-all"]').check({ force: true });
   await expect(filesPage.locator('[data-test="files-selected-count"]')).toHaveText('2 selected');
-  await expect(filesPage.locator('[data-test="files-make-private"]')).toBeDisabled();
-  await filesPage.locator('[data-test="files-make-shared"]').click();
-  await expect(sharedRow.locator('td').nth(3)).toHaveText('shared');
-  await expect(privateRow.locator('td').nth(3)).toHaveText('shared');
-  await filesPage.locator('[data-test="files-make-private"]').click();
-  await expect(privateRow.locator('td').nth(3)).toHaveText('private');
-  await sharedRow.locator('[data-test="files-select"]').check({ force: true });
   await filesPage.locator('[data-test="files-select-all"]').uncheck({ force: true });
   await expect(selection).toBeHidden();
   await privateRow.click();
   await expect(filesPage.locator('[data-test="files-selected-count"]')).toHaveText('1 selected');
-  await filesPage.locator('[data-test="files-make-shared"]').click();
-  await expect(privateRow.locator('td').nth(3)).toHaveText('shared');
-  await filesPage.locator('[data-test="files-make-private"]').click();
-  await expect(privateRow.locator('td').nth(3)).toHaveText('private');
-  await sharedRow.locator('[data-test="files-select"]').check({ force: true });
-  await filesPage.locator('[data-test="files-make-shared"]').click();
-  await expect(sharedRow.locator('td').nth(3)).toHaveText('shared');
-  await filesPage.locator('[data-test="files-select-all"]').uncheck({ force: true });
+  await privateRow.click();
+  await expect(selection).toBeHidden();
+  // A row's menu, under its "⋯": the mark change, Publish to Swarm and Copy.
+  // Opening it does not tick the row. The mark is set as code.
+  const menuItems = filesPage.locator('.dp-menu .dp-menu-i');
+  const openMenu = async (row) => {
+    await row.locator('[data-test="files-more"]').click();
+    await expect(filesPage.locator('.dp-menu')).toHaveCount(1);
+  };
+  const markItem = filesPage.locator('.dp-menu [data-test="files-row-mark"]');
+  await openMenu(sharedRow);
+  await expect(selection).toBeHidden();
+  await expect(sharedRow.locator('[data-test="files-more"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(filesPage.locator('.dp-menu')).toHaveAttribute('role', 'menu');
+  await expect(menuItems).toHaveText(['Mark private', 'Publish to Swarm', 'Copy']);
+  for (const n of [0, 1, 2]) await expect(menuItems.nth(n)).toHaveAttribute('role', 'menuitem');
+  await expect(markItem.locator('code')).toHaveText('private');
+  const codeStyle = await markItem.locator('code').evaluate((n) => {
+    const s = getComputedStyle(n);
+    const plain = getComputedStyle(n.parentElement);
+    return {
+      mono: /mono|menlo|consolas/i.test(s.fontFamily),
+      differs: s.fontFamily !== plain.fontFamily,
+      ground: s.backgroundColor,
+    };
+  });
+  expect(codeStyle.mono).toBe(true);
+  expect(codeStyle.differs).toBe(true);
+  expect(codeStyle.ground).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(
+    filesPage.locator('.dp-menu [data-test="files-row-publish"] svg')
+  ).toHaveCSS('color', await tokenColour('--dapp-provider-swarm'));
+  // The menu is the page's own (the kit's), drawn whole inside the window:
+  // the table's rounded edge does not clip it.
+  const placed = await filesPage.locator('.dp-menu').evaluate((n) => {
+    const r = n.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 6);
+    return {
+      inside: r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+      onTop: n.contains(hit),
+    };
+  });
+  expect(placed).toEqual({ inside: true, onTop: true });
+  // Escape closes it, as it closes the page's dropdowns; so does a click elsewhere.
+  await filesPage.keyboard.press('Escape');
+  await expect(filesPage.locator('.dp-menu')).toHaveCount(0);
+  await expect(sharedRow.locator('[data-test="files-more"]')).toHaveAttribute('aria-expanded', 'false');
+  await openMenu(sharedRow);
+  await filesPage.locator('.dp-h1').click();
+  await expect(filesPage.locator('.dp-menu')).toHaveCount(0);
+  // One menu at a time: another row's replaces it. (The lower row's first:
+  // a menu hangs over the rows beneath its own.)
+  await openMenu(privateRow);
+  await expect(menuItems).toHaveText(['Mark shared', 'Publish to Swarm', 'Copy']);
+  await expect(markItem.locator('code')).toHaveText('shared');
+  await openMenu(sharedRow);
+  await expect(menuItems).toHaveText(['Mark private', 'Publish to Swarm', 'Copy']);
+  await expect(privateRow.locator('[data-test="files-more"]')).toHaveAttribute('aria-expanded', 'false');
+  await filesPage.keyboard.press('Escape');
+  // Mark private: the dapp sees it happen, and the padlock appears.
+  await openMenu(sharedRow);
+  await markItem.click();
+  await expect(filesPage.locator('.dp-menu')).toHaveCount(0);
+  await expect(sharedRow).toHaveAttribute('data-visibility', 'private');
+  await expect(whereOf(sharedRow).locator('.dp-place[data-place="private"]')).toHaveCount(1);
+  await expect
+    .poll(() => evalInGuest(window, url, 'window.__ev'))
+    .toBe('visibility shared-check.json private');
+  // And back: the item is the one that applies.
+  await openMenu(sharedRow);
+  await expect(menuItems.first()).toHaveText('Mark shared');
+  await markItem.click();
+  await expect(sharedRow).toHaveAttribute('data-visibility', 'shared');
+  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveCount(0);
+  await expect(whereOf(sharedRow)).toHaveAttribute('aria-label', 'On this device');
+  await expect
+    .poll(() => evalInGuest(window, url, 'window.__ev'))
+    .toBe('visibility shared-check.json shared');
+  await openMenu(privateRow);
+  await markItem.click();
+  await expect(privateRow).toHaveAttribute('data-visibility', 'shared');
+  await openMenu(privateRow);
+  await markItem.click();
+  await expect(privateRow).toHaveAttribute('data-visibility', 'private');
+  await expect(selection).toBeHidden();
   // The inspector's facts are on the file's name.
   await expect(privateRow.locator('td:nth-child(2) span')).toHaveAttribute('title', /^text\/plain\nCID \w+\nAdded /);
   // Export with nothing ticked asks which.
@@ -626,4 +772,411 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await filesPage.locator('[data-test="files-delete"]').click();
   await expect(rows).toHaveCount(1);
   await expect(selection).toBeHidden();
+});
+
+test('files: Add is green; a row’s Copy puts the file on the clipboard; Publish to Swarm stages it for freedom://publish, Cancel discards it and Publish records it', async ({
+  electronApp,
+  window,
+}, testInfo) => {
+  await allowRealHttp(electronApp);
+  const url = `http://files.localhost:${port}/`;
+  const key = `dev:files:${port}`;
+  await addDapp(electronApp, window, url, [{ id: 'files:own' }]);
+  await evalInGuest(
+    window,
+    url,
+    'window.__w = Promise.all([window.dapp.files.write({ name: "p.txt", data: "kept private", type: "text/plain", visibility: "private" }), window.dapp.files.write({ name: "s.json", data: "{\\"a\\":1}", type: "application/json" })]).then(() => "ok", (e) => e.code); "sent"'
+  );
+  await expect.poll(() => evalInGuest(window, url, 'window.__w')).toBe('ok');
+
+  // Nothing here leaves the machine or touches the host's own state: the
+  // clipboard is a recorder, the Add dialog answers with a file of this
+  // test's, and the node is a stub that takes the upload from the stream and
+  // answers a reference. No Swarm node is asked for anything.
+  const REF = 'c0ffee'.repeat(10) + 'abcd';
+  const userFile = testInfo.outputPath('mine.txt');
+  fs.writeFileSync(userFile, 'mine');
+  await electronApp.evaluate(
+    ({ clipboard, dialog, ipcMain }, { file, ref }) => {
+      const req = process.mainModule.require;
+      const at = (rel) => req('path').join(process.cwd(), rel);
+      globalThis.__fileCopies = [];
+      globalThis.__textCopies = [];
+      clipboard.write = async (items) => {
+        for (const item of items) {
+          const entry = {};
+          for (const type of item.types)
+            entry[type] = Buffer.from(await (await item.getType(type)).arrayBuffer()).toString('base64');
+          globalThis.__fileCopies.push(entry);
+        }
+      };
+      clipboard.writeText = async (text) => {
+        globalThis.__textCopies.push(text);
+      };
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+      globalThis.__publishReady = false;
+      ipcMain.removeHandler('swarm:setup-get-state');
+      ipcMain.handle('swarm:setup-get-state', () => ({
+        readiness: globalThis.__publishReady
+          ? { ok: true }
+          : { ok: false, key: 'storage-pending', message: 'Storage is still reaching the network.' },
+      }));
+      globalThis.__uploads = [];
+      const bee = req(at('src/main/swarm/swarm-service.js')).getBee();
+      bee.stamp.getAll = async () => [
+        {
+          batchID: { toHex: () => 'ab'.repeat(32) },
+          usable: true,
+          remainingSize: { toBytes: () => 1e9 },
+          duration: { toSeconds: () => 86400 },
+        },
+      ];
+      bee.file.upload = async (batchId, stream, name, options) => {
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        globalThis.__uploads.push({
+          batchId,
+          name,
+          text: Buffer.concat(chunks).toString(),
+          contentType: options.contentType,
+        });
+        return { reference: { toHex: () => ref }, tagUid: undefined };
+      };
+    },
+    { file: userFile, ref: REF }
+  );
+  // What main holds of the plaintext copies: how many are staged, the file
+  // the clipboard names, and every file in the profile's temp area.
+  const copies = () =>
+    electronApp.evaluate(({ app }) => {
+      const req = process.mainModule.require;
+      const fsm = req('fs');
+      const pathm = req('path');
+      const { plainCopies } = req(pathm.join(process.cwd(), 'src/main/dapps/plain-copies.js'));
+      const root = pathm.join(app.getPath('userData'), 'tmp');
+      const walk = (d) =>
+        fsm.existsSync(d)
+          ? fsm
+              .readdirSync(d, { withFileTypes: true })
+              .flatMap((x) => (x.isDirectory() ? walk(pathm.join(d, x.name)) : [pathm.join(d, x.name)]))
+          : [];
+      const clip = plainCopies.clipboardPath();
+      return {
+        staged: plainCopies.size(),
+        clipboard: clip && {
+          name: pathm.basename(clip),
+          text: fsm.readFileSync(clip, 'utf8'),
+          mode: fsm.statSync(clip).mode & 0o777,
+          inTemp: !pathm.relative(root, clip).startsWith('..'),
+        },
+        files: walk(root)
+          .filter((f) => pathm.relative(root, f).startsWith('dapp-files-'))
+          .map((f) => pathm.basename(f))
+          .sort(),
+      };
+    });
+
+  await navigate(window, 'freedom://files');
+  const filesPage = await pageFor(electronApp, '/pages/files.html');
+  const rows = filesPage.locator('[data-test="files-row"]');
+  await expect(rows).toHaveCount(2);
+  const rowOf = (name) => rows.filter({ hasText: name });
+  const more = (name) => rowOf(name).locator('[data-test="files-more"]');
+  const item = (id) => filesPage.locator(`.dp-menu [data-test="files-row-${id}"]`);
+  const whereOf = (name) => rowOf(name).locator('[data-test="files-location-cell"]');
+  const tokenColour = (page, name) =>
+    page.evaluate((token) => {
+      const probe = document.createElement('span');
+      probe.style.color = `var(${token})`;
+      document.body.appendChild(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    }, name);
+
+  // Add: its word and its icon in the positive green, in both themes; its
+  // border and ground are the other toolbar buttons'.
+  const add = filesPage.locator('[data-test="files-add"]');
+  const exportBtn = filesPage.locator('[data-test="files-export"]');
+  const paint = (button) =>
+    button.evaluate((n) => {
+      const s = getComputedStyle(n);
+      return {
+        ink: s.color,
+        icon: getComputedStyle(n.querySelector('svg')).stroke,
+        border: s.borderTopColor,
+        ground: s.backgroundColor,
+      };
+    });
+  const greens = [];
+  const startTheme = await filesPage.evaluate(() => document.documentElement.dataset.theme || '');
+  for (const theme of ['dark', 'light']) {
+    await filesPage.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+    const green = await tokenColour(filesPage, '--success');
+    const [a, e] = [await paint(add), await paint(exportBtn)];
+    expect([theme, a.ink, a.icon]).toEqual([theme, green, green]);
+    expect([theme, a.border, a.ground]).toEqual([theme, e.border, e.ground]);
+    expect(e.ink).not.toBe(green);
+    greens.push(green);
+  }
+  expect(greens[0]).not.toBe(greens[1]);
+  await filesPage.evaluate((t) => {
+    if (t) document.documentElement.dataset.theme = t;
+    else delete document.documentElement.dataset.theme;
+  }, startTheme);
+
+  // Add (the OS dialog stubbed): the file is the user's, always shared, so
+  // its menu has no mark to change.
+  await add.click();
+  await expect(rows).toHaveCount(3);
+  await expect(rowOf('mine.txt')).toHaveAttribute('data-author', 'user');
+  await more('mine.txt').click();
+  await expect(item('mark')).toHaveText('Mark private');
+  await expect(item('mark')).toBeDisabled();
+  await expect(item('mark')).toHaveAttribute('title', 'Files you or Freedom Agent added are always shared');
+  await expect(item('publish')).toBeEnabled();
+  await expect(item('copy')).toBeEnabled();
+  await filesPage.screenshot({ path: testInfo.outputPath('files-row-menu.png'), fullPage: true });
+  await filesPage.keyboard.press('Escape');
+
+  // Copy: main writes a plaintext copy in the profile's temp area and names
+  // it on the clipboard as a file (never as text); the row's button shows a
+  // check for a moment. No path and no bytes come back to the page.
+  await more('p.txt').click();
+  await item('copy').click();
+  await expect(filesPage.locator('.dp-menu')).toHaveCount(0);
+  await expect(more('p.txt')).toHaveClass(/done/);
+  await expect(more('p.txt')).toHaveAttribute('aria-label', 'p.txt copied');
+  await expect(more('p.txt').locator('svg circle')).toHaveCount(0);
+  await expect(more('p.txt')).not.toHaveClass(/done/, { timeout: 5000 });
+  await expect(more('p.txt').locator('svg circle')).toHaveCount(3);
+  let held = await copies();
+  expect(held.clipboard).toEqual({
+    name: 'p.txt',
+    text: 'kept private',
+    mode: process.platform === 'win32' ? held.clipboard.mode : 0o600,
+    inTemp: true,
+  });
+  expect(held.files).toEqual(['p.txt']);
+  const written = await electronApp.evaluate(() => globalThis.__fileCopies);
+  expect(written).toHaveLength(1);
+  const decoded = Object.values(written[0])
+    .map((b64) => {
+      const bytes = Buffer.from(b64, 'base64');
+      return `${bytes.toString()}\n${bytes.toString('utf16le')}`;
+    })
+    .join('\n');
+  // What went to the clipboard names the file; it is not the file's text.
+  expect(decoded).toContain('p.txt');
+  expect(decoded).not.toContain('kept private');
+  expect(await electronApp.evaluate(() => globalThis.__textCopies)).toEqual([]);
+  expect(
+    await filesPage.evaluate((k) => window.freedomAPI.filesCopy({ realm: 'dev', author: k, name: 'nope.txt' }), key)
+  ).toEqual({ ok: false, missing: true });
+  // The next Copy replaces the copy the clipboard named.
+  expect(
+    await filesPage.evaluate((k) => window.freedomAPI.filesCopy({ realm: 'dev', author: k, name: 's.json' }), key)
+  ).toEqual({ ok: true, name: 's.json', size: 7 });
+  held = await copies();
+  expect(held.clipboard).toMatchObject({ name: 's.json', text: '{"a":1}' });
+  expect(held.files).toEqual(['s.json']);
+  // Where the clipboard cannot take a file, the page is told, and no text is copied instead.
+  await electronApp.evaluate(({ clipboard }) => {
+    globalThis.__realWrite = clipboard.write;
+    clipboard.write = async () => {
+      throw new Error('no pasteboard');
+    };
+  });
+  await filesPage.evaluate(() => {
+    window.__alerts = [];
+    window.alert = (message) => window.__alerts.push(message);
+  });
+  await more('p.txt').click();
+  await item('copy').click();
+  await expect
+    .poll(() => filesPage.evaluate(() => window.__alerts))
+    .toEqual(['This file could not be put on the clipboard. Use Export instead.']);
+  await expect(more('p.txt')).not.toHaveClass(/done/);
+  expect(await electronApp.evaluate(() => globalThis.__textCopies)).toEqual([]);
+  expect((await copies()).files).toEqual(['s.json']);
+  await electronApp.evaluate(({ clipboard }) => {
+    clipboard.write = globalThis.__realWrite;
+  });
+
+  // Publish to Swarm: freedom://publish opens in a new tab with the file
+  // already chosen, in the place its text view uses. Nothing is uploaded.
+  await more('p.txt').click();
+  await item('publish').click();
+  const publish = await pageFor(electronApp, '/pages/publish.html');
+  const staged = publish.locator('[data-test="publish-staged"]');
+  await expect(staged).toBeVisible();
+  await expect(publish.locator('#publish-staged-name')).toHaveText('p.txt');
+  await expect(publish.locator('#publish-staged-size')).toHaveText('12 B');
+  await expect(staged.locator('button')).toHaveText(['Publish', 'Cancel']);
+  await publish.screenshot({ path: testInfo.outputPath('publish-staged.png'), fullPage: true });
+  for (const hidden of ['#publish-actions', '#publish-text-input', '#publish-progress', '#publish-result', '#publish-error'])
+    await expect(publish.locator(hidden)).toBeHidden();
+  await expect(publish.locator('#publish-history-list')).toHaveText('No publishes yet');
+  expect(await electronApp.evaluate(() => globalThis.__uploads)).toEqual([]);
+  held = await copies();
+  expect(held.staged).toBe(1);
+  expect(held.files).toEqual(['p.txt', 's.json']);
+  // The id was read and left the page's address; it is in no element of the page.
+  await expect.poll(() => publish.url()).not.toContain('staged');
+  expect(await publish.evaluate(() => /[0-9a-f]{64}/.test(document.body.innerHTML))).toBe(false);
+  // The file's row is unchanged: staging is not publishing.
+  await expect(rowOf('p.txt')).toHaveAttribute('data-location', 'private');
+
+  // Cancel: back to the three action cards, and the staged copy is deleted.
+  await publish.locator('#publish-staged-cancel').click();
+  await expect(staged).toBeHidden();
+  await expect(publish.locator('#publish-actions')).toBeVisible();
+  await expect(publish.locator('#publish-actions .publish-action-card')).toHaveCount(3);
+  await expect.poll(async () => (await copies()).staged).toBe(0);
+  expect((await copies()).files).toEqual(['s.json']);
+  expect(await electronApp.evaluate(() => globalThis.__uploads)).toEqual([]);
+
+  // Sent again: the publish page's tab is reused. Publish runs the page's
+  // readiness check first; not ready, nothing is uploaded and the file waits.
+  await more('p.txt').click();
+  await item('publish').click();
+  await expect(staged).toBeVisible();
+  await expect(publish.locator('#publish-staged-name')).toHaveText('p.txt');
+  expect(electronApp.windows().filter((w) => w.url().includes('/pages/publish.html'))).toHaveLength(1);
+  await publish.locator('#publish-staged-submit').click();
+  await expect(publish.locator('#publish-error-text')).toHaveText('Storage is still reaching the network.');
+  expect(await electronApp.evaluate(() => globalThis.__uploads)).toEqual([]);
+  expect((await copies()).staged).toBe(1);
+  await publish.locator('#publish-error-retry').click();
+  await expect(staged).toBeVisible();
+
+  // Ready: Publish uploads the staged copy (to the stub), shows the result,
+  // writes the history entry by the file's name and deletes the copy.
+  await electronApp.evaluate(() => {
+    globalThis.__publishReady = true;
+  });
+  await publish.locator('#publish-staged-submit').click();
+  await expect(publish.locator('#publish-result')).toBeVisible();
+  await expect(publish.locator('#publish-result-url')).toHaveText(`bzz://${REF}`);
+  await expect(publish.locator('#publish-result-ref')).toHaveText(REF);
+  expect(await electronApp.evaluate(() => globalThis.__uploads)).toEqual([
+    { batchId: 'ab'.repeat(32), name: 'p.txt', text: 'kept private', contentType: 'text/plain' },
+  ]);
+  await expect(publish.locator('.publish-history-item-name')).toHaveText(/p\.txt$/);
+  await expect(publish.locator('.publish-history-item-status')).toHaveText('completed');
+  held = await copies();
+  expect(held.staged).toBe(0);
+  expect(held.files).toEqual(['s.json']);
+
+  // The file in the pool is on Swarm now: the explorer redraws by itself,
+  // with the Swarm icon in the provider's colour beside the padlock.
+  await expect(rowOf('p.txt')).toHaveAttribute('data-location', 'swarm private');
+  const onSwarm = whereOf('p.txt').locator('.dp-place[data-place="swarm"]');
+  await expect(onSwarm).toHaveAttribute('aria-label', 'On Swarm');
+  await expect(onSwarm).toHaveAttribute('title', 'On Swarm');
+  await expect(onSwarm).toHaveCSS('color', await tokenColour(filesPage, '--dapp-provider-swarm'));
+  await expect(whereOf('p.txt').locator('.dp-place')).toHaveCount(2);
+  await expect(whereOf('p.txt')).toHaveText('');
+  await expect(rowOf('p.txt').locator('td:nth-child(2) span')).toHaveAttribute(
+    'title',
+    new RegExp(`Swarm ${REF} \\(verified by Freedom\\)`)
+  );
+  expect(
+    await evalInGuest(
+      window,
+      url,
+      'window.dapp.files.stat({ name: "p.txt" }).then((e) => [e.location, e.publications.swarm.ref, e.publications.swarm.verified])'
+    )
+  ).toEqual(['published', REF, true]);
+  // The Location filter finds it under Swarm and under Private; sorting by
+  // Location puts the private file first, then nothing published, then local.
+  const placeFilter = filesPage.locator('[data-test="files-location"]');
+  const pick = async (value) => {
+    await placeFilter.click();
+    await filesPage.locator(`.dp-menu .dp-menu-i[data-value="${value}"]`).click();
+  };
+  await pick('swarm');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('p.txt');
+  await pick('private');
+  await expect(rows).toHaveCount(1);
+  await pick('device');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.locator('.dp-place')).toHaveCount(0);
+  await pick('');
+  await expect(rows).toHaveCount(3);
+  // A shared file once published sorts between the private one and the local one.
+  await more('s.json').click();
+  await item('publish').click();
+  await expect(publish.locator('#publish-staged-name')).toHaveText('s.json');
+  await publish.locator('#publish-staged-submit').click();
+  await expect(publish.locator('#publish-result')).toBeVisible();
+  await expect(rowOf('s.json')).toHaveAttribute('data-location', 'swarm');
+  await filesPage.locator('.dp-th[data-sort="location"]').click();
+  expect(await rows.locator('td:nth-child(2)').allTextContents()).toEqual(['p.txt', 's.json', 'mine.txt']);
+  // The explorer's tab to the front, for a picture of it in both themes.
+  await window.evaluate(() => {
+    const wv = [...document.querySelectorAll('webview')].find((w) => /\/pages\/files\.html/.test(w.getURL()));
+    document.querySelector(`.tab[data-tab-id="${wv.dataset.tabId}"]`).click();
+  });
+  await more('p.txt').click();
+  for (const theme of ['dark', 'light']) {
+    await filesPage.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+    await filesPage.screenshot({
+      path: testInfo.outputPath(`files-published-${theme}.png`),
+      fullPage: true,
+    });
+  }
+  await filesPage.evaluate((t) => {
+    if (t) document.documentElement.dataset.theme = t;
+    else delete document.documentElement.dataset.theme;
+  }, startTheme);
+  await filesPage.keyboard.press('Escape');
+  // The session log has what the user did, in words.
+  const log = await electronApp.evaluate(() => {
+    const req = process.mainModule.require;
+    const activity = req(req('path').join(process.cwd(), 'src/main/dapps/activity-log.js'));
+    return activity
+      .currentSession()
+      .rows.filter((r) => r.kind === 'change' && /^file-(copied|published)$/.test(r.event))
+      .map((r) => [r.event, r.detail.name, r.detail.mark || r.detail.provider]);
+  });
+  expect(log).toEqual([
+    ['file-copied', 'p.txt', 'private'],
+    ['file-copied', 's.json', 'shared'],
+    ['file-published', 'p.txt', 'swarm'],
+    ['file-published', 's.json', 'swarm'],
+  ]);
+
+  // An id that names nothing (used, cancelled, expired, made up) shows no
+  // staged view; the files page cannot look one up or publish it.
+  await publish.locator('#publish-another').click();
+  await expect(publish.locator('#publish-actions')).toBeVisible();
+  await publish.evaluate(() => {
+    window.location.hash = `staged/${'f'.repeat(64)}`;
+  });
+  await expect.poll(() => publish.url()).not.toContain('staged');
+  await expect(staged).toBeHidden();
+  await expect(publish.locator('#publish-actions')).toBeVisible();
+  expect(
+    await filesPage.evaluate(() =>
+      window.freedomAPI.swarm.stagedInfo('f'.repeat(64)).then(
+        () => 'answered',
+        (e) => e.message
+      )
+    )
+  ).toMatch(/only available on freedom:\/\/publish/);
+  expect(
+    await publish.evaluate(() =>
+      window.freedomAPI.filesStagePublish({ name: 'p.txt' }).then(
+        () => 'answered',
+        (e) => e.message
+      )
+    )
+  ).toMatch(/only available on freedom:\/\/dapps and freedom:\/\/files/);
+  expect((await electronApp.evaluate(() => globalThis.__uploads)).map((u) => u.name)).toEqual(['p.txt', 's.json']);
 });
