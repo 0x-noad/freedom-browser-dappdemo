@@ -169,7 +169,7 @@ test.describe('live window.dapp with the Radicle provider', () => {
     await expect(
       window.locator('.dapps-perm[data-id="radicle:signing"] .dapps-note')
     ).toHaveText(
-      'Reads your Radicle identity, and opens issues, comments on issues and patches, and changes issue states in your name. Writes can’t be recalled once announced.'
+      'Read your Radicle identity and create or update issues and comments in your name. Published changes cannot be recalled from the network.'
     );
     await window.locator('#dapp-sheet-approve').click();
     await expect

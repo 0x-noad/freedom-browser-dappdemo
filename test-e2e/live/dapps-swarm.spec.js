@@ -297,7 +297,7 @@ test.describe('live window.dapp on bzz://', () => {
       await expect(row.locator('input[data-role="grant"]')).toBeChecked();
     }
     await expect(window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-note')).toHaveText(
-      'Publishes to the Swarm network from your node, using your postage.'
+      'Upload files and data to the Swarm network through your node, spending your Swarm postage.'
     );
     await approveSheet(window);
     await expect

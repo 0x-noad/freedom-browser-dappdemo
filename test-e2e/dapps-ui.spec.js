@@ -404,7 +404,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   ]);
   await expect(settings.locator('.dp-help')).toHaveText([
     'Lets Freedom Agent use this dApp on tabs it holds.',
-    'Its Safe, private files and settings, as one file.',
+    'Its Safe and its files, private and shared, in one folder.',
     'Deletes its permissions and data. Its log entries stay.',
   ]);
   const agentControl = settings.locator('[data-test="dapp-agent-control"]');

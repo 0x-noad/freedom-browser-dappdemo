@@ -504,7 +504,7 @@ code,
   display: flex;
   align-items: flex-start;
   gap: 16px;
-  margin-bottom: 10px;
+  margin-bottom: 18px;
 }
 .dp-about-id {
   flex: 1;
@@ -552,7 +552,7 @@ code,
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 .dp-about-tags .dapps-dev-tag {
   margin-left: 0;
@@ -585,9 +585,10 @@ code,
 .dp-cols {
   display: grid;
   /* The tiles' column: 408 px where the window has room, never more than
-     45% of the page, never under 340 px. The lists beside it keep at least
-     that 340 px too; a narrower window scrolls sideways. */
-  grid-template-columns: minmax(340px, min(408px, 45%)) minmax(340px, 1fr);
+     45% of the page, never under 340 px. The lists beside it are never
+     narrower than the tiles at their widest, 408 px; a narrower window
+     scrolls sideways. */
+  grid-template-columns: minmax(340px, min(408px, 45%)) minmax(408px, 1fr);
   gap: 24px;
   align-items: start;
   padding: 16px 48px 28px;
@@ -1035,7 +1036,7 @@ code,
      of different heights here and would each end theirs somewhere else. */
   .dp-perms tr {
     display: grid;
-    grid-template-columns: 100px minmax(0, 1fr) auto;
+    grid-template-columns: 100px minmax(0, 1fr) 80px;
     align-items: center;
     border-bottom: 1px solid var(--border);
   }
@@ -1085,11 +1086,15 @@ code,
     justify-content: flex-end;
     width: auto;
   }
+  /* A row's note keeps to the text's column, short of the switch. */
   .dp-perms tr.note td:first-child {
     grid-column: 1;
   }
-  .dp-perms tr.note td:last-child {
-    grid-column: 2 / span 2;
+  .dp-perms tr.note td:nth-child(2) {
+    grid-column: 2;
+  }
+  .dp-perms tr.note td.c {
+    display: none;
   }
 }
 /* The (i) note of the row above: no rule between them. */

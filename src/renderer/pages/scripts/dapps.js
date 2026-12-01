@@ -771,9 +771,11 @@
     noteRow.hidden = !openNotes.has(row.id);
     noteRow.appendChild(el('td'));
     const cell = el('td');
-    cell.colSpan = 3;
+    // The note runs under the text and Auto-approve, and stops short of the switch.
+    cell.colSpan = 2;
     cell.appendChild(el('p', 'dp-note', row.disclosure));
     noteRow.appendChild(cell);
+    noteRow.appendChild(el('td', 'c'));
     info.addEventListener('click', () => {
       const on = !openNotes.has(row.id);
       if (on) openNotes.add(row.id);

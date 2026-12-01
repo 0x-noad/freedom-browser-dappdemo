@@ -429,7 +429,7 @@ test('the session log: visits, changes and the Agent switch in the pane, on the 
   await visits.locator('button').click();
   await expect(page.locator('[data-test="dapp-activity-provider"]')).toHaveCount(0);
   await expect(page.locator('[data-test="dapp-activity-clear"]')).toHaveCount(0);
-  await expect(page.locator('[data-test="dapp-open-log"]')).toHaveText('Session log');
+  await expect(page.locator('[data-test="dapp-open-log"]')).toHaveText('History');
   await page.locator('[data-test="dapp-activity"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('details-activity.png') });
 
@@ -439,7 +439,7 @@ test('the session log: visits, changes and the Agent switch in the pane, on the 
   });
   const logPage = page.locator('[data-test="dapps-log-page"]');
   await expect(logPage).toBeVisible();
-  await expect(logPage.locator('h1')).toHaveText('Session log');
+  await expect(logPage.locator('h1')).toHaveText('Activity Log');
   await expect(logPage.locator('.dp-sub')).toHaveText('Kept 90 days');
   await expect(logPage.locator('[data-test="dlog-session"]')).toHaveCount(1);
   const rows = logPage.locator('[data-test="dlog-row"]');

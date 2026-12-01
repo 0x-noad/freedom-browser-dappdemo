@@ -235,7 +235,8 @@ test('the details page: keys without values, copy, delete, Export, delete all, t
   // Its one permission, under Permissions: the Safe tag, the consent string, a switch, on, and no Auto-approve.
   const perm = page.locator('[data-test="cap-row-safe:store"]');
   await expect(perm.locator('.dp-ptag')).toHaveText('Safe');
-  await expect(perm.locator('td.t')).toHaveText('Store private data for this dApp');
+  // The row's text, then its (i).
+  await expect(perm.locator('td.t')).toHaveText('Store private data for this dAppi');
   await expect(perm.locator('[data-test="cap-switch"]')).toBeChecked();
   await expect(perm.locator('[data-test="cap-auto"]')).toHaveCount(0);
   await expect(page.locator('#d-activity')).toContainText('safe_set');

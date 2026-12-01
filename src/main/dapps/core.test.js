@@ -2862,7 +2862,7 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
         providerName: 'Swarm',
         capability: 'swarm:publish',
         method: 'swarm_publishData',
-        disclosure: 'Publishes to the Swarm network from your node, using your postage.',
+        disclosure: 'Upload files and data to the Swarm network through your node, spending your Swarm postage.',
         agent: false,
         seededByHand: false,
         autoApprove: true,

@@ -103,7 +103,7 @@
     'details.links': 'homepage, source and author links',
     'details.rows': 'Permissions: a switch per row, Auto-approve where eligible',
     'details.pause': 'Pause and Resume, for the whole dApp',
-    'details.activity': 'the Activity log: the latest visits, and Session log ↗',
+    'details.activity': 'the Activity log: the latest visits, and History ↗',
     'details.pending': 'the pending line',
     'details.safe': 'the Safe tile',
     'details.safe-locked': 'the Safe tile while locked',
@@ -561,7 +561,7 @@
             'Press **Export** and choose where to save. Press **Clear all** and confirm.',
           ],
           see: [
-            '“← All dApps”, **Session log**, “Kept 90 days”. Every session, newest first, each in its own box under its **new session** line and drawn as in the pane.',
+            '“← All dApps”, **Activity Log**, “Kept 90 days”. Every session, newest first, each in its own box under its **new session** line and drawn as in the pane.',
             'Type lists All, dApp, Change, Agent and Session, each with its colour dot; Provider lists All, Safe, Files, Swarm and Radicle, each with its icon. There is no dApp filter: the search finds a dApp by its name or its key, and a row by its text.',
             'The filters narrow the rows, and a session with nothing left is not shown; a removed dApp’s rows stay, tagged “removed”.',
             'Export writes a `.jsonl` file: one JSON object a line, each session’s line, then its visits and entries, oldest first. The log then has a “session log exported” row.',
@@ -710,12 +710,12 @@
           covers: ['details.activity'],
           open: [{ label: 'Details of Prompt lab', details: 'prompts' }],
           do: [
-            'Write a file and set a safe value from the Prompt lab, look, click a visit’s line, then press **Session log ↗**.',
+            'Write a file and set a safe value from the Prompt lab, look, click a visit’s line, then press **History ↗**.',
           ],
           see: [
             'The latest visits, newest first, in a terminal box as the session log draws them: the time, **dapp**, “visit”, the number of calls and when (“today, 14:02 to now”). The latest is open; a line opens to its calls.',
             'File writes name the file, its mark and size. Safe writes never name a key. Each call says how it was answered where that was not simply its grant: always allow, you approved, refused.',
-            'There is no filter and no Clear here: **Session log ↗** opens freedom://dapps/log in a new tab, where the whole history is.',
+            'There is no filter and no Clear here: **History ↗** opens freedom://dapps/log in a new tab, where the whole history is.',
           ],
         },
         {
@@ -1354,7 +1354,7 @@
           ],
           see: [
             'Each prompt is drawn in the dApps pane with the dApp’s header (“wants to publish”, …) and one table: Provider (the Swarm tag), Action (“Publish a file”, “Create a Feed”, “Write a Feed entry”, “Sign a chunk”, “Broadcast a message”), then what is sent (name, type, size, feed, topic), then **Auto-approve**, off.',
-            '**Reject** and **Allow**, nothing more specific. The publish Action’s (i): “Publishes to the Swarm network from your node, using your postage.”',
+            '**Reject** and **Allow**, nothing more specific. The publish Action’s (i): “Upload files and data to the Swarm network through your node, spending your Swarm postage.”',
             'A rejected one fails with 4001.',
           ],
         },
