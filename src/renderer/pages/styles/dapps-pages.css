@@ -557,9 +557,9 @@ code,
 }
 .dp-cols {
   display: grid;
-  /* The tiles' column: 510 px where the window has room, never more than
+  /* The tiles' column: 408 px where the window has room, never more than
      45% of the page, never under 340 px. */
-  grid-template-columns: minmax(340px, min(510px, 45%)) minmax(0, 1fr);
+  grid-template-columns: minmax(340px, min(408px, 45%)) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
   padding: 16px 48px 28px;
