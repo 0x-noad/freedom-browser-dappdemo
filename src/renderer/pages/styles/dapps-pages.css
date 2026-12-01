@@ -557,7 +557,9 @@ code,
 }
 .dp-cols {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
+  /* The tiles' column: 510 px where the window has room, never more than
+     45% of the page, never under 340 px. */
+  grid-template-columns: minmax(340px, min(510px, 45%)) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
   padding: 16px 48px 28px;
@@ -573,6 +575,7 @@ code,
   flex-direction: column;
   gap: 24px;
   min-width: 0;
+  container: dp-right / inline-size;
 }
 /* A tile: a provider tag, then its figure and its lines. */
 .dp-card {
@@ -924,6 +927,63 @@ code,
 /* A permission switched off: the grant is gone, the row stays, muted. */
 .dp-list tr.off td.t {
   color: var(--text-muted);
+}
+/* Narrow rows: Auto-approve drops under the permission's text, and the tag
+   and the switch stay centred beside the two lines. */
+@container dp-right (max-width: 600px) {
+  .dp-perms,
+  .dp-perms tbody {
+    display: block;
+  }
+  .dp-perms tr {
+    display: grid;
+    grid-template-columns: 100px minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .dp-perms tr[hidden] {
+    display: none;
+  }
+  .dp-perms td.p {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    width: auto;
+  }
+  .dp-perms td.t {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .dp-perms td.mid {
+    grid-column: 2;
+    grid-row: 2;
+    width: auto;
+    padding-top: 0;
+    text-align: left;
+  }
+  .dp-perms td.mid:empty {
+    display: none;
+  }
+  .dp-perms tr:has(td.mid:not(:empty)) td.t {
+    padding-bottom: 4px;
+    border-bottom: 0;
+  }
+  .dp-perms td.c {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: auto;
+  }
+  .dp-perms tr.note td:first-child {
+    grid-column: 1;
+  }
+  .dp-perms tr.note td:last-child {
+    grid-column: 2 / span 2;
+  }
 }
 /* The (i) note of the row above: no rule between them. */
 .dp-list tr:has(+ tr.note:not([hidden])) td {
