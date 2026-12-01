@@ -1770,7 +1770,7 @@ button.dapps-tile:hover {
 /* ---- the session log and a dApp's activity log (SPEC §6.12, §10.2, §10.4,
         §10.9), drawn by pages/scripts/dapp-log-view.js as a terminal:
         monospace lines on the page colour; the time is muted, the type word
-        and what it marks take the type's colour. ---- */
+        and who acted take the type's colour. ---- */
 .dapps-term {
   padding: 10px 12px;
   font-family: var(--font-mono);
@@ -1822,26 +1822,33 @@ button.dapps-tile:hover {
   padding: 0;
 }
 
-/* Each type has its colour; the row also names it with a word (.dlog-type). */
+/* Each type has its colour; the row also names it with a word (.dlog-type):
+   session (grey), settings, files, dapp, agent. */
 .dlog-row {
   --dlog-c: var(--dapp-state-grey);
 }
 
-.dlog-row[data-type='visit'] {
+.dlog-row[data-type='dapp'] {
   --dlog-c: var(--dapp-connected);
 }
 
-.dlog-row[data-type='change'] {
-  --dlog-c: var(--dapp-log-change);
+.dlog-row[data-type='settings'] {
+  --dlog-c: var(--dapp-log-settings);
+}
+
+.dlog-row[data-type='files'] {
+  --dlog-c: var(--dapp-provider-files);
 }
 
 .dlog-row[data-type='agent'] {
   --dlog-c: var(--dapp-log-agent);
 }
 
+/* The type column holds the longest word ("settings") and a space more, so
+   the line starts two characters clear of it. */
 .dlog-row-head {
   display: grid;
-  grid-template-columns: 5ch 7ch minmax(0, 1fr);
+  grid-template-columns: 5ch 9ch minmax(0, 1fr);
   column-gap: 1ch;
   width: 100%;
   padding: 0;
@@ -1873,8 +1880,13 @@ button.dlog-row-head:hover .dlog-what {
   overflow-wrap: anywhere;
 }
 
-.dlog-dapp {
+.dlog-who {
   color: var(--dlog-c);
+}
+
+/* A `dev:` dApp's "(DEV)" after its name, in the DEV tag's yellow. */
+.dlog-dev {
+  color: var(--dapp-state-yellow);
 }
 
 .dlog-dim,
@@ -1886,12 +1898,8 @@ button.dlog-row-head:hover .dlog-what {
   color: var(--dapp-state-red);
 }
 
-.dlog-tag {
-  margin-left: 1ch;
-}
-
 .dlog-detail {
-  margin: 0 0 2px 13ch;
+  margin: 0 0 2px 15ch;
   padding-left: 1ch;
   border-left: 1px solid color-mix(in srgb, var(--dlog-c) 45%, transparent);
 }

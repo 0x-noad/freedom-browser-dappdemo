@@ -162,15 +162,8 @@
       </h1>
       <p class="dp-sub">Kept 90 days</p>
       <div class="dp-toolbar">
-        <form class="dp-sbox" id="log-search-form" role="search">
-          <input class="dp-search" id="log-search" type="search" placeholder="Search…" aria-label="Search the log" data-test="log-search" />
-          <button type="submit" class="dp-btn dp-sbtn" aria-label="Search" data-test="log-search-btn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-4-4" />
-            </svg>
-          </button>
-        </form>
+        <!-- The field filters as it is typed: it has no button. -->
+        <input class="dp-search" id="log-search" type="search" placeholder="Search…" aria-label="Search the log" data-test="log-search" />
         <span id="log-filter-type-slot"></span>
         <span id="log-filter-provider-slot"></span>
         <div class="right">
@@ -193,7 +186,9 @@
           </button>
         </div>
       </div>
-      <div class="dp-sessions dlog" id="log-sessions" data-test="log-sessions"></div>
+      <!-- One window: every session, the oldest at the top, in a box that follows the
+           window's height and opens at its bottom, on the latest session. -->
+      <div class="dp-term dp-logwin dlog" id="log-sessions" role="log" aria-label="Activity log" tabindex="0" data-test="log-sessions"></div>
     </main>
 
     <script src="scripts/dapp-log-view.js"></script>

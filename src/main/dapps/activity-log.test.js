@@ -91,6 +91,52 @@ test('a session runs from the first unlock; nothing is recorded before it or wit
   expect(activity.readable()).toBe(false);
 });
 
+test('a lock or an unlock says who did it: the user, or the browser when the idle timer locked', () => {
+  activity.currentSession();
+  identityKeys._setForTests({ ...OPEN, locked: true }, { reason: 'idle' });
+  identityKeys._setForTests(OPEN);
+  identityKeys._setForTests({ ...OPEN, locked: true }, { reason: 'user' });
+  identityKeys._setForTests(OPEN);
+  // A lock that comes with no reason names no one: the view takes the likely actor.
+  identityKeys._setForTests({ ...OPEN, locked: true });
+  const rows = rowsOf('session');
+  expect(rows.map((r) => [r.event, r.by, r.reason])).toEqual([
+    ['locked', 'host', 'idle'],
+    ['unlocked', 'user', undefined],
+    ['locked', 'user', undefined],
+    ['unlocked', 'user', undefined],
+    ['locked', undefined, undefined],
+  ]);
+  expect(rows[4]).not.toHaveProperty('by');
+  // The export carries the entries as they are stored.
+  const stored = activity
+    .exportLines()
+    .map((l) => JSON.parse(l))
+    .filter((l) => l.type === 'session' && l.event === 'locked');
+  expect(stored[0]).toMatchObject({ by: 'host', reason: 'idle' });
+  expect(stored[1]).toMatchObject({ by: 'user' });
+});
+
+test('an earlier session has an end: the one recorded at a clean exit, or its last entry when it was cut short', () => {
+  activity.recordCall(NOTES, activity.openVisit(NOTES), write('a.txt'));
+  const last = activity.recordChange({ event: 'dapp-paused', dapp: NOTES });
+  activity.flush();
+  activity._reset();
+  const [now, cut] = activity.sessions();
+  // The current session is still running.
+  expect(now.end).toBeNull();
+  expect(cut.end).toBe(last.time);
+  expect(cut.end).toBeGreaterThanOrEqual(cut.start);
+  activity.endSession();
+  activity._reset();
+  const clean = activity.sessions()[1];
+  expect(clean.end).toEqual(expect.any(Number));
+  expect(clean.end).toBeGreaterThanOrEqual(clean.start);
+  // The stored session is unchanged: the export still says a cut session has no end.
+  const first = JSON.parse(activity.exportLines()[0]);
+  expect(first).toMatchObject({ type: 'session', event: 'new', end: null });
+});
+
 test('a visit with no entry is still recorded, with its start and end', () => {
   const v = activity.openVisit(NOTES);
   expect(rowsOf('visit')[0]).toMatchObject({ dapp: NOTES, end: null, actions: 0, entries: [] });

@@ -6,8 +6,12 @@
 // what main sends (src/main/dapps/activity-log.js) and decides nothing.
 //
 // The log reads as a terminal: one monospace line per row, its time, its
-// type in a word (and in the type's colour), then what happened. A visit or
-// an Agent group opens to its entries, one line each.
+// type in a word (and in the type's colour), then who acted and what they
+// did: "User: paused Swarm Radio". The type says what kind of thing happened
+// (session, settings, files, dapp, agent), never who did it; the actor leads
+// the line: User, Agent (Freedom Agent), Browser (the browser on its own) or
+// a dApp by name. A visit or an Agent group opens to its entries, one line
+// each.
 
 (function () {
   'use strict';
@@ -30,32 +34,81 @@
     }
     return `${i === 0 ? v : v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
   };
+  /** A storage figure the user set: a whole one reads "8 GB", not "8.0 GB". */
+  const fmtFigure = (n) => fmtBytes(n).replace(/\.0(?= )/, '');
   const fmtClock = (t) =>
     t
       ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
       : '';
   const fmtDateTime = (t) => (t ? new Date(t).toLocaleString() : '');
+  const fmtDate = (t) =>
+    new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   /** The "new session" line's date: 26 Nov 2026 13:58. */
-  const fmtSessionStart = (t) => {
-    if (!t) return '';
-    const d = new Date(t);
-    const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    return `${date} ${fmtClock(t)}`;
+  const fmtSessionStart = (t) => (t ? `${fmtDate(t)} ${fmtClock(t)}` : '');
+  /** An earlier session's span: "27 Nov 2026 09:12 – 11:40", the end's date too when it differs. */
+  const fmtSessionSpan = (start, end) => {
+    if (!start) return '';
+    if (!end) return fmtSessionStart(start);
+    const sameDay = fmtDate(start) === fmtDate(end);
+    return `${fmtSessionStart(start)} – ${sameDay ? fmtClock(end) : fmtSessionStart(end)}`;
   };
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const list = (items) => (Array.isArray(items) ? items.join(', ') : '');
   const versions = (d) =>
     d && (d.fromVersion || d.toVersion) ? `v${d.fromVersion || '?'} → v${d.toVersion || '?'}` : '';
 
-  // Colour is never the only sign of a type: each row names it with a word.
-  const TYPE_WORD = { visit: 'dapp', change: 'change', agent: 'agent', session: 'session' };
-  const typeOf = (row) =>
-    row.kind === 'visit' ? 'visit' : row.kind.startsWith('agent') ? 'agent' : row.kind;
+  // What the user does to stored data from the browser's own pages; every
+  // other change entry is a change to a setting, a permission or a dApp's standing.
+  const FILES_EVENTS = new Set([
+    'files-added',
+    'files-deleted',
+    'file-remarked',
+    'file-published',
+    'file-copied',
+    'safe-copied',
+    'safe-deleted',
+    'data-exported',
+    'dev-wiped',
+  ]);
+
+  /**
+   * A row's type, the word it carries: `session`, `settings`, `files`, `dapp`
+   * (a visit) or `agent` (what Freedom Agent itself did). Colour is never the
+   * only sign of a type. Freedom Agent's two switches are stored with its
+   * entries, and are the user's settings.
+   */
+  function typeOf(row) {
+    if (row.kind === 'visit') return 'dapp';
+    if (row.kind === 'session') return 'session';
+    if (row.kind === 'agent') return row.event === 'switch' ? 'settings' : 'agent';
+    if (row.kind === 'agent-conversation' || row.kind === 'agent-custody') return 'agent';
+    if (row.kind === 'change') return FILES_EVENTS.has(row.event) ? 'files' : 'settings';
+    return row.kind;
+  }
+
+  /**
+   * Who acted: `user`, `agent`, `browser` or `dapp`. An entry says so in `by`
+   * (`user`, `host`, `dapp`); one that does not is given the most likely
+   * actor of its event: a notice raised or a lock is the browser's, a
+   * relinquished capability the dApp's own, everything else the user's.
+   */
+  function actorOf(row) {
+    if (row.kind === 'visit') return 'dapp';
+    if (row.kind === 'agent-conversation' || row.kind === 'agent-custody') return 'agent';
+    if (row.kind === 'agent') return row.event === 'switch' ? 'user' : 'agent';
+    if (row.by === 'user') return 'user';
+    if (row.by === 'host') return 'browser';
+    if (row.by === 'dapp') return 'dapp';
+    if (row.kind === 'session') return row.event === 'locked' ? 'browser' : 'user';
+    if (row.event === 'notice-raised') return 'browser';
+    if (row.event === 'capability-relinquished') return 'dapp';
+    return 'user';
+  }
 
   // A call that ran under the dapp's grant says nothing more: it is the usual case.
   const VIA = {
     grant: '',
-    'always-allow': 'always allow',
+    'always-allow': 'auto-approved',
     prompt: 'you approved',
     custody: 'you approved (Agent tab)',
     wallet: 'wallet approval',
@@ -182,25 +235,13 @@
     return box;
   }
 
-  const SAFE_DELETED = {
-    value: 'a safe value deleted',
-    all: 'safe emptied',
-    'previous-build': 'safe of a previous build deleted',
-    'previous-identity': 'safe left by a previous identity deleted',
-  };
-  const EXPORTED = {
-    dapp: 'dApp data exported',
-    safe: 'safe exported',
-    'held-safe': 'safe of a previous build exported',
-    files: 'files exported',
-    log: 'session log exported',
-  };
-  const NOTICE_RAISED = {
-    update: 'update waiting',
-    missing: 'manifest found missing',
-    invalid: 'manifest found invalid',
-    'key-change': 'signing key changed',
-  };
+  // In a line's words, the place of the row's dApp: its name, "(DEV)" after a
+  // `dev:` dApp's and "(removed)" after one that is no longer added.
+  const DAPP = Object.freeze({ dapp: true });
+
+  const PROVIDER_NAME = { safe: 'Safe', files: 'Files', swarm: 'Swarm', radicle: 'Radicle' };
+  const providerName = (id) => PROVIDER_NAME[id] || id || 'a provider';
+  const CONTROL_DONE = { unseed: 'unseeded', delete: 'deleted' };
 
   /** A copied file's mark and size, in brackets: " (private, 4.6 KB)". */
   function fileFacts(d) {
@@ -208,106 +249,193 @@
     return facts.length ? ` (${facts.join(', ')})` : '';
   }
 
-  /** A change entry in words: what the user or the host did (§6.12's table of events). */
-  function changeText(row) {
+  /** A notice the browser raised about a dApp (§6.12): an update waiting, or what it found. */
+  function noticeRaised(d) {
+    const rotated = d.rotated ? ' (signing key rotated)' : '';
+    if (d.kind === 'update')
+      return ['update waiting for ', DAPP, `${versions(d) ? `, ${versions(d)}` : ''}${rotated}`];
+    if (d.kind === 'missing') return ['found the manifest of ', DAPP, ' missing'];
+    if (d.kind === 'invalid') return ['found the manifest of ', DAPP, ' invalid'];
+    if (d.kind === 'key-change') return ['found the signing key of ', DAPP, ' changed'];
+    return ['raised a notice for ', DAPP, rotated];
+  }
+
+  function safeDeleted(d) {
+    if (d.what === 'value') return ['deleted a Safe value from ', DAPP];
+    if (d.what === 'all') return ['emptied the Safe of ', DAPP];
+    if (d.what === 'previous-build') return ['deleted the Safe of a previous build of ', DAPP];
+    if (d.what === 'previous-identity')
+      return ['deleted the Safe a previous identity left for ', DAPP];
+    return ['deleted Safe data from ', DAPP];
+  }
+
+  function dataExported(d) {
+    if (d.what === 'dapp') return ['exported the data of ', DAPP];
+    if (d.what === 'safe') return ['exported the Safe of ', DAPP];
+    if (d.what === 'held-safe') return ['exported the Safe of a previous build of ', DAPP];
+    if (d.what === 'files') return ['exported files'];
+    if (d.what === 'log') return ['exported the log'];
+    return ['exported data'];
+  }
+
+  /**
+   * What a change entry's actor did (§6.12's table of events), past tense,
+   * the dApp named where it is the object: words, with `DAPP` where the
+   * dApp's name goes.
+   */
+  function changeAction(row) {
     const d = row.detail || {};
     const many = row.count > 1 ? ` (×${row.count})` : '';
+    const caps = list(d.capabilities);
+    // A file's author, when the row names one dApp.
+    const from = row.dapp ? [' from ', DAPP] : [];
+    const file = d.name || 'a file';
     switch (row.event) {
       case 'dapp-added':
-        return `added, with ${list(d.capabilities) || 'no capability'}${d.alwaysAllow?.length ? `; auto-approve for ${list(d.alwaysAllow)}` : ''}`;
+        return [
+          'added ',
+          DAPP,
+          ` with ${caps || 'no capability'}${d.alwaysAllow?.length ? `; Auto-approve on for ${list(d.alwaysAllow)}` : ''}`,
+        ];
       case 'dapp-removed':
-        return `removed${d.after === 'key-change' ? ' after the signing-key warning' : ''}; its shared files were ${d.shared === 'removed' ? 'removed too' : 'kept'}`;
+        return [
+          'removed ',
+          DAPP,
+          `${d.after === 'key-change' ? ' after the signing-key warning' : ''}; its shared files were ${d.shared === 'removed' ? 'removed too' : 'kept'}`,
+        ];
       case 'dapp-readded':
-        return 're-added after the signing-key warning; the previous build’s data was set aside';
+        return [
+          're-added ',
+          DAPP,
+          ' after the signing-key warning; the previous build’s data was set aside',
+        ];
       case 'capability-granted':
-        return `granted ${list(d.capabilities)}`;
+        return [`granted ${caps} to `, DAPP];
       case 'capability-revoked':
-        return `revoked ${list(d.capabilities)}`;
+        return [`revoked ${caps} from `, DAPP];
       case 'capability-relinquished':
-        return `gave up ${list(d.capabilities)}`;
+        return [`gave up ${caps}`];
       case 'capability-paused':
-        return `paused ${d.id}`;
+        return [`paused ${d.id} in `, DAPP];
       case 'capability-resumed':
-        return `resumed ${d.id}`;
+        return [`resumed ${d.id} in `, DAPP];
       case 'always-allow':
-        return `auto-approve turned ${d.on ? 'on' : 'off'} for ${d.id}`;
+        return [`turned Auto-approve ${d.on ? 'on' : 'off'} for ${d.id} in `, DAPP];
       case 'sheet-declined':
-        return `request declined: ${list(d.capabilities)}`;
+        return ['declined a request from ', DAPP, ` for ${caps}`];
       case 'dapp-paused':
-        return 'paused';
+        return ['paused ', DAPP];
       case 'dapp-resumed':
-        return 'resumed';
+        return ['resumed ', DAPP];
       case 'notice-raised':
-        return `${NOTICE_RAISED[d.kind] || 'notice raised'}${d.kind === 'update' && versions(d) ? `: ${versions(d)}` : ''}${d.rotated ? ' (signing key rotated)' : ''}`;
+        return noticeRaised(d);
       case 'update-approved':
-        return `update${versions(d) ? ` ${versions(d)}` : ' approved'}${d.added?.length ? `; granted ${list(d.added)}` : ''}${d.removed?.length ? `; no longer has ${list(d.removed)}` : ''}`;
+        return [
+          'approved the ',
+          DAPP,
+          ` update${versions(d) ? `, ${versions(d)}` : ''}${d.added?.length ? `; granted ${list(d.added)}` : ''}${d.removed?.length ? `; it no longer has ${list(d.removed)}` : ''}`,
+        ];
       case 'notice-declined':
-        return d.kind === 'update' ? `update declined${versions(d) ? `: ${versions(d)}` : ''}` : 'notice closed without an answer';
+        return d.kind === 'update'
+          ? ['declined the ', DAPP, ` update${versions(d) ? `, ${versions(d)}` : ''}`]
+          : ['closed a notice for ', DAPP, ' without an answer'];
       case 'notice-acknowledged':
-        return `acknowledged: the manifest is ${d.kind === 'invalid' ? 'invalid' : 'missing'}`;
+        return [`acknowledged the ${d.kind === 'invalid' ? 'invalid' : 'missing'} manifest of `, DAPP];
       case 'rotation-accepted':
-        return 'signing-key rotation accepted';
+        return ['accepted the signing-key rotation of ', DAPP];
       case 'allowance-changed':
-        return `storage allowance ${fmtBytes(d.from)} → ${fmtBytes(d.to)}${d.prompt ? ', from the storage prompt' : ''}`;
+        return [
+          `set storage allowance ${fmtFigure(d.from)} → ${fmtFigure(d.to)} for `,
+          DAPP,
+          d.prompt ? ', from the storage prompt' : '',
+        ];
       case 'pool-cap-changed':
-        return `total dApp storage ${fmtBytes(d.from)} → ${fmtBytes(d.to)}`;
+        return [`set total dApp storage ${fmtFigure(d.from)} → ${fmtFigure(d.to)}`];
       case 'safe-deleted':
-        return SAFE_DELETED[d.what] || 'safe data deleted';
+        return safeDeleted(d);
       case 'safe-copied':
-        return `a safe value copied to the clipboard${Number.isFinite(d.size) ? ` (${fmtBytes(d.size)})` : ''}`;
+        return [
+          'copied a Safe value from ',
+          DAPP,
+          Number.isFinite(d.size) ? ` (${fmtBytes(d.size)})` : '',
+        ];
       case 'data-exported':
-        return EXPORTED[d.what] || 'data exported';
+        return dataExported(d);
       case 'files-deleted':
-        return d.what === 'previous-identity'
-          ? 'files left by a previous identity deleted'
-          : `files deleted in freedom://files${many}`;
+        if (d.what === 'previous-identity') return ['deleted the files left by a previous identity'];
+        return [
+          row.count > 1 || !Number.isFinite(d.files) ? 'deleted files' : `deleted ${plural(d.files, 'file')}`,
+          ...from,
+          many,
+        ];
       case 'files-added':
-        return `files added in freedom://files${many}`;
+        return [
+          row.count > 1 || !Number.isFinite(d.files)
+            ? `added files${many}`
+            : `added ${plural(d.files, 'file')}`,
+        ];
       case 'file-remarked':
         return row.count > 1
-          ? `files re-marked in freedom://files${many}`
-          : `${d.name || 'a file'} marked ${d.mark} in freedom://files`;
+          ? ['re-marked files', ...from, many]
+          : [`marked ${file}`, ...from, ` ${d.mark}`];
       case 'file-published':
-        return `${d.name || 'a file'} published to ${d.provider === 'swarm' || !d.provider ? 'Swarm' : d.provider} from freedom://files`;
+        return [`published ${file}`, ...from, ` to ${providerName(d.provider || 'swarm')}`];
       case 'file-copied':
-        return `${d.name || 'a file'} copied to the clipboard in freedom://files${fileFacts(d)}`;
+        return [`copied ${file}`, ...from, fileFacts(d)];
       case 'provider-control':
-        return `${d.provider}: ${d.action} ${d.target || ''}`.trim();
+        return [
+          `${CONTROL_DONE[d.action] || `used ${d.action} on`} ${d.target || 'an item'} (${providerName(d.provider)}) for `,
+          DAPP,
+        ];
       case 'wallet-disconnected':
-        return 'wallet disconnected';
+        return ['disconnected the wallet from ', DAPP];
       case 'developer-setting':
-        return `development realm turned ${d.on ? 'on' : 'off'}`;
+        return [`turned the development realm ${d.on ? 'on' : 'off'}`];
       case 'dev-wiped':
-        return 'development data wiped';
+        return ['wiped development data'];
       case 'agent-control':
-        return `Freedom Agent control turned ${d.on ? 'on' : 'off'}`;
+        return [`turned Freedom Agent control ${d.on ? 'on' : 'off'} for `, DAPP];
       case 'activity-cleared':
-        return 'activity list cleared on its details page';
+        return ['cleared the activity list of ', DAPP];
       case 'log-cleared':
-        return 'log cleared';
+        return ['cleared the log'];
       default:
-        return row.event;
+        return [row.event];
     }
   }
 
-  const BY = { user: 'you', host: 'Freedom', dapp: 'the dApp' };
+  /** What Freedom Agent did in a conversation, by its entries: "read 3 shared files". */
+  function conversationAction(row) {
+    const n = { read: 0, added: 0, listed: 0 };
+    let other = 0;
+    for (const e of row.entries || []) {
+      if (e.event in n) n[e.event] += e.count || 1;
+      else other += e.count || 1;
+    }
+    const parts = [];
+    if (n.read) parts.push(`read ${plural(n.read, 'shared file')}`);
+    if (n.added) parts.push(`added ${plural(n.added, 'shared file')}`);
+    if (n.listed) parts.push(`listed shared files${n.listed > 1 ? ` (×${n.listed})` : ''}`);
+    if (other) parts.push(plural(other, 'other action'));
+    return parts.join(', ') || 'no file actions';
+  }
 
-  /** An Agent row: the marked part (in the Agent's blue) and the plain rest. */
-  function agentParts(row) {
-    if (row.kind === 'agent-conversation')
-      return { mark: 'conversation', text: plural(row.actions, 'file action') };
+  /** An Agent row: one of its two switches (the user's setting), a conversation, or a tab it held. */
+  function agentAction(row) {
+    if (row.kind === 'agent-conversation') return [conversationAction(row)];
     if (row.kind === 'agent-custody')
-      return {
-        mark: `held ${row.dapp?.name || 'a dApp'}’s tab`,
-        text: `${plural(row.entries.length, 'prompt')} answered`,
-      };
+      return ['held the ', DAPP, ` tab, ${plural((row.entries || []).length, 'prompt')} answered`];
     if (row.event === 'switch')
-      return {
-        mark: '',
-        text: `shared ${row.detail?.switch === 'add' ? 'add' : 'read'} ${row.detail?.on ? 'on' : 'off'}`,
-        by: 'you',
-      };
-    return { mark: '', text: row.event };
+      return [
+        `turned "Agent can ${row.detail?.switch === 'add' ? 'add' : 'read'} shared files" ${row.detail?.on ? 'on' : 'off'}`,
+      ];
+    return [row.event];
+  }
+
+  /** The identity unlocked or locked; a lock by the idle timer says so. */
+  function sessionAction(row) {
+    if (row.event !== 'locked') return ['unlocked your identity'];
+    return [`locked your identity${row.reason === 'idle' ? ' (idle)' : ''}`];
   }
 
   /** The day of a visit as a details page names it: today, yesterday, or "26 Nov". */
@@ -321,27 +449,102 @@
   }
 
   /**
-   * A visit in words: its calls, and how long it ran ("to now" while it is
-   * open). `withDay` names the day and the start too ("today, 14:02 to now"),
-   * for a list that is not under a session's own date line.
+   * A visit in words: its calls, then when it ran, from its start "to now"
+   * while it is open ("21 calls, 14:02 to now"). `withDay` names the day too
+   * ("today, 14:02 to now"), for a list that is not under a session's own
+   * date line.
    */
   function visitParts(row, { withDay = false } = {}) {
     const span =
-      row.end === null ? 'to now' : row.end === row.time ? '' : `to ${fmtClock(row.end)}`;
-    const visits = row.folded ? `${plural(row.visits, 'more visit')} · ` : '';
-    const when = withDay ? `${dayWord(row.time)}, ${fmtClock(row.time)}${span ? ` ${span}` : ''}` : span;
-    return { text: `${visits}${plural(row.actions, 'call')}`, dim: when };
+      row.end === null ? ' to now' : row.end === row.time ? '' : ` to ${fmtClock(row.end)}`;
+    const visits = row.folded ? `${plural(row.visits, 'more visit')}, ` : '';
+    return {
+      text: `${visits}${plural(row.actions, 'call')},`,
+      dim: `${withDay ? `${dayWord(row.time)}, ` : ''}${fmtClock(row.time)}${span}`,
+    };
+  }
+
+  const WHO = { user: 'User', agent: 'Agent', browser: 'Browser' };
+
+  /**
+   * A row as its line reads: its type, who acted (`who`: words, or `DAPP`),
+   * what they did (`action`: words, with `DAPP` where the dApp's name goes)
+   * and a muted tail (`dim`, a visit's times). `visitWord` stands for the
+   * dApp's name on a visit, for a list where every row is the same dApp's.
+   */
+  function rowParts(row, opts = {}) {
+    const type = typeOf(row);
+    const actor = actorOf(row);
+    let who = actor === 'dapp' ? [DAPP] : [WHO[actor]];
+    let action;
+    let dim = '';
+    if (row.kind === 'visit') {
+      const v = visitParts(row, opts);
+      if (opts.visitWord) who = [opts.visitWord];
+      action = [v.text];
+      dim = v.dim;
+    } else if (row.kind === 'session') action = sessionAction(row);
+    else if (row.kind === 'change') action = changeAction(row);
+    else action = agentAction(row);
+    return { type, actor, who, action, dim };
+  }
+
+  /** The row's dApp as a line names it: its name and, in brackets, what marks it. */
+  function dappWords(row, { removedMark = true } = {}) {
+    const d = row.dapp;
+    if (!d) return { name: 'a dApp', dev: false, removed: false };
+    return {
+      name: d.name || d.key,
+      dev: d.realm === 'dev' || String(d.key || '').startsWith('dev:'),
+      // The row that says the dApp was removed needs no second "removed".
+      removed: removedMark && d.added === false && row.event !== 'dapp-removed',
+    };
+  }
+
+  /** A line's words as plain text: "Prompt lab (DEV)" where the dApp is named. */
+  function plainWords(parts, row) {
+    return parts
+      .map((p) => {
+        if (p !== DAPP) return p;
+        const d = dappWords(row);
+        return `${d.name}${d.dev ? ' (DEV)' : ''}${d.removed ? ' (removed)' : ''}`;
+      })
+      .join('');
+  }
+
+  /** A row's whole line in words, as it is read and searched: "User: paused Swarm Radio". */
+  function rowText(row, opts = {}) {
+    const p = rowParts(row, opts);
+    return `${plainWords(p.who, row)}: ${plainWords(p.action, row)}${p.dim ? ` ${p.dim}` : ''}`;
+  }
+
+  /** Appends a line's words to `into`: plain text, and the dApp's name with its key behind it. */
+  function appendWords(into, parts, row) {
+    for (const p of parts) {
+      if (p !== DAPP) {
+        if (p) into.appendChild(document.createTextNode(p));
+        continue;
+      }
+      const d = dappWords(row);
+      const name = el('span', 'dlog-name', d.name);
+      if (row.dapp) name.title = row.dapp.added === false ? `${row.dapp.key} (removed)` : row.dapp.key;
+      into.appendChild(name);
+      // §10.8: a `dev:` dApp is marked wherever it is named; in a log line, in words.
+      if (d.dev) into.append(document.createTextNode(' '), el('span', 'dlog-dev', '(DEV)'));
+      if (d.removed) into.append(document.createTextNode(' '), el('span', 'dlog-dim', '(removed)'));
+    }
   }
 
   const MARK_CLOSED = '▸';
   const MARK_OPEN = '▾';
 
-  /** One row of the session log (§10.2): its time, its type by word and colour, and what happened. */
+  /** One row of the session log (§10.2): its time, its type by word and colour, who acted and what they did. */
   function rowElement(row, opts = {}) {
-    const type = typeOf(row);
+    const { type, actor, who, action, dim } = rowParts(row, opts);
     const li = el('li', 'dlog-row');
     li.dataset.type = type;
     li.dataset.kind = row.kind;
+    li.dataset.actor = actor;
     li.dataset.test = 'dlog-row';
     if (row.dapp?.key) li.dataset.dapp = row.dapp.key;
     if (row.kind === 'visit') li.dataset.visit = row.id;
@@ -349,41 +552,18 @@
     const head = el(expandable ? 'button' : 'div', 'dlog-row-head');
     head.appendChild(el('span', 'dlog-time', fmtClock(row.time)));
     head.firstChild.title = fmtDateTime(row.time);
-    head.appendChild(el('span', 'dlog-type', TYPE_WORD[type] || type));
+    head.appendChild(el('span', 'dlog-type', type));
     const what = el('span', 'dlog-what');
     const marker = expandable ? el('span', 'dlog-marker', MARK_CLOSED) : null;
-    let text = '';
-    let dim = '';
-    let markText = '';
-    if (type === 'agent') {
-      const parts = agentParts(row);
-      markText = parts.mark;
-      text = parts.text;
-      dim = parts.by ? `· ${parts.by}` : '';
-    } else if (row.kind === 'visit') ({ text, dim } = visitParts(row, opts));
-    else if (type === 'change') {
-      text = changeText(row);
-      dim = `· ${BY[row.by] || row.by}`;
-    } else if (type === 'session') text = row.event === 'locked' ? 'identity locked' : 'identity unlocked';
-    // A dApp's own activity log names no dApp: each of its rows is marked "visit".
-    const named = Boolean(row.dapp) && type !== 'agent' && !(opts.visitWord && row.kind === 'visit');
-    if (named) markText = row.dapp.name || row.dapp.key;
-    else if (row.kind === 'visit') markText = opts.visitWord || '';
-    if (marker || markText) {
-      // The marked part takes the type's colour: the dapp's name, or what the Agent held.
-      const mark = el('span', 'dlog-dapp');
-      if (marker) mark.append(marker, document.createTextNode(' '));
-      mark.appendChild(document.createTextNode(markText));
-      if (named) mark.title = row.dapp.added === false ? `${row.dapp.key} (removed)` : row.dapp.key;
-      what.appendChild(mark);
-      if (named) {
-        // §10.8: a `dev:` dapp carries the DEV tag wherever it is shown.
-        if (row.dapp.realm === 'dev') what.appendChild(el('span', 'dapps-dev-tag dlog-tag', 'DEV'));
-        if (row.dapp.added === false) what.appendChild(el('span', 'dlog-dim dlog-tag', 'removed'));
-      }
-      what.appendChild(document.createTextNode(' '));
-    }
-    what.appendChild(el('span', 'dlog-text', text));
+    // The actor leads the line, in the type's colour.
+    const lead = el('span', 'dlog-who');
+    if (marker) lead.append(marker, document.createTextNode(' '));
+    appendWords(lead, who, row);
+    lead.appendChild(document.createTextNode(':'));
+    what.append(lead, document.createTextNode(' '));
+    const text = el('span', 'dlog-text');
+    appendWords(text, action, row);
+    what.appendChild(text);
     if (dim) {
       what.appendChild(document.createTextNode(' '));
       what.appendChild(el('span', 'dlog-dim', dim));
@@ -434,20 +614,11 @@
 
   /**
    * Everything a row says, for the log page's search (§10.9): its type word,
-   * its dApp's name and key, the row's own text and its entries' lines.
+   * its dApp's name and key, the row's own line and its entries' lines.
    */
   function rowSearchText(row) {
-    const type = typeOf(row);
-    const parts = [TYPE_WORD[type] || type];
+    const parts = [typeOf(row), rowText(row)];
     if (row.dapp) parts.push(row.dapp.name, row.dapp.key);
-    if (type === 'agent') {
-      const a = agentParts(row);
-      parts.push(a.mark, a.text, a.by);
-    } else if (row.kind === 'visit') {
-      const v = visitParts(row);
-      parts.push(v.text, v.dim);
-    } else if (type === 'change') parts.push(changeText(row), BY[row.by] || row.by);
-    else if (type === 'session') parts.push(row.event === 'locked' ? 'identity locked' : 'identity unlocked');
     for (const e of row.entries || []) parts.push(entrySearchText(e));
     return parts.filter(Boolean).join(' ').toLowerCase();
   }
@@ -472,29 +643,67 @@
     return words.every((w) => text.includes(w));
   }
 
+  /** A session's rows, oldest first: those the filter passes, or one line saying there are none. */
+  function sessionRows(view, opts) {
+    const rows = view.rows.filter((r) => rowMatches(r, opts.filter));
+    const ol = el('ol', 'dlog-rows');
+    for (const r of rows) ol.appendChild(rowElement(r, { ...opts, provider: opts.filter?.provider || '' }));
+    if (!rows.length)
+      ol.appendChild(el('li', 'dlog-none', opts.filter ? 'nothing matches' : 'nothing has happened yet'));
+    return ol;
+  }
+
   /**
-   * One session: its "New session" line with the date and time of its first
+   * One session: its "new session" line with the date and time of its first
    * unlock, then its rows, oldest first.
+   *
+   * `collapsed` draws an earlier session as the log page keeps it (§10.9):
+   * one line, "▸ session 27 Nov 2026 09:12 – 11:40", that opens to its rows
+   * in place and closes again. `open` says whether it starts open;
+   * `onSessionToggle(view, on)` hears each change.
    */
   function sessionElement(view, opts = {}) {
     const box = el('section', 'dlog-session');
     box.dataset.test = 'dlog-session';
     box.dataset.session = view.id;
-    const head = el('div', 'dlog-new');
-    head.dataset.test = 'dlog-new-session';
-    head.appendChild(el('span', 'dlog-new-rule', '──'));
-    head.appendChild(el('b', 'dlog-new-word', 'new session'));
-    head.appendChild(el('span', 'dlog-new-time', fmtSessionStart(view.start)));
-    head.lastChild.title = fmtDateTime(view.start);
-    box.appendChild(head);
-    const rows = view.rows.filter((r) => rowMatches(r, opts.filter));
-    const ol = el('ol', 'dlog-rows');
-    for (const r of rows) ol.appendChild(rowElement(r, { ...opts, provider: opts.filter?.provider || '' }));
-    if (!rows.length) {
-      const none = el('li', 'dlog-none', opts.filter ? 'nothing matches' : 'nothing has happened yet');
-      ol.appendChild(none);
+    if (!opts.collapsed) {
+      const head = el('div', 'dlog-new');
+      head.dataset.test = 'dlog-new-session';
+      head.appendChild(el('span', 'dlog-new-rule', '──'));
+      head.appendChild(el('b', 'dlog-new-word', 'new session'));
+      head.appendChild(el('span', 'dlog-new-time', fmtSessionStart(view.start)));
+      head.lastChild.title = fmtDateTime(view.start);
+      box.append(head, sessionRows(view, opts));
+      return box;
     }
-    box.appendChild(ol);
+    const head = el('button', 'dlog-past');
+    head.type = 'button';
+    head.dataset.test = 'dlog-past-session';
+    const marker = el('span', 'dlog-marker', MARK_CLOSED);
+    head.append(
+      marker,
+      document.createTextNode(' '),
+      el('b', 'dlog-past-word', 'session'),
+      document.createTextNode('  '),
+      el('span', 'dlog-past-time', fmtSessionSpan(view.start, view.end))
+    );
+    head.title = view.end ? `${fmtDateTime(view.start)} to ${fmtDateTime(view.end)}` : fmtDateTime(view.start);
+    box.appendChild(head);
+    let rows = null;
+    const set = (on) => {
+      box.dataset.open = String(on);
+      head.setAttribute('aria-expanded', String(on));
+      marker.textContent = on ? MARK_OPEN : MARK_CLOSED;
+      // Drawn when first opened: a long history stays one line a session.
+      if (on && !rows) rows = box.appendChild(sessionRows(view, opts));
+      if (rows) rows.hidden = !on;
+    };
+    set(Boolean(opts.open));
+    head.addEventListener('click', () => {
+      const on = head.getAttribute('aria-expanded') !== 'true';
+      set(on);
+      if (opts.onSessionToggle) opts.onSessionToggle(view, on);
+    });
     return box;
   }
 
@@ -503,11 +712,14 @@
     rowElement,
     rowMatches,
     rowSearchText,
+    rowText,
+    typeOf,
+    actorOf,
     entriesTable,
-    changeText,
     fmtBytes,
     fmtClock,
     fmtDateTime,
+    fmtSessionSpan,
   };
   if (typeof window !== 'undefined') window.DappLogView = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

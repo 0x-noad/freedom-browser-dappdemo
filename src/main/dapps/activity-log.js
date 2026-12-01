@@ -13,6 +13,11 @@
  * dropping: every call is counted. Entries are kept 90 days. A store another
  * recovery phrase encrypted is dropped (§6.11).
  *
+ * These are the stored types, and the export's. The views name five kinds of
+ * line from them (session, settings, files, dapp, agent) and lead each with
+ * who acted, which `by` says where it is known: `user`, `host` (the browser
+ * on its own) or `dapp` (src/renderer/pages/scripts/dapp-log-view.js).
+ *
  * No entry holds content, and a Safe entry never holds a key name.
  */
 
@@ -66,11 +71,26 @@ function watch() {
   app.on?.('before-quit', endSession);
 }
 
-function onIdentity(st) {
+/**
+ * Who locked or unlocked the identity. An unlock is always the user's; a
+ * lock is the idle timer's (`by: 'host'`, `reason: 'idle'`) or the user's.
+ * A lock that comes with no reason names no one.
+ */
+function sessionActor(locked, reason) {
+  if (!locked) return { by: 'user' };
+  if (reason === 'idle') return { by: 'host', reason: 'idle' };
+  return reason === 'user' ? { by: 'user' } : {};
+}
+
+function onIdentity(st, info = {}) {
   sync();
   if (!session) return;
   if (lastLocked !== null && Boolean(st.locked) !== lastLocked)
-    push({ type: 'session', event: st.locked ? 'locked' : 'unlocked' });
+    push({
+      type: 'session',
+      event: st.locked ? 'locked' : 'unlocked',
+      ...sessionActor(Boolean(st.locked), info?.reason),
+    });
   lastLocked = Boolean(st.locked);
 }
 
@@ -575,7 +595,15 @@ function viewOf(s) {
     });
   }
   rows.sort((a, b) => a.time - b.time);
-  return { id: s.id, start: s.start, end: s.end, current, rows };
+  return { id: s.id, start: s.start, end: current ? s.end : endOf(s), current, rows };
+}
+
+/** When an earlier session ended: its recorded end, or the last thing it holds when it was cut short. */
+function endOf(s) {
+  if (s.end) return s.end;
+  const visits = s.visits.reduce((t, v) => Math.max(t, v.end || v.start), 0);
+  const groups = (s.groups || []).reduce((t, g) => Math.max(t, g.end || g.start), 0);
+  return Math.max(s.start, lastTime(s.entries), visits, groups);
 }
 
 /** The current session (§10.2), and whether an earlier one is kept. */

@@ -12,6 +12,7 @@ const {
   importVault,
   unlockVault,
   lockVault,
+  onVaultEvent,
   isUnlocked,
   getMnemonic,
   changePassword,
@@ -249,6 +250,22 @@ describe('vault', () => {
       // (importVault + unlockVault, ~800ms each on slower hardware) plus the
       // 200ms wait, so ~1.8s total. The 100ms auto-lock window above still
       // carries the assertion; this only stops the test flaking on slow VMs.
+    }, 5000);
+
+    test('a lock listener hears why: idle for the timer, user for every other lock', async () => {
+      await importVault(tempDir, 'password123', TEST_MNEMONIC);
+      const reasons = [];
+      const off = onVaultEvent('lock', (reason) => reasons.push(reason));
+      try {
+        await unlockVault(tempDir, 'password123', 0);
+        lockVault();
+        await unlockVault(tempDir, 'password123', 100);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(isUnlocked()).toBe(false);
+        expect(reasons).toEqual(['user', 'idle']);
+      } finally {
+        off();
+      }
     }, 5000);
 
     test('does not auto-lock when timeout is 0', async () => {

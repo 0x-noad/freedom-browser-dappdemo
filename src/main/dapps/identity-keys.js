@@ -115,19 +115,20 @@ function deriveFromVault() {
   return true;
 }
 
-function emitChange() {
-  emitter.emit('changed', getState());
+/** Listeners hear the state and, for a lock, why (`{ reason: 'idle' | 'user' }`): the log names who locked (§6.12). */
+function emitChange(info = {}) {
+  emitter.emit('changed', getState(), info);
 }
 
 function onUnlock() {
   if (deriveFromVault()) emitChange();
 }
 
-function onLock() {
+function onLock(reason) {
   // §8.1: the safe key leaves memory; the files key stays until exit.
   forget('safe');
   state.locked = true;
-  emitChange();
+  emitChange({ reason: reason === 'idle' ? 'idle' : 'user' });
 }
 
 function onDelete() {
@@ -200,11 +201,12 @@ function onChange(fn) {
 /**
  * Tests: stand in for the vault. `{ exists, sealed, locked, keyring? }`
  * (a different `keyring` is a different recovery phrase) or null for the
- * real one; listeners hear the change.
+ * real one; listeners hear the change, with `info` as a lock would give it
+ * (`{ reason: 'idle' }`).
  */
-function _setForTests(override) {
+function _setForTests(override, info) {
   testOverride = override ? { ...override } : null;
-  emitChange();
+  emitChange(info);
 }
 
 /** Tests: forget everything (the stub's keys come back on demand). */

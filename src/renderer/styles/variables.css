@@ -20,9 +20,10 @@
   --dapp-state-red: #ef4444;
   --dapp-state-grey: #9ca3af;
   --dapp-connected: var(--dapp-state-purple);
-  /* SPEC.md §10.2: the session log's rows for changes are beige (the shade is
-     the host's); Freedom Agent's rows use the Agent's blue of §10.1. */
-  --dapp-log-change: #d9c29a;
+  /* SPEC.md §10.2: the session log's rows for settings (its changes) are beige
+     (the shade is the host's); Freedom Agent's rows use the Agent's blue of
+     §10.1. */
+  --dapp-log-settings: #d9c29a;
   --dapp-log-agent: var(--dapp-state-blue);
   /* The session log's own ground: the page colour under the sidebar's rows. */
   --dapp-term-bg: #1f2020;
@@ -150,7 +151,7 @@
   --modal-bg: #ffffff;
   --menu-bg: #ffffff;
   --danger: #d93025;
-  --dapp-log-change: #8a6a2f;
+  --dapp-log-settings: #8a6a2f;
   --dapp-term-bg: #f8f9fa;
   --hover: rgba(0, 0, 0, 0.04);
   --dapp-text-strong: #202124;

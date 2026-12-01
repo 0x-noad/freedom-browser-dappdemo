@@ -26,6 +26,8 @@
   // `log` is never a dapp key: every name carries its suffix and every other
   // key its scheme (§10.9).
   const LOG_ROUTE = 'log';
+  // False until the log page has drawn its box since it was last shown.
+  let logOpened = false;
 
   const show = (view) => {
     for (const id of ['no-identity', 'unlock', 'launcher', 'details', 'log'])
@@ -54,6 +56,7 @@
     const onLog = encodedKey === LOG_ROUTE;
     currentKey = encodedKey && !onLog ? decodeURIComponent(encodedKey) : null;
     show(onLog ? 'log' : currentKey ? 'details' : 'launcher');
+    if (!onLog) logOpened = false;
     if (currentKey) loadDetails({ openRemove: intent === 'remove' });
     else if (onLog) loadLog();
     else loadLauncher();
@@ -914,15 +917,22 @@
 
   const logFilter = { type: '', provider: '', search: '' };
   const logExpanded = new Set();
+  // Earlier sessions the user opened; the latest is always open.
+  const logOpenSessions = new Set();
+  // Whether the box is at its bottom: it then stays there as lines arrive and
+  // as the window changes height.
+  let logPinned = true;
+  const logAtBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 24;
   let logSessions = [];
   let logDropdowns = null;
 
   const LOG_TYPES = [
     { value: '', label: 'All' },
-    { value: 'visit', label: 'dApp', dot: 'visit' },
-    { value: 'change', label: 'Change', dot: 'change' },
-    { value: 'agent', label: 'Agent', dot: 'agent' },
     { value: 'session', label: 'Session', dot: 'session' },
+    { value: 'settings', label: 'Settings', dot: 'settings' },
+    { value: 'files', label: 'Files', dot: 'files' },
+    { value: 'dapp', label: 'dApp', dot: 'dapp' },
+    { value: 'agent', label: 'Agent', dot: 'agent' },
   ];
   const LOG_PROVIDERS = [
     { value: 'safe', label: 'Safe' },
@@ -945,6 +955,12 @@
     ];
   }
 
+  /** A filter or the search changed: the box goes back to its bottom, and to its default once none is set. */
+  function logFilterChanged() {
+    if (!logFilter.type && !logFilter.provider && !logFilter.search) logOpenSessions.clear();
+    renderLog({ toBottom: true });
+  }
+
   function ensureLogDropdowns() {
     if (logDropdowns) return logDropdowns;
     const { dropdown } = kit();
@@ -954,7 +970,7 @@
       test: 'log-filter-type',
       onChange: (v) => {
         logFilter.type = v;
-        renderLog();
+        logFilterChanged();
       },
     });
     const provider = dropdown({
@@ -963,7 +979,7 @@
       test: 'log-filter-provider',
       onChange: (v) => {
         logFilter.provider = v;
-        renderLog();
+        logFilterChanged();
       },
     });
     $('log-filter-type-slot').replaceWith(type.root);
@@ -972,29 +988,45 @@
     return logDropdowns;
   }
 
-  /** Every session the store holds, newest first, each drawn as the pane draws it. */
-  function renderLog() {
+  /**
+   * The whole log in one box (§10.9), sessions oldest at the top. The latest
+   * is open under its "new session" line; each earlier one is a line that
+   * opens in place. Under a filter or a search the sessions with a matching
+   * line are open with those lines only, and the others are left out. The box
+   * keeps to its bottom as lines arrive, unless the user has scrolled up.
+   */
+  function renderLog({ toBottom = false } = {}) {
     const { el } = kit();
     const filtering = Boolean(logFilter.type || logFilter.provider || logFilter.search);
     const box = $('log-sessions');
+    const atBottom = logAtBottom(box);
+    const top = box.scrollTop;
+    // Main sends the sessions newest first.
+    const latest = logSessions[0];
     const shown = logSessions
-      // While a filter is set a session with nothing to show is left out.
       .filter((s) => !filtering || s.rows.some((r) => logView().rowMatches(r, logFilter)))
-      .map((s) => {
-        const wrap = el('div', 'dp-term');
-        wrap.appendChild(
-          logView().sessionElement(s, {
-            filter: filtering ? logFilter : null,
-            expanded: (row) => logExpanded.has(`${s.id}/${row.id}`),
-            onToggle: (row, on) =>
-              on ? logExpanded.add(`${s.id}/${row.id}`) : logExpanded.delete(`${s.id}/${row.id}`),
-          })
-        );
-        return wrap;
-      });
+      .reverse()
+      .map((s) =>
+        logView().sessionElement(s, {
+          filter: filtering ? logFilter : null,
+          collapsed: s !== latest,
+          open: filtering || logOpenSessions.has(s.id),
+          onSessionToggle: (view, on) => {
+            // What is opened under a filter is not kept once it is cleared.
+            if (filtering) return;
+            if (on) logOpenSessions.add(view.id);
+            else logOpenSessions.delete(view.id);
+          },
+          expanded: (row) => logExpanded.has(`${s.id}/${row.id}`),
+          onToggle: (row, on) =>
+            on ? logExpanded.add(`${s.id}/${row.id}`) : logExpanded.delete(`${s.id}/${row.id}`),
+        })
+      );
     box.replaceChildren(...shown);
     if (!shown.length)
-      box.appendChild(el('p', 'dp-none', logSessions.length ? 'Nothing matches' : 'Nothing is logged yet'));
+      box.appendChild(el('p', 'dlog-none', logSessions.length ? 'Nothing matches' : 'Nothing is logged yet'));
+    logPinned = toBottom || atBottom;
+    box.scrollTop = logPinned ? box.scrollHeight : top;
   }
 
   async function loadLog() {
@@ -1004,7 +1036,9 @@
     const dd = ensureLogDropdowns();
     dd.provider.set(logFilter.provider);
     logFilter.provider = dd.provider.value;
-    renderLog();
+    // The page opens at the bottom of its box, on the latest session.
+    renderLog({ toBottom: !logOpened });
+    logOpened = true;
   }
 
   function wire() {
@@ -1034,15 +1068,18 @@
       e.preventDefault();
       location.hash = '';
     });
-    // The search matches as it is typed; its button (and Enter) does the same.
-    const search = () => {
+    // The box follows the window's height; at its bottom it stays there.
+    $('log-sessions').addEventListener('scroll', (e) => {
+      logPinned = logAtBottom(e.currentTarget);
+    });
+    window.addEventListener('resize', () => {
+      const box = $('log-sessions');
+      if (logOpened && logPinned) box.scrollTop = box.scrollHeight;
+    });
+    // The search filters as it is typed: it has no button.
+    $('log-search').addEventListener('input', () => {
       logFilter.search = $('log-search').value;
-      renderLog();
-    };
-    $('log-search').addEventListener('input', search);
-    $('log-search-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      search();
+      logFilterChanged();
     });
     // §10.9: the store as JSON lines, to a file the user picks; not gated by the lock.
     $('log-export').addEventListener('click', () => api().dappsLogExport());
@@ -1056,6 +1093,7 @@
         return;
       await api().dappsLogClear();
       logExpanded.clear();
+      logOpenSessions.clear();
       loadLog();
     });
     window.addEventListener('hashchange', route);

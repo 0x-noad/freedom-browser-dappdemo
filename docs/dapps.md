@@ -988,6 +988,105 @@ stage 3 section above, this is what the page does now.
   file-name list with it; the Windows and Linux formats are written as their
   platforms document them and have not been run.
 
+## After the hands-on pass (2026-12-01): the activity log
+
+Asked for by the owner after using the build; where this differs from the
+sections above (the three views of the store, the terminal drawing, the
+session log page), this is what the log does now. The store, its entries'
+`type` (`dapp`, `change`, `agent`, `session`) and the export are unchanged:
+the wording and the five types below are the drawing's
+(`src/renderer/pages/scripts/dapp-log-view.js`), in all three places.
+
+- **The line.** Time, a type word, then **who: action**:
+  `14:40  settings   User: paused Swarm Radio`. `rowParts` gives a row its
+  type, its actor and its words; `rowText` is the whole line as text (what
+  the search reads and the unit tests pin); `rowElement` draws it. No line
+  says "change" and none ends with "· you": the actor leads.
+- **Who** (`actorOf`, `data-actor` on the row) is one of four: `User`,
+  `Agent` (Freedom Agent), `Browser` (the browser on its own: a notice it
+  raised, an idle lock) or the dApp by name. An entry's `by` says it (`user`,
+  `host`, `dapp`); an entry without one takes the likely actor of its event:
+  a notice raised or a lock is the browser's, a relinquished capability the
+  dApp's own (`Field Notes: gave up files:read`), everything else the user's.
+- **Type** (`typeOf`, `data-type` on the row, the word in `.dlog-type`) is
+  what kind of thing happened, never who did it:
+  - `session`: the identity unlocked or locked.
+  - `settings`: every change entry that is not a `files` one (a dApp added,
+    removed, paused, resumed, re-added; a capability granted, revoked,
+    relinquished, paused, resumed; Auto-approve; a request declined; a notice
+    raised and its answers; an allowance or the total storage; the developer
+    setting; a wallet disconnected; a provider control; the per-dApp Agent
+    control; the log cleared), and **Freedom Agent's two switches**. Those are
+    still stored as `agent` entries (`event: 'switch'`) and exported so; the
+    drawing files them as the user's settings:
+    `User: turned "Agent can read shared files" on`.
+  - `files`: what the user does to stored data from the browser's pages
+    (`FILES_EVENTS`): files added, deleted, re-marked, published, copied; a
+    Safe value copied or deleted, a Safe emptied; data exported (a dApp's, a
+    Safe's, files, the log); development data wiped.
+  - `dapp`: a visit, `▸ Field Notes: 21 calls, 14:02 to now`. On a details
+    page, where every row is that dApp's, the word "visit" stands for the
+    name: `▸ visit: 3 calls, today, 14:02 to now`.
+  - `agent`: what Freedom Agent itself did, by its entries:
+    `▸ Agent: read 3 shared files` (reads, adds and listings are counted
+    apart), or `▸ Agent: held the Field Notes tab, 2 prompts answered`.
+- **Colours.** The type word and the actor take the type's colour:
+  `session` grey, `settings` the beige `change` had (`--dapp-log-settings`,
+  the token `--dapp-log-change` renamed, in `variables.css` and
+  `pages/styles/theme.css`), `files` the Files provider's
+  (`--dapp-provider-files`), `dapp` `--dapp-connected`, `agent`
+  `--dapp-log-agent`.
+- **A dApp in a line** is its name with its key as the title. A `dev:` dApp's
+  name is followed by `(DEV)` as text in `--dapp-state-yellow` (`.dlog-dev`):
+  there is no DEV chip in a log line. One that is no longer added is followed
+  by a muted `(removed)`, except on the row that says it was removed.
+- **Columns.** `.dlog-row-head` is `5ch 9ch 1fr` (it was `5ch 7ch 1fr`): the
+  type column holds "settings" and the message starts two characters further
+  right, in both sheets (`styles/dapps.css`, `pages/styles/dapps-pages.css`).
+  A visit's opened lines are indented to match (`.dlog-detail`, 15ch).
+- **Opened lines** of a visit or an Agent group are as they were (method,
+  target, size, outcome), except that a call answered by Auto-approve reads
+  "auto-approved" where it read "always allow". The stored `via` is still
+  `always-allow`.
+- **Who locked.** The vault tells its lock listeners why
+  (`lockVault(reason)`: `idle` from the auto-lock timer, `user` otherwise),
+  `identity-keys.js` passes it on with its change, and the session entry
+  keeps it: `by: 'host', reason: 'idle'` or `by: 'user'`; an unlock is
+  `by: 'user'`. They read `Browser: locked your identity (idle)`,
+  `User: locked your identity`, `User: unlocked your identity`. An older
+  entry without `by` reads `Browser: locked your identity`, and is not said
+  to be idle.
+- **The log page is one window.** `#log-sessions` is one terminal box
+  (`.dp-term.dp-logwin`) that holds every session, oldest at the top. The
+  page is as tall as the window (`.dp-main.dp-log`: a column of `100vh`, at
+  least 560 px), the box takes what is left under the toolbar down to the
+  bottom padding and scrolls inside itself, so the page does not scroll for
+  the log. It opens at its bottom and stays there as lines arrive and as the
+  window changes height, unless the user has scrolled up.
+  - The latest session is open under its `── new session <date time>` line.
+    Each earlier one is one line, `▸ session  27 Nov 2026 09:12 – 11:40`
+    (`sessionElement`'s `collapsed`; `fmtSessionSpan`: the end's date too
+    when it differs), which opens to its rows in place and closes again; its
+    rows are drawn when it is first opened. `activity.sessions()` gives an
+    earlier session that was cut short the time of the last thing it holds
+    as its `end`; the stored session and the export still have `null`.
+  - Under a search or a filter, each session with a matching line is open
+    with those lines only and the others are left out. Clearing it returns
+    to the default: the latest open, the rest a line each, at the bottom.
+  - **Search** has no button: the field filters as it is typed. **Type** is
+    All, Session, Settings, Files, dApp, Agent, each with its dot;
+    **Provider** is as it was. "← All dApps", the title, "Kept 90 days",
+    **Export** and **Clear all** are as they were.
+- **Where this differs from the specification:** SPEC §6.12 has four types
+  and files a switch of Freedom Agent's with the Agent's entries; the log
+  shows five, splits the changes into `settings` and `files`, and shows the
+  switches as the user's settings. §6.12 gives `by` to change entries only:
+  session entries carry it too, with `reason`. §10.2 colours rows by three
+  types and gives the Agent's blue to its switches. §10.8's DEV tag is the
+  text "(DEV)" in a log line. §10.9 lists the sessions newest first, each
+  under its New session line: they run oldest first in one box, and an
+  earlier one is a single line until it is opened.
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in

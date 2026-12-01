@@ -52,7 +52,7 @@ html {
   --success: #3fb950;
   --warn: #d29922;
   /* SPEC.md §10.1, §10.2: purple is "a dapp, connected" on every dApps surface; the
-     session log's changes are beige and Freedom Agent's rows the Agent's blue. The
+     session log's settings rows are beige and Freedom Agent's rows the Agent's blue. The
      state colours have fixed values, the same in both themes; yellow is also the
      DEV tag's (§10.8). */
   --dapp-connected: #8b5cf6;
@@ -61,7 +61,7 @@ html {
   --dapp-state-orange: #f97316;
   --dapp-state-red: #ef4444;
   --dapp-state-grey: #9ca3af;
-  --dapp-log-change: #d9c29a;
+  --dapp-log-settings: #d9c29a;
   --dapp-log-agent: #3b82f6;
   /* The dApps pages (freedom://dapps, freedom://files): each provider's muted
      colour for its tag, the same in both themes as the state colours are; the
@@ -253,7 +253,7 @@ html[data-theme='light'] {
   --warn: #9a6700;
   --dapp-connected: #8b5cf6;
   --dapp-state-yellow: #eab308;
-  --dapp-log-change: #8a6a2f;
+  --dapp-log-settings: #8a6a2f;
   --dapp-log-agent: #3b82f6;
   --dapp-term-bg: #f8f9fa;
   --dapp-quote-bar: rgba(0, 0, 0, 0.3);

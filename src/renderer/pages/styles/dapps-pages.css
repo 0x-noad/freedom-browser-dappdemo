@@ -44,8 +44,24 @@ code,
 .dp-main {
   padding: 48px;
 }
+/* The log page is as tall as the window: its terminal box takes what is left
+   under the toolbar, down to the page's bottom padding, and scrolls inside
+   itself. Below the minimum the page scrolls instead. */
 .dp-main.dp-log {
+  display: flex;
+  flex-direction: column;
   max-width: 1000px;
+  height: 100vh;
+  min-height: 560px;
+}
+.dp-main.dp-log > * {
+  flex-shrink: 0;
+}
+.dp-main.dp-log .dp-back {
+  align-self: flex-start;
+}
+.dp-main.dp-log .dp-search {
+  max-width: 300px;
 }
 .dp-h1 {
   margin: 0 0 8px;
@@ -122,25 +138,6 @@ code,
 }
 .dp-search:focus {
   border-color: var(--accent);
-}
-/* A search field with its button attached (the session log). */
-.dp-sbox {
-  display: inline-flex;
-  flex: 1;
-  max-width: 300px;
-  margin: 0;
-}
-.dp-sbox .dp-search {
-  max-width: none;
-  min-width: 0;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.dp-btn.dp-sbtn {
-  padding: 0 12px;
-  margin-left: -1px;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
 }
 
 /* ---- buttons ---- */
@@ -1460,11 +1457,14 @@ code,
   border-radius: 50%;
   background: var(--dapp-state-grey);
 }
-.dp-menu-dot[data-type='visit'] {
+.dp-menu-dot[data-type='dapp'] {
   background: var(--dapp-connected);
 }
-.dp-menu-dot[data-type='change'] {
-  background: var(--dapp-log-change);
+.dp-menu-dot[data-type='settings'] {
+  background: var(--dapp-log-settings);
+}
+.dp-menu-dot[data-type='files'] {
+  background: var(--dapp-provider-files);
 }
 .dp-menu-dot[data-type='agent'] {
   background: var(--dapp-log-agent);
@@ -1762,7 +1762,7 @@ td[data-who='agent'] .dp-mini.glyph {
 
 /* ---- the session log and a dApp's activity log (SPEC §6.12, §10.2, §10.4, §10.9),
         drawn by pages/scripts/dapp-log-view.js as a terminal: monospace lines, the
-        time muted, the type word and what it marks in the type's colour. The same
+        time muted, the type word and who acted in the type's colour. The same
         rules as the chrome's (styles/dapps.css), on this palette. ---- */
 .dp-term {
   padding: 10px 12px;
@@ -1770,8 +1770,39 @@ td[data-who='agent'] .dp-mini.glyph {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-.dp-term + .dp-term {
-  margin-top: 16px;
+/* freedom://dapps/log: the whole log in one box of the window's height, the
+   oldest session at the top and the newest at the bottom, where it opens. */
+.dp-term.dp-logwin {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.dlog-session + .dlog-session {
+  margin-top: 6px;
+}
+/* An earlier session, one line that opens to its rows in place. */
+.dlog-past {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  /* Its two spaces after "session" are kept; the line does not wrap. */
+  white-space: pre;
+  cursor: pointer;
+}
+.dlog-past:hover .dlog-past-time {
+  text-decoration: underline;
+}
+.dlog-past-word {
+  font-weight: 600;
+  color: var(--text);
+}
+.dlog-session[data-open='true'] > .dlog-past {
+  margin-bottom: 4px;
 }
 .dlog {
   font-family: var(--font-mono);
@@ -1794,26 +1825,37 @@ td[data-who='agent'] .dp-mini.glyph {
   margin: 0;
   padding: 0;
 }
-/* Each type has its colour; the row also names it with a word (.dlog-type). */
+/* Each type has its colour; the row also names it with a word (.dlog-type):
+   session (muted), settings, files, dapp, agent. */
 .dlog-type,
-.dlog-dapp {
+.dlog-who {
   color: var(--text-muted);
 }
-.dlog-row[data-type='visit'] .dlog-type,
-.dlog-row[data-type='visit'] .dlog-dapp {
+.dlog-row[data-type='dapp'] .dlog-type,
+.dlog-row[data-type='dapp'] .dlog-who {
   color: var(--dapp-connected);
 }
-.dlog-row[data-type='change'] .dlog-type,
-.dlog-row[data-type='change'] .dlog-dapp {
-  color: var(--dapp-log-change);
+.dlog-row[data-type='settings'] .dlog-type,
+.dlog-row[data-type='settings'] .dlog-who {
+  color: var(--dapp-log-settings);
+}
+.dlog-row[data-type='files'] .dlog-type,
+.dlog-row[data-type='files'] .dlog-who {
+  color: var(--dapp-provider-files);
 }
 .dlog-row[data-type='agent'] .dlog-type,
-.dlog-row[data-type='agent'] .dlog-dapp {
+.dlog-row[data-type='agent'] .dlog-who {
   color: var(--dapp-log-agent);
 }
+/* A `dev:` dApp's "(DEV)" after its name, in the DEV tag's yellow. */
+.dlog-row .dlog-dev {
+  color: var(--dapp-state-yellow);
+}
+/* The type column holds the longest word ("settings") and a space more, so
+   the line starts two characters clear of it. */
 .dlog-row-head {
   display: grid;
-  grid-template-columns: 5ch 7ch minmax(0, 1fr);
+  grid-template-columns: 5ch 9ch minmax(0, 1fr);
   column-gap: 1ch;
   width: 100%;
   padding: 0;
@@ -1843,11 +1885,8 @@ button.dlog-row-head:hover .dlog-what {
 .dlog-bad {
   color: var(--dapp-state-red);
 }
-.dlog-tag {
-  margin-left: 1ch;
-}
 .dlog-detail {
-  margin: 0 0 2px 13ch;
+  margin: 0 0 2px 15ch;
   padding-left: 1ch;
   border-left: 1px solid color-mix(in srgb, var(--dapp-connected) 45%, transparent);
 }
