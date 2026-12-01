@@ -752,29 +752,22 @@ test('the log page is one window: the latest session open at the bottom, earlier
   expect(latestRows).toBeGreaterThanOrEqual(82);
   await expect(rows.last().locator('.dlog-what')).toHaveText('User: resumed Filler 79 (removed)');
 
-  // The box follows the window: it ends at the page's bottom padding, scrolls
-  // inside itself, and the page does not scroll for it. It opens at its bottom.
+  // The box is a fixed 560 px tall whatever the window's height: it scrolls
+  // inside itself and opens at its bottom.
   const measure = () =>
     page.evaluate(() => {
       const el = document.querySelector('[data-test="log-sessions"]');
-      const r = el.getBoundingClientRect();
-      const pad = parseFloat(getComputedStyle(document.getElementById('log')).paddingBottom);
       return {
-        height: Math.round(r.height),
-        gapBelow: Math.round(window.innerHeight - r.bottom - pad),
+        height: Math.round(el.getBoundingClientRect().height),
         scrolls: el.scrollHeight > el.clientHeight + 100,
         fromBottom: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
-        pageScrolls: document.documentElement.scrollHeight > window.innerHeight,
         inner: window.innerHeight,
         overflow: getComputedStyle(el).overflowY,
       };
     });
   const first = await measure();
-  expect(first).toMatchObject({ gapBelow: 0, scrolls: true, pageScrolls: false, overflow: 'auto' });
+  expect(first).toMatchObject({ height: 560, scrolls: true, overflow: 'auto' });
   expect(first.fromBottom).toBeLessThanOrEqual(1);
-  expect(first.height).toBeGreaterThan(150);
-  await expect(rows.last()).toBeInViewport();
-  await expect(past.first()).not.toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('log-page-one-window.png') });
   const size = await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   const resize = (dy) =>
@@ -785,18 +778,11 @@ test('the log page is one window: the latest session open at the bottom, earlier
   await resize(-100);
   await expect.poll(async () => (await measure()).inner).toBe(first.inner - 100);
   const shorter = await measure();
-  expect(shorter).toMatchObject({ gapBelow: 0, scrolls: true, pageScrolls: false });
-  expect(Math.abs(shorter.height - (first.height - 100))).toBeLessThanOrEqual(1);
-  // Still on its newest line: a shorter window does not push the bottom out of view.
+  expect(shorter).toMatchObject({ height: 560, scrolls: true });
+  // Still on its newest line.
   expect(shorter.fromBottom).toBeLessThanOrEqual(1);
-  await expect(rows.last()).toBeInViewport();
-  await resize(60);
-  await expect.poll(async () => (await measure()).inner).toBe(first.inner + 60);
-  const taller = await measure();
-  expect(taller).toMatchObject({ gapBelow: 0, pageScrolls: false });
-  expect(Math.abs(taller.height - (first.height + 60))).toBeLessThanOrEqual(1);
   await resize(0);
-  await expect.poll(async () => Math.abs((await measure()).height - first.height)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => (await measure()).inner).toBe(first.inner);
 
   // It stays at the bottom as lines arrive, unless the user has scrolled up.
   await window.locator('[data-test="dapps-header-settings"]').click();

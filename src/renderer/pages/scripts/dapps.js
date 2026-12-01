@@ -660,22 +660,54 @@
     return box;
   }
 
-  /** providers/radicle.md §9.2: the repositories this dApp seeded, each with Unseed. */
+  /**
+   * providers/radicle.md §9.2: the repositories this dApp seeded, a terminal
+   * line each as the Swarm tile's publishes are: the id cut short, then
+   * `[copy | unseed]` at the right edge.
+   */
   function radicleTile(d, sec) {
-    const { shorten } = kit();
+    const { el, shorten, termLink } = kit();
     const box = tileBox('radicle', 'Radicle');
     const seeds = sec.radicle?.seeds || [];
     box.appendChild(line('Seeded', seeds.length ? String(seeds.length) : '-', { test: 'radicle-seeded' }));
+    if (!seeds.length) return box;
+    const term = termBox('radicle-term');
     for (const rid of seeds) {
-      const unseed = act('Unseed', null, async () => {
-        await api().dappsRadicleUnseed(d.key, rid);
-        loadDetails();
+      const row = el('div', 'dp-pline');
+      row.dataset.test = 'radicle-seed';
+      const left = el('span', 'dp-pline-l');
+      const ref = el('span', 'dp-ref', shorten(rid, 14, 4));
+      ref.title = rid;
+      left.appendChild(ref);
+      const copy = termLink('copy', {
+        test: 'radicle-seed-copy',
+        label: 'Copy the repository id',
+        onClick: async () => {
+          try {
+            await api().copyText(String(rid));
+            copy.textContent = 'copied';
+            setTimeout(() => {
+              copy.textContent = 'copy';
+            }, 1200);
+          } catch {
+            /* the clipboard refused: the id is whole in the line's title */
+          }
+        },
       });
-      const row = line(shorten(rid, 14, 4), unseed, { test: 'radicle-seed' });
-      row.firstChild.classList.add('mono');
-      row.firstChild.title = rid;
-      box.appendChild(row);
+      const unseed = termLink('unseed', {
+        test: 'radicle-seed-unseed',
+        label: `Stop seeding ${rid}`,
+        onClick: async () => {
+          await api().dappsRadicleUnseed(d.key, rid);
+          loadDetails();
+        },
+      });
+      const right = el('span', 'dp-pline-r');
+      right.appendChild(termActions(copy, unseed));
+      row.append(left, right);
+      term.appendChild(row);
     }
+    box.appendChild(term);
     return box;
   }
 

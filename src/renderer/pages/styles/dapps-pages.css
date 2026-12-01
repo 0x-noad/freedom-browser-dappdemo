@@ -44,15 +44,12 @@ code,
 .dp-main {
   padding: 48px;
 }
-/* The log page is as tall as the window: its terminal box takes what is left
-   under the toolbar, down to the page's bottom padding, and scrolls inside
-   itself. Below the minimum the page scrolls instead. */
+/* The log page: its terminal box is a fixed 560 px tall and scrolls inside
+   itself; the page scrolls when the window is shorter than that. */
 .dp-main.dp-log {
   display: flex;
   flex-direction: column;
   max-width: 1000px;
-  height: 100vh;
-  min-height: 560px;
 }
 .dp-main.dp-log > * {
   flex-shrink: 0;
@@ -1770,11 +1767,12 @@ td[data-who='agent'] .dp-mini.glyph {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-/* freedom://dapps/log: the whole log in one box of the window's height, the
+/* freedom://dapps/log: the whole log in one box of a fixed height, the
    oldest session at the top and the newest at the bottom, where it opens. */
 .dp-term.dp-logwin {
-  flex: 1 1 0;
-  min-height: 0;
+  flex: none;
+  box-sizing: border-box;
+  height: 560px;
   overflow-y: auto;
 }
 .dlog-session + .dlog-session {
