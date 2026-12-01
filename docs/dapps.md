@@ -944,7 +944,7 @@ stage 3 section above, this is what the page does now.
     on while neither group is set); a heading **Author**, then each author
     with a row here, by name, as the Author dropdown listed them
     (`author:<key>`); a heading **Location**, then **Private**, **Swarm**,
-    **Radicle** with the column's icons and tints and **This device**
+    **Radicle** with the column's icons and tints and **Files (shared)** (the first of them reads **Files (private)**)
     (`place:private|swarm|radicle|device`). One author and one place can be
     on together, each group single-choice; the item that is on clears its
     group; All clears both (`kit.pickFilter`, pure). The button reads

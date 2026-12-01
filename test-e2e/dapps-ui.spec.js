@@ -816,7 +816,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await filter.click();
   const menu = filesPage.locator('.dp-menu');
   const choices = menu.locator('.dp-menu-i');
-  await expect(choices).toHaveText(['All', 'Files check', 'Private', 'Swarm', 'Radicle', 'This device']);
+  await expect(choices).toHaveText(['All', 'Files check', 'Files (private)', 'Swarm', 'Radicle', 'Files (shared)']);
   // The menu in order: All, the Author heading and its authors, the Location
   // heading and its places.
   const AUTHOR = `author:${key}`;
@@ -856,10 +856,10 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(menu.locator('[role="group"]')).toHaveCount(2);
   await expect(menu.locator('[role="group"][aria-label="Author"] .dp-menu-i')).toHaveText(['Files check']);
   await expect(menu.locator('[role="group"][aria-label="Location"] .dp-menu-i')).toHaveText([
-    'Private',
+    'Files (private)',
     'Swarm',
     'Radicle',
-    'This device',
+    'Files (shared)',
   ]);
   await expect(menu.locator('[role="menuitemradio"]')).toHaveCount(6);
   await headings.first().click();
@@ -889,8 +889,8 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await choice('place:private').click();
   await expect(menu).toHaveCount(0);
   await expect(filter).toHaveAttribute('aria-expanded', 'false');
-  await expect(filter).toHaveText('FilterFiles check · Private');
-  await expect(filter.locator('.v')).toHaveText('Files check · Private');
+  await expect(filter).toHaveText('FilterFiles check · Files (private)');
+  await expect(filter.locator('.v')).toHaveText('Files check · Files (private)');
   await expect(filter).toHaveAttribute('data-author', key);
   await expect(filter).toHaveAttribute('data-place', 'private');
   await expect(rows).toHaveCount(1);
@@ -903,7 +903,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   // Each group is single-choice: another place takes the first one's.
   await choice('place:device').click();
   await expect(menu).toHaveCount(0);
-  await expect(filter).toHaveText('FilterFiles check · This device');
+  await expect(filter).toHaveText('FilterFiles check · Files (shared)');
   await expect(filter).toHaveAttribute('data-place', 'device');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('shared-check.json');
@@ -932,7 +932,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await choice('place:private').click();
   await filter.click();
   await choice(AUTHOR).click();
-  await expect(filter).toHaveText('FilterPrivate');
+  await expect(filter).toHaveText('FilterFiles (private)');
   await expect(filter).toHaveAttribute('data-author', '');
   await expect(filter).toHaveAttribute('data-place', 'private');
   await expect(rows).toHaveCount(1);
@@ -940,7 +940,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   // All clears both, and is the one checked while nothing is set.
   await filter.click();
   await choice(AUTHOR).click();
-  await expect(filter).toHaveText('FilterFiles check · Private');
+  await expect(filter).toHaveText('FilterFiles check · Files (private)');
   await filter.click();
   await choice('').click();
   await expect(menu).toHaveCount(0);
@@ -1514,16 +1514,16 @@ test('files: Add is green; a row’s Copy puts the file on the clipboard; Publis
   // With an author too: the user's one file is on this device, and the
   // dApp's shared one; neither of the user's is private.
   await pick('author:user');
-  await expect(filter).toHaveText('FilterYou · This device');
+  await expect(filter).toHaveText('FilterYou · Files (shared)');
   await expect(filter).toHaveAttribute('data-author', 'user');
   await expect(filter).toHaveAttribute('data-place', 'device');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('mine.txt');
   await pick('place:private');
-  await expect(filter).toHaveText('FilterYou · Private');
+  await expect(filter).toHaveText('FilterYou · Files (private)');
   await expect(rows).toHaveCount(0);
   await pick(`author:${key}`);
-  await expect(filter).toHaveText('FilterFiles check · Private');
+  await expect(filter).toHaveText('FilterFiles check · Files (private)');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('p.txt');
   await pick('');
@@ -1805,10 +1805,10 @@ test('files: the repositories a dApp seeded are folders (name, author, Location,
     'All',
     'Files check',
     'Radicle check',
-    'Private',
+    'Files (private)',
     'Swarm',
     'Radicle',
-    'This device',
+    'Files (shared)',
   ]);
   await expect(filesPage.locator('.dp-menu .dp-menu-h')).toHaveText(['Author', 'Location']);
   await expect(filesPage.locator('.dp-menu [role="group"][aria-label="Author"] .dp-menu-i')).toHaveText([
@@ -1850,11 +1850,11 @@ test('files: the repositories a dApp seeded are folders (name, author, Location,
   await expect(filter).toHaveAttribute('data-place', 'radicle');
   await shows(2, 0);
   await pick('place:device');
-  await expect(filter).toHaveText('FilterRadicle check · This device');
+  await expect(filter).toHaveText('FilterRadicle check · Files (shared)');
   await shows(0, 0);
   await expect(filesPage.locator('#files-empty-text')).toHaveText('No file matches');
   await pick(`author:${filesKey}`);
-  await expect(filter).toHaveText('FilterFiles check · This device');
+  await expect(filter).toHaveText('FilterFiles check · Files (shared)');
   await shows(0, 1);
   await pick('place:radicle');
   await shows(0, 0);

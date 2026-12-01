@@ -184,19 +184,23 @@
       .sort((a, b) => a.label.localeCompare(b.label));
   }
 
-  /** The Filter's places: each with the column's own icon, then This device. */
+  /**
+   * The Filter's places: each with the column's own icon. The two that are
+   * only on this device are named by their mark: Files (private) and, last,
+   * Files (shared).
+   */
   function placeOptions() {
     const { PLACES } = kit();
     return [
       ...Object.entries(PLACES).map(([id, p]) => ({
         value: `place:${id}`,
-        label: p.label,
+        label: id === 'private' ? 'Files (private)' : p.label,
         icon: p.icon,
         provider: p.provider,
         tone: p.tone,
         on: id === placeFilter,
       })),
-      { value: 'place:device', label: 'This device', on: placeFilter === 'device' },
+      { value: 'place:device', label: 'Files (shared)', on: placeFilter === 'device' },
     ];
   }
 
