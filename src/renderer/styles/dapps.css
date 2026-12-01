@@ -1769,8 +1769,9 @@ button.dapps-tile:hover {
 
 /* ---- the session log and a dApp's activity log (SPEC §6.12, §10.2, §10.4,
         §10.9), drawn by pages/scripts/dapp-log-view.js as a terminal:
-        monospace lines on the page colour; the time is muted, the type word
-        and who acted take the type's colour. ---- */
+        monospace lines on the page colour; the time and who acted are
+        muted, the label after them takes its kind's colour and the action
+        is in the text ink. ---- */
 .dapps-term {
   padding: 10px 12px;
   font-family: var(--font-mono);
@@ -1822,8 +1823,8 @@ button.dapps-tile:hover {
   padding: 0;
 }
 
-/* Each type has its colour; the row also names it with a word (.dlog-type):
-   session (grey), settings, files, dapp, agent. */
+/* Each kind of label has its colour (.dlog-label): Session (grey), Settings,
+   Files, Safe, and a dApp's name on a dApp's own row. */
 .dlog-row {
   --dlog-c: var(--dapp-state-grey);
 }
@@ -1840,16 +1841,17 @@ button.dapps-tile:hover {
   --dlog-c: var(--dapp-provider-files);
 }
 
-.dlog-row[data-type='agent'] {
-  --dlog-c: var(--dapp-log-agent);
+.dlog-row[data-type='safe'] {
+  --dlog-c: var(--dapp-provider-safe);
 }
 
-/* The type column holds the longest word ("settings") and a space more, so
-   the line starts two characters clear of it. */
+/* The first column is the time and who acted, of a fixed width: the actor's
+   track holds the longest word ("Browser") and a space more, so every label
+   starts at the same place, three characters clear of it. */
 .dlog-row-head {
   display: grid;
-  grid-template-columns: 5ch 9ch minmax(0, 1fr);
-  column-gap: 1ch;
+  grid-template-columns: 5ch 8ch minmax(0, 1fr);
+  column-gap: 2ch;
   width: 100%;
   padding: 0;
   border: 0;
@@ -1867,12 +1869,13 @@ button.dlog-row-head:hover .dlog-what {
   text-decoration: underline;
 }
 
-.dlog-time {
+.dlog-time,
+.dlog-actor {
   color: var(--muted);
 }
 
-.dlog-type {
-  color: var(--dlog-c);
+.dlog-actor {
+  white-space: nowrap;
 }
 
 .dlog-what {
@@ -1880,7 +1883,7 @@ button.dlog-row-head:hover .dlog-what {
   overflow-wrap: anywhere;
 }
 
-.dlog-who {
+.dlog-label {
   color: var(--dlog-c);
 }
 
@@ -1898,8 +1901,9 @@ button.dlog-row-head:hover .dlog-what {
   color: var(--dapp-state-red);
 }
 
+/* A visit's or an Agent row's opened lines, indented under the second column. */
 .dlog-detail {
-  margin: 0 0 2px 15ch;
+  margin: 0 0 2px 16ch;
   padding-left: 1ch;
   border-left: 1px solid color-mix(in srgb, var(--dlog-c) 45%, transparent);
 }

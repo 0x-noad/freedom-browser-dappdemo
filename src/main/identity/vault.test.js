@@ -252,17 +252,17 @@ describe('vault', () => {
       // carries the assertion; this only stops the test flaking on slow VMs.
     }, 5000);
 
-    test('a lock listener hears why: idle for the timer, user for every other lock', async () => {
+    test('a lock listener hears why: idle for the timer, with the limit that ran out; user for every other lock', async () => {
       await importVault(tempDir, 'password123', TEST_MNEMONIC);
       const reasons = [];
-      const off = onVaultEvent('lock', (reason) => reasons.push(reason));
+      const off = onVaultEvent('lock', (...args) => reasons.push(args));
       try {
         await unlockVault(tempDir, 'password123', 0);
         lockVault();
         await unlockVault(tempDir, 'password123', 100);
         await new Promise((resolve) => setTimeout(resolve, 200));
         expect(isUnlocked()).toBe(false);
-        expect(reasons).toEqual(['user', 'idle']);
+        expect(reasons).toEqual([['user'], ['idle', 100]]);
       } finally {
         off();
       }

@@ -847,6 +847,8 @@
         id: v.id,
         time: v.start,
         end: v.end,
+        // Who was using the dApp: the user, or Freedom Agent on a tab it held.
+        by: v.by,
         dapp: { key: d.key, name: d.name },
         folded: v.folded,
         visits: v.visits,
@@ -854,7 +856,7 @@
         entries: v.entries,
       };
       const li = logView().rowElement(row, {
-        visitWord: 'visit',
+        visitWord: 'Visit',
         withDay: true,
         newestFirst: true,
         expanded: () => activityOpen.has(v.id),
@@ -947,7 +949,7 @@
 
   // ---- freedom://dapps/log (§10.9; R2-18A) ---------------------------------------
 
-  const logFilter = { type: '', provider: '', search: '' };
+  const logFilter = { type: '', who: '', search: '' };
   const logExpanded = new Set();
   // Earlier sessions the user opened; the latest is always open.
   const logOpenSessions = new Set();
@@ -963,33 +965,20 @@
     { value: 'session', label: 'Session', dot: 'session' },
     { value: 'settings', label: 'Settings', dot: 'settings' },
     { value: 'files', label: 'Files', dot: 'files' },
+    { value: 'safe', label: 'Safe', dot: 'safe' },
     { value: 'dapp', label: 'dApp', dot: 'dapp' },
-    { value: 'agent', label: 'Agent', dot: 'agent' },
   ];
-  const LOG_PROVIDERS = [
-    { value: 'safe', label: 'Safe' },
-    { value: 'files', label: 'Files' },
-    { value: 'swarm', label: 'Swarm' },
-    { value: 'radicle', label: 'Radicle' },
+  // Who acted, as the first column says it.
+  const LOG_WHO = [
+    { value: '', label: 'All' },
+    { value: 'user', label: 'User' },
+    { value: 'agent', label: 'Agent' },
+    { value: 'browser', label: 'Browser' },
   ];
-
-  /** All, the four providers, and any other the log's entries name. */
-  function providerOptions() {
-    const known = new Set(LOG_PROVIDERS.map((p) => p.value));
-    const extra = new Set();
-    for (const s of logSessions)
-      for (const r of s.rows)
-        for (const e of r.entries || []) if (e.provider && !known.has(e.provider)) extra.add(e.provider);
-    return [
-      { value: '', label: 'All' },
-      ...LOG_PROVIDERS.map((p) => ({ ...p, icon: p.value === 'safe' ? 'lock' : p.value === 'files' ? 'folder' : p.value, provider: p.value })),
-      ...[...extra].sort().map((id) => ({ value: id, label: id, icon: id === 'wallet' ? 'wallet' : 'other', provider: id })),
-    ];
-  }
 
   /** A filter or the search changed: the box goes back to its bottom, and to its default once none is set. */
   function logFilterChanged() {
-    if (!logFilter.type && !logFilter.provider && !logFilter.search) logOpenSessions.clear();
+    if (!logFilter.type && !logFilter.who && !logFilter.search) logOpenSessions.clear();
     renderLog({ toBottom: true });
   }
 
@@ -1005,18 +994,18 @@
         logFilterChanged();
       },
     });
-    const provider = dropdown({
-      key: 'Provider',
-      options: providerOptions,
-      test: 'log-filter-provider',
+    const who = dropdown({
+      key: 'Who',
+      options: () => LOG_WHO,
+      test: 'log-filter-who',
       onChange: (v) => {
-        logFilter.provider = v;
+        logFilter.who = v;
         logFilterChanged();
       },
     });
     $('log-filter-type-slot').replaceWith(type.root);
-    $('log-filter-provider-slot').replaceWith(provider.root);
-    logDropdowns = { type, provider };
+    $('log-filter-who-slot').replaceWith(who.root);
+    logDropdowns = { type, who };
     return logDropdowns;
   }
 
@@ -1029,7 +1018,7 @@
    */
   function renderLog({ toBottom = false } = {}) {
     const { el } = kit();
-    const filtering = Boolean(logFilter.type || logFilter.provider || logFilter.search);
+    const filtering = Boolean(logFilter.type || logFilter.who || logFilter.search);
     const box = $('log-sessions');
     const atBottom = logAtBottom(box);
     const top = box.scrollTop;
@@ -1065,9 +1054,7 @@
     const sessions = (await api().dappsLogSessions()) || [];
     if (location.hash.replace(/^#/, '') !== LOG_ROUTE) return;
     logSessions = sessions;
-    const dd = ensureLogDropdowns();
-    dd.provider.set(logFilter.provider);
-    logFilter.provider = dd.provider.value;
+    ensureLogDropdowns();
     // The page opens at the bottom of its box, on the latest session.
     renderLog({ toBottom: !logOpened });
     logOpened = true;

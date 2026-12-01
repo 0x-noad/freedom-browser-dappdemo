@@ -1087,6 +1087,113 @@ the wording and the five types below are the drawing's
   under its New session line: they run oldest first in one box, and an
   earlier one is a single line until it is opened.
 
+### Later the same day: the agreed line layout
+
+The owner agreed a different layout for the line; it replaces **The line**,
+**Who**, **Type**, **Colours**, **Columns** and the wording of **Who
+locked** above, and the Type and Provider dropdowns of the log page. The
+store's types, the three places and the one shared drawing are as they were.
+
+```
+▸ session  27 Nov 2026 09:12 – 11:40
+── new session  1 Dec 2026 13:58 ──
+13:58  User      Session: Identity unlocked
+13:59  Browser   Settings: Update waiting for Ledger Lite, v1.2.0 → v1.3.0
+14:01  User      Settings: Approved the Ledger Lite update, v1.2.0 → v1.3.0
+14:02  User      ▸ Field Notes: 21 calls, 14:02 to now
+14:05  User      Settings: Added Prompt lab (DEV) with safe:store, files:own
+14:12  User      Settings: "Agent can read shared files" turned on
+14:14  Agent     ▸ Files: Read 3 shared files
+14:20  User      Safe: Value copied from Field Notes' safe (41 B)
+14:25  User      Files: Published s.json to Swarm
+14:31  Browser   Session: Identity locked (15 min idle)
+15:10  Agent     ▸ Field Notes: 4 calls, 15:10 to 15:12
+```
+
+- **Two columns.** The first is the time and the actor, both in the muted
+  ink (`.dlog-time`, `.dlog-actor`); the second (`.dlog-what`) is a coloured
+  label (`.dlog-label`), a colon, and the action in the text ink
+  (`.dlog-text`). There is no type column and no `.dlog-type` or `.dlog-who`.
+  `.dlog-row-head` is `5ch 8ch 1fr` with a `2ch` gap in both sheets: the
+  actor starts 7 characters from the time's start and every label 17, as the
+  lines above are spaced. Opened lines are indented under the second column
+  (`.dlog-detail`, 16ch and its rule).
+- **The actor** (`actorOf`, `actorWord`, `data-actor`) is `User`, `Agent` or
+  `Browser`, never a dApp. An entry's `by` says it (`user`, `host`); one
+  without takes the likely actor of its event, as before.
+- **The label** (`typeOf`, `data-type`, which the Type filter reads) says
+  what kind of thing the line is:
+  - `Session` (grey): the identity unlocked or locked.
+  - `Settings` (beige, `--dapp-log-settings`): every change entry that is
+    not one below, and Freedom Agent's two switches.
+  - `Files` (`--dapp-provider-files`): files added, deleted, re-marked,
+    published, copied; data exported (a dApp's, files, the log);
+    development data wiped; and what Freedom Agent itself did with shared
+    files, by `Agent`. There is no `agent` label.
+  - `Safe` (`--dapp-provider-safe`): everything done to a Safe from the
+    browser's pages (`isSafeEvent`): a value copied or deleted, a Safe
+    emptied or exported, and the previous-build and previous-identity ones.
+  - **The dApp's name** (purple, `--dapp-connected`; `data-type="dapp"`) on
+    a dApp's own row: a visit, a capability it gave up
+    (`Field Notes: Gave up files:read`), and the tab of its that the Agent
+    held (`Agent  ▸ Field Notes: Held the tab, 2 prompts answered`). On a
+    details page, where every row is that dApp's, the label is the word
+    `Visit` in the same colour: `▸ Visit: 3 calls, today, 14:02 to now`.
+- **Only these are coloured:** the label, `(DEV)` after a dev dApp's name
+  (yellow, as before) and `refused` / `failed` in an opened line (red, as
+  before). `(removed)` and a visit's times stay muted; the colon, the `▸`
+  marker and a dApp named in an action are in the text ink.
+- **The action starts with a capital** and is worded as the lines above:
+  "Paused Swarm Radio", "Auto-approve turned on for swarm:publish in Field
+  Notes", "Total dApp storage set 8 GB → 32 GB", "Storage allowance set
+  1 GB → 2 GB for Field Notes", "Development realm turned on", "Freedom
+  Agent control turned off for Field Notes". An event of a later build that
+  the drawing does not know is shown by its id, as it is.
+- **A Safe is named by its dApp in the possessive:** "Value copied from
+  Field Notes' safe (41 B)", "Value deleted from Field Notes' safe", "Field
+  Notes' safe emptied", "Field Notes' safe exported", "Field Notes'
+  previous-build safe deleted", "Field Notes' previous-identity safe
+  deleted", "Field Notes' previous-build safe exported". `'s` after a name
+  that does not end in s, a bare `'` after one that does (`possessive`).
+  `(DEV)` and `(removed)` go after the word "safe": "Value copied from
+  Prompt lab's safe (DEV) (41 B)".
+- **Who was using a dApp.** A visit's actor is the one who was using the
+  dApp: `User`, or `Agent` when the visit ran on a tab Freedom Agent held.
+  Main decides it (`visitBy` in `activity-log.js`) and sends it with the
+  row (`by` on a visit, in the session views and in a details page's
+  list): the Agent's when any call of the visit was answered under custody
+  (`via: 'custody'`); with no such call, when the Agent held the tab as the
+  visit opened and no call of it was answered anywhere else. For that last
+  case a visit opened on a held tab is stored with `agent: true` (and
+  exported so); a visit stored before the field is the user's unless it has
+  a custody call. A capability a dApp gave up takes the actor of the visit
+  it happened in: the entry is still stored `by: 'dapp'`, now with `visit`,
+  the id of that visit, and main sends `visitBy` with the row; an entry
+  without one is the user's.
+- **Idle lock.** An idle lock is stored with the idle limit that ran out
+  (`idleMs` on the session entry, beside `by: 'host', reason: 'idle'`): the
+  vault passes its auto-lock timeout to its lock listeners,
+  `identity-keys.js` passes it on, and the line reads "Identity locked
+  (15 min idle)", in hours when it is whole hours ("1 h idle"). An entry
+  stored without it reads "Identity locked (idle)". The others read
+  "Identity locked" and "Identity unlocked".
+- **The log page's filters.** **Type** is All, Session, Settings, Files,
+  Safe, dApp, each with its label's dot, and filters on the label: dApp is
+  every row a dApp's name labels. There is no Agent choice: the Agent's
+  rows are under Files, and the tab it held under dApp. **Who** (All, User,
+  Agent, Browser) filters on the actor column and stands where **Provider**
+  stood; the Provider filter is gone, with its code (`rowMatches` no longer
+  reads `provider`, and an opened visit shows all its calls). The two work
+  together and with the search, which also reads the actor's word. The
+  Export never used a filter: it writes the whole store.
+- **The box** of the log page is a fixed 560 px tall since `de490fcc`,
+  whatever the window's height (it was as tall as the window above).
+- **Where this differs from the specification,** beyond what is listed
+  above: §6.12 has no `idleMs` on a session entry, no `agent` on a visit and
+  no `visit` on a change entry; §10.2 has no actor column and no Safe
+  label; §10.9 offers filters by dApp, by type and by provider, where the
+  page has Type (by label), Who and the search.
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in

@@ -51,10 +51,10 @@
     'pane.summary': 'three figures; the first and the third open their pages',
     'pane.sections': 'five collapsible headers, kept per profile',
     'pane.sealed': 'the unlock screen alone, until the first unlock',
-    'pane.log': 'the Session log section: each line its time, its type, then who: action',
+    'pane.log': 'the Session log section: each line its time and who acted, then Label: action',
     'log.page': 'freedom://dapps/log: the whole log in one window, the latest session open at its bottom',
     'log.sessions': 'an earlier session on the log page: one line that opens in place',
-    'log.filters': 'the log page’s search as you type, Type and Provider dropdowns',
+    'log.filters': 'the log page’s search as you type, Type and Who dropdowns',
     'log.export': 'the log page’s Export, as JSON lines',
     'pane.list': 'the dApps list: a state dot over each icon, DEV tags',
     'pane.cap': 'Total dApp storage',
@@ -551,11 +551,11 @@
           ],
           see: [
             'The section reads like a terminal. It starts with **new session** and the time of your first unlock, then one line per thing that happened, oldest first with the newest in view.',
-            'Each line has its time, its type in a word and a colour, then who acted and what they did: “User: paused Prompt lab (DEV)”. The type says what kind of thing happened, never who did it: **session** (uncoloured), **settings** (beige), **files** (the Files blue), **dapp** (purple) and **agent** (blue). No line says “change” or ends with “· you”.',
-            'Who is one of four: **User**, **Agent**, **Browser** (a notice it raised, an idle lock) or a dApp by its name. A test dApp’s name is followed by “(DEV)” in yellow, as text: there is no DEV chip in a log line.',
-            'Each visit of a dapp is one **dapp** line, “▸ Prompt lab (DEV): 3 calls, 14:02 to now” (or to the time it ended); it opens to the calls it made. The two writes of the same file are one line with ×2; the safe line names no key.',
-            'Pausing ends the visit and resuming starts another: “User: paused Prompt lab (DEV)”, “User: resumed Prompt lab (DEV)”. Each switch is a **settings** line by the user, “User: turned "Agent can read shared files" on” and “… off”: it is not an **agent** line, since the Agent did nothing.',
-            'The message starts two characters further right than before: the type column holds “settings” with room to spare.',
+            'Each line has two columns. The first is its time and who acted, both in the muted grey: **User**, **Agent** or **Browser** (a notice it raised, an idle lock). It has the same width on every line, so the second column lines up. No dApp is ever in it, and there is no type column.',
+            'The second column is a coloured label, a colon, then what was done, starting with a capital, in the normal text colour: “14:40  User  Settings: Paused Prompt lab (DEV)”. The label says what kind of thing it is: **Session** (grey), **Settings** (beige), **Files** (the Files colour), **Safe** (the Safe colour), or a dApp’s name in purple on a dApp’s own line. Only the label is coloured, with “(DEV)” in yellow after a test dApp’s name (as text: there is no DEV chip in a log line) and “refused” or “failed” in red inside an opened line. No line says “change” or “agent” as a label, and none ends with “· you”.',
+            'Each visit of a dapp is one line under its name, “User  ▸ Prompt lab (DEV): 3 calls, 14:02 to now” (or to the time it ended); it opens to the calls it made, indented under the second column. Its actor is whoever was using the dapp: **User** here, **Agent** for a visit on a tab Freedom Agent held. The two writes of the same file are one line with ×2; the safe line names no key.',
+            'Pausing ends the visit and resuming starts another: “Settings: Paused Prompt lab (DEV)”, “Settings: Resumed Prompt lab (DEV)”, both by User. Each switch is a Settings line by User, “Settings: "Agent can read shared files" turned on” and “… turned off”: it is not the Agent’s line, since the Agent did nothing.',
+            'When your identity is locked and unlocked the log says so: “User  Session: Identity locked” and “User  Session: Identity unlocked”. A lock by the idle timer is the browser’s and shows the idle limit that ran out: “Browser  Session: Identity locked (15 min idle)”.',
             '**› view previous session logs** is the first line once an earlier session exists (after a restart).',
           ],
         },
@@ -568,17 +568,17 @@
             'Look at the page as it opens, then make the window shorter and taller.',
             'Scroll the box to its top. Click an earlier session’s line (one exists after a restart), then click it again.',
             'Type a dApp’s name in the search, then part of its key, then a method name such as `files_write`; empty it.',
-            'Open **Type** and pick each in turn; open **Provider** and pick Files; set both back to All.',
+            'Open **Type** and pick each in turn; open **Who** and pick each in turn; pick one of each together; set both back to All.',
             'Press **Export** and choose where to save. Press **Clear all** and confirm.',
           ],
           see: [
-            '“← All dApps”, **Activity Log**, “Kept 90 days”, then the toolbar and one terminal box that holds the whole log. The box fills the window down to the page’s bottom padding and follows its height; it scrolls inside itself, and the page does not scroll for it.',
+            '“← All dApps”, **Activity Log**, “Kept 90 days”, then the toolbar and one terminal box that holds the whole log. The box is 560 px tall whatever the window’s height, and scrolls inside itself.',
             'The box opens at its bottom, on the latest session: its **new session** line with the date and time, then its lines, drawn as in the pane. It stays at the bottom as new lines arrive, unless you have scrolled up.',
             'Above it, oldest at the top, every earlier session is one line, “▸ session  27 Nov 2026 09:12 – 11:40” (its start, and its end time; the end’s date too when it is another day). A click opens it in place to its lines, and another closes it. The top of the box is the first session kept.',
-            'The search has no button: the box filters as you type. Type lists All, Session, Settings, Files, dApp and Agent, each with its colour dot; Provider lists All, Safe, Files, Swarm and Radicle, each with its icon. There is no dApp filter: the search finds a dApp by its name or its key, and a line by its text.',
+            'The search has no button: the box filters as you type, and it reads the actor’s word too (“browser” finds the idle locks). **Type** lists All, Session, Settings, Files, Safe and dApp, each with its colour dot, and filters on the label: dApp is every line labelled with a dApp’s name. There is no Agent choice there: what the Agent did is under Files, and a tab it held under dApp. **Who** lists All, User, Agent and Browser and filters on the first column. The two work together and with the search. There is no Provider filter and no dApp filter: the search finds a dApp by its name or its key, and a line by its text.',
             'While a search or a filter is set, each session with a matching line is open with those lines only, and a session with none is not shown. Cleared, the box is as it opened: the latest session open, the others one line each, at the bottom. A removed dApp’s lines stay, its name followed by “(removed)”.',
-            'Export writes a `.jsonl` file: one JSON object a line, each session’s line, then its visits and entries, oldest first. The log then has a **files** line, “User: exported the log”.',
-            'Clear all asks first, then leaves one **settings** line, “User: cleared the log”, under the current session. Neither Export nor Clear all asks for an unlock.',
+            'Export writes a `.jsonl` file: one JSON object a line, each session’s line, then its visits and entries, oldest first. The log then has a Files line by User, “Files: Exported the log”.',
+            'Clear all asks first, then leaves one Settings line by User, “Settings: Cleared the log”, under the current session. Neither Export nor Clear all asks for an unlock.',
           ],
         },
         {
@@ -726,7 +726,7 @@
             'Write a file and set a safe value from the Prompt lab, look, click a visit’s line, then press **History ↗**.',
           ],
           see: [
-            'The latest visits, newest first, in a terminal box as the session log draws them: the time, **dapp**, then “▸ visit: 3 calls, today, 14:02 to now”. Every line here is this dApp’s, so “visit” stands where the session log has its name. The latest is open; a line opens to its calls.',
+            'The latest visits, newest first, in a terminal box as the session log draws them: the time, who was using the dApp (**User**, or **Agent** for a visit on a tab Freedom Agent held), then “▸ Visit: 3 calls, today, 14:02 to now”. Every line here is this dApp’s, so the purple label is the word “Visit” where the session log has its name. The latest is open; a line opens to its calls.',
             'File writes name the file, its mark and size. Safe writes never name a key. Each call says how it was answered where that was not simply its grant: auto-approved, you approved, refused.',
             'There is no filter and no Clear here: **History ↗** opens freedom://dapps/log in a new tab, where the whole history is.',
           ],
@@ -778,7 +778,7 @@
           ],
           see: [
             'The folder holds one file per key and an `index.json`.',
-            'copy reads “copied” for a second. What is pasted is the value: compact JSON for a JSON value (a JSON string as its bare text), base64 for bytes. Nothing of the value appears on the page. Each copy is a **files** line in the session log, “User: copied a Safe value from Prompt lab (DEV)” with its size and never the key’s name.',
+            'copy reads “copied” for a second. What is pasted is the value: compact JSON for a JSON value (a JSON string as its bare text), base64 for bytes. Nothing of the value appears on the page. Each copy is a line by User with the **Safe** label in the session log, “Safe: Value copied from Prompt lab\'s safe (DEV) (41 B)”, with its size and never the key’s name. The Safe is named by its dApp in the possessive, and “(DEV)” comes after the word “safe”.',
             'delete removes that key at once; delete all asks first.',
           ],
         },
@@ -873,7 +873,7 @@
             '`freedom://publish` opens in a new tab (or its open tab comes forward) with the file already chosen: its name and size where the text box would be, and **Publish** and **Cancel**. Nothing has been uploaded: Recent Publishes has no new line.',
             '**Cancel** returns to the three action cards, and the file is not published.',
             '**Publish** runs the page’s usual check (it offers the publish setup when the node cannot publish), then shows the progress and the `bzz://` result as for a picked file; Recent Publishes has the file by its name.',
-            'Back in the explorer the file has the Swarm icon in its Location cell (beside the padlock for a private file), its name’s tooltip has the reference “verified by Freedom”, and the **Filter** lists it under **Swarm**, in its Location group. The session log has a **files** line, “User: published <name> to Swarm” (with “from” and the dApp’s name after the file’s when a dApp is its author).',
+            'Back in the explorer the file has the Swarm icon in its Location cell (beside the padlock for a private file), its name’s tooltip has the reference “verified by Freedom”, and the **Filter** lists it under **Swarm**, in its Location group. The session log has a Files line by User, “Files: Published <name> to Swarm” (with “from” and the dApp’s name after the file’s when a dApp is its author).',
           ],
         },
         {
@@ -888,7 +888,7 @@
           see: [
             'The row’s “⋯” turns into a green check for a moment.',
             'The file manager pastes the file itself, under its own name and with its content, a private file decrypted. A text editor gets no file content as text.',
-            'The second paste is the second file. The session log has a **files** line, “User: copied <name>” with the file’s mark and size.',
+            'The second paste is the second file. The session log has a Files line by User, “Files: Copied <name>” with the file’s mark and size.',
           ],
         },
         {
@@ -1436,7 +1436,7 @@
           ],
           see: [
             'The (i) says the dApp then publishes without asking, and where to turn it off.',
-            'The second publish asks nothing; the details page shows Auto-approve ticked on “Publish from your node”, and the session log has a **settings** line, “User: turned Auto-approve on for …” with the permission and the dApp.',
+            'The second publish asks nothing; the details page shows Auto-approve ticked on “Publish from your node”, and the session log has a Settings line by User, “Settings: Auto-approve turned on for …” with the permission and the dApp.',
             'No prompt for the feed either, and the activity log says “auto-approved”.',
             'Locked: the unlock prompt only.',
           ],
@@ -1566,7 +1566,7 @@
             'Look at that dapp’s details page and press **Remove** in its Settings, then **Cancel**.',
           ],
           see: [
-            'A **Radicle** tile: “Seeded 1”, and the repository this dApp seeded, with **Unseed**.',
+            'A **Radicle** tile: “Seeded 1”, and under it a terminal box with a bullet for the repository this dApp seeded: its `rad:` id cut short (whole on hover) and, at the right edge, `[copy | unseed]`, both words underlined. copy puts the id on the clipboard; unseed stops seeding it.',
             'The Remove dApp sheet, in the pane, has a Radicle row “1 seeded repo”, unticked: ticked, the repository stops being seeded.',
           ],
         },
@@ -1591,7 +1591,7 @@
             'The usage line under the title does not change: it counts files only. A repository you seeded yourself on Freedom’s own page is not listed.',
             'The name and **Open** open the repository’s page in a new tab, as the Source link of a details page does. **Copy** puts the `rad:` id on the clipboard as text, and the “⋯” shows a green check for a moment.',
             'The folder’s menu is **Open**, **Copy** and, after a rule, **Delete** in red: no Mark and no Publish to Swarm. The search and the **Filter** (its dApp under Author, **Radicle** under Location) find it as they find files. While no heading is chosen the folders come before every file; a heading sorts folders and files together, and its third click puts the folders first again.',
-            '**Delete** asks first and says it stops seeding the repository on this node. Confirmed, the row goes, the details page’s Radicle tile no longer lists it, and the session log has a **settings** line by the user for it. It is what **Unseed** on the details page does.',
+            '**Delete** asks first and says it stops seeding the repository on this node. Confirmed, the row goes, the details page’s Radicle tile no longer lists it, and the session log has a Settings line by User for it, “Settings: Unseeded rad:… (Radicle) for Prompt lab (DEV)”. It is what **unseed** on the details page does.',
           ],
         },
         {
@@ -1645,7 +1645,7 @@
           open: [{ label: 'freedom://files', url: 'freedom://files' }],
           act: [{ label: 'Connect the scripted Agent', action: 'model' }],
           do: ['Press the action.', 'Turn both Agent switches on in the pane’s **Settings**.'],
-          see: ['The switches are in the pane only: freedom://files has none. The session log has a **settings** line for each, by the user: “User: turned "Agent can read shared files" on” and “User: turned "Agent can add shared files" on”. Neither is an **agent** line.'],
+          see: ['The switches are in the pane only: freedom://files has none. The session log has a Settings line for each, by User: “Settings: "Agent can read shared files" turned on” and “Settings: "Agent can add shared files" turned on”. Neither is the Agent’s line.'],
         },
         {
           id: 'agent-read',
@@ -1658,7 +1658,7 @@
           ],
           see: [
             'Shared files only, none with a **DEV** tag.',
-            'The session log in the pane has a blue **agent** line for the conversation, “▸ Agent: read 1 shared file, listed shared files”; it opens to each file listed and read, with its author, name, type and size.',
+            'The session log in the pane has a line by **Agent** for the conversation, under the **Files** label: “Agent  ▸ Files: Read 1 shared file, listed shared files”; it opens to each file listed and read, with its author, name, type and size.',
           ],
         },
         {
@@ -1737,7 +1737,7 @@
           ],
           see: [
             'The row reads “Lets Freedom Agent use this dApp on tabs it holds.” and is on until you switch it off.',
-            'Off, in the held tab: each of them fails at once with `4100 agent_custody` and no prompt is drawn. The session log has them as refused (Agent tab), and one line saying safe reads are refused because Freedom Agent control is off for this dApp.',
+            'Off, in the held tab: each of them fails at once with `4100 agent_custody` and no prompt is drawn. The session log has them as refused (Agent tab), and one line saying safe reads are refused because Freedom Agent control is off for this dApp; the visit they are in, and the “Held the tab” line beside it, are by **Agent** under the dApp’s name.',
             'In your own tab everything works as before. On again, the held tab asks as it did.',
           ],
         },

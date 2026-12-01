@@ -365,7 +365,10 @@ test('the pane: five collapsible sections, kept across reloads; the DEV tag on i
 /** An attribute of every element a locator matches, in order. */
 const attrs = (locator, name) => locator.evaluateAll((els, n) => els.map((e) => e.getAttribute(n)), name);
 
-/** The log's grid, in characters: where a row's type and its message start, counted from its time. */
+/**
+ * The log's grid, in characters: where a row's actor and its second column
+ * (the label and the action) start, counted from its time.
+ */
 const logColumns = (row) =>
   row.evaluate((li) => {
     const left = (cls) => li.querySelector(cls).getBoundingClientRect().left;
@@ -374,13 +377,43 @@ const logColumns = (row) =>
     li.querySelector('.dlog-what').appendChild(probe);
     const ch = probe.getBoundingClientRect().width;
     probe.remove();
-    const type = li.querySelector('.dlog-type');
+    const actor = li.querySelector('.dlog-actor');
     return {
-      type: Math.round((left('.dlog-type') - left('.dlog-time')) / ch),
+      actor: Math.round((left('.dlog-actor') - left('.dlog-time')) / ch),
       message: Math.round((left('.dlog-what') - left('.dlog-time')) / ch),
-      typeFits: type.scrollWidth <= type.clientWidth,
+      actorFits: actor.scrollWidth <= actor.clientWidth,
     };
   });
+// `13:58  User      Session: …`: the actor two characters after the time, the label ten after that.
+const LOG_GRID = { actor: 7, message: 17, actorFits: true };
+
+/** The inks of a row's parts as its page computes them, and that of the colour token `token`. */
+const logInks = (row, token) =>
+  row.evaluate((li, name) => {
+    const ink = (cls) => getComputedStyle(li.querySelector(cls)).color;
+    const probe = document.createElement('i');
+    probe.style.color = `var(${name})`;
+    li.appendChild(probe);
+    const wanted = getComputedStyle(probe).color;
+    probe.remove();
+    return {
+      time: ink('.dlog-time'),
+      actor: ink('.dlog-actor'),
+      label: ink('.dlog-label'),
+      text: ink('.dlog-text'),
+      line: ink('.dlog-row-head'),
+      token: wanted,
+    };
+  }, token);
+/** The first column is muted, the label takes its kind's colour, the action is in the line's own ink. */
+const expectInks = (inks) => {
+  expect(inks.actor).toBe(inks.time);
+  expect(inks.label).toBe(inks.token);
+  expect(inks.text).toBe(inks.line);
+  expect(inks.label).not.toBe(inks.text);
+  expect(inks.actor).not.toBe(inks.text);
+  expect(inks.label).not.toBe(inks.actor);
+};
 
 test('the session log: visits, settings and the Agent switch in the pane, on the details page and on its own page', async ({
   electronApp,
@@ -401,29 +434,38 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   expect(await write('log-a.txt')).toBe('log-a.txt');
   expect(await write('log-b.txt')).toBe('log-b.txt');
 
-  // The pane: the New session line, then one row per entry or group, each
-  // naming its type in a word; the visit expands to its entries.
+  // The pane: the New session line, then one row per entry or group; the
+  // visit expands to its entries.
   const log = window.locator('[data-test="dapps-log"]');
-  // The log reads as a terminal: its time, its type in a word, what happened.
+  // The log reads as a terminal: its time and who acted, then a label and what happened.
   await expect(log.locator('[data-test="dlog-new-session"]')).toContainText('new session');
   await expect(window.locator('[data-test="dapps-log-earlier"]')).toBeHidden();
-  // Every line reads who: action. The type says what kind of thing happened,
-  // never who did it: adding a dApp is a setting the user changed.
+  // Every line reads who, then Label: action. The label says what kind of
+  // thing it is: adding a dApp is a setting the user changed. There is no
+  // type column.
   const added = log.locator('[data-test="dlog-row"][data-type="settings"]').first();
-  await expect(added.locator('.dlog-type')).toHaveText('settings');
-  await expect(added.locator('.dlog-what')).toHaveText('User: added Files check (DEV) with files:own');
+  await expect(added.locator('.dlog-actor')).toHaveText('User');
+  await expect(added.locator('.dlog-label')).toHaveText('Settings');
+  await expect(added.locator('.dlog-what')).toHaveText('Settings: Added Files check (DEV) with files:own');
   await expect(added).toHaveAttribute('data-actor', 'user');
+  await expect(log.locator('.dlog-type')).toHaveCount(0);
+  await expect(log.locator('.dlog-who')).toHaveCount(0);
+  // Only the label is coloured (Settings: the beige); the time and the actor are muted.
+  expectInks(await logInks(added, '--dapp-log-settings'));
   // A `dev:` dApp's name is followed by "(DEV)" as text in the state yellow: no chip in a log line.
   await expect(added.locator('.dlog-dev')).toHaveText('(DEV)');
   await expect(added.locator('.dlog-dev')).toHaveCSS('color', 'rgb(234, 179, 8)');
   await expect(log.locator('.dapps-dev-tag')).toHaveCount(0);
-  // The type column holds its longest word, and the message starts two
-  // characters further right than it did (14 characters from the time's start).
-  expect(await logColumns(added)).toEqual({ type: 6, message: 16, typeFits: true });
+  // The first column is of a fixed width, so every label starts at the same place.
+  expect(await logColumns(added)).toEqual(LOG_GRID);
+  // A dApp's own row: the user was using it, and its name is the label, in the dApp's purple.
   const visit = log.locator('[data-test="dlog-row"][data-type="dapp"]');
   await expect(visit).toHaveCount(1);
-  await expect(visit.locator('.dlog-type')).toHaveText('dapp');
-  await expect(visit).toHaveAttribute('data-actor', 'dapp');
+  await expect(visit.locator('.dlog-actor')).toHaveText('User');
+  await expect(visit).toHaveAttribute('data-actor', 'user');
+  await expect(visit.locator('.dlog-label')).toHaveText('Files check');
+  expectInks(await logInks(visit, '--dapp-connected'));
+  expect(await logColumns(visit)).toEqual(LOG_GRID);
   await expect(visit.locator('.dlog-what')).toHaveText(/^▸ Files check \(DEV\): 3 calls, \d\d:\d\d to now$/);
   await visit.locator('button').click();
   await expect(visit.locator('.dlog-what')).toHaveText(/^▾ Files check \(DEV\): 3 calls, \d\d:\d\d to now$/);
@@ -433,23 +475,31 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   await expect(entries.nth(0)).toHaveText('files_write ×2 log-a.txt · shared · overwritten · 10 B');
   await expect(entries.nth(0)).toHaveAttribute('data-outcome', 'ok');
   await expect(entries.nth(1)).toHaveText('files_write log-b.txt · shared · created · 5 B');
+  // The opened lines are indented under the second column, a rule's width (1 px) inside it.
+  const indent = await visit.evaluate((li) => {
+    const left = (cls) => li.querySelector(cls).getBoundingClientRect().left;
+    return left('.dlog-entry') - left('.dlog-what');
+  });
+  expect(indent).toBeGreaterThanOrEqual(0);
+  expect(indent).toBeLessThanOrEqual(1.5);
 
   // Freedom Agent's switch is a setting the user turned on, not something the
-  // Agent did: a `settings` row by User, and no `agent` row.
+  // Agent did: a Settings row by User. No row has an "agent" label.
   await window.locator('[data-test="dapps-header-settings"]').click();
   await window.locator('#dapps-toggle-agent-read').check();
   const switched = log.locator('[data-test="dlog-row"][data-kind="agent"]');
   await expect(switched).toHaveAttribute('data-type', 'settings');
   await expect(switched).toHaveAttribute('data-actor', 'user');
-  await expect(switched.locator('.dlog-type')).toHaveText('settings');
-  await expect(switched.locator('.dlog-what')).toHaveText('User: turned "Agent can read shared files" on');
+  await expect(switched.locator('.dlog-actor')).toHaveText('User');
+  await expect(switched.locator('.dlog-what')).toHaveText('Settings: "Agent can read shared files" turned on');
   await expect(log.locator('[data-test="dlog-row"][data-type="agent"]')).toHaveCount(0);
-  // No line names the type "change", and none ends with "· you": the actor leads.
-  for (const type of await log.locator('[data-test="dlog-row"] .dlog-type').allTextContents())
-    expect(['session', 'settings', 'files', 'dapp', 'agent']).toContain(type);
+  // The first column is User, Agent or Browser, never a dApp; the second
+  // starts with its label, and its action with a capital (or a count).
+  for (const who of await log.locator('[data-test="dlog-row"] .dlog-actor').allTextContents())
+    expect(['User', 'Agent', 'Browser']).toContain(who);
   for (const text of await log.locator('[data-test="dlog-row"] .dlog-what').allTextContents()) {
     expect(text).not.toMatch(/· you$/);
-    expect(text).toMatch(/^(▸ |▾ )?(User|Agent|Browser|Files check \(DEV\)): /);
+    expect(text).toMatch(/^(▸ |▾ )?(Session|Settings|Files|Safe|Files check \(DEV\)): [A-Z0-9"]/);
   }
   // The expanded visit stays expanded across the refresh.
   await expect(entries).toHaveCount(2);
@@ -462,9 +512,14 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   const page = await pageFor(electronApp, '/pages/dapps.html');
   const visits = page.locator('[data-test="dapp-visit"]');
   await expect(visits).toHaveCount(1);
-  await expect(visits.locator('.dlog-type')).toHaveText('dapp');
-  await expect(visits.locator('.dlog-what')).toHaveText(/^▾ visit: 3 calls, today, \d\d:\d\d to now$/);
-  expect(await logColumns(visits)).toEqual({ type: 6, message: 16, typeFits: true });
+  // Every row there is this dApp's: who was using it, then "Visit" in the dApp's colour.
+  await expect(visits.locator('.dlog-actor')).toHaveText('User');
+  await expect(visits).toHaveAttribute('data-actor', 'user');
+  await expect(visits.locator('.dlog-label')).toHaveText('Visit');
+  await expect(visits.locator('.dlog-what')).toHaveText(/^▾ Visit: 3 calls, today, \d\d:\d\d to now$/);
+  await expect(visits.locator('.dlog-type')).toHaveCount(0);
+  expectInks(await logInks(visits, '--dapp-connected'));
+  expect(await logColumns(visits)).toEqual(LOG_GRID);
   await expect(visits.locator('[data-test="dlog-entry"]')).toHaveCount(2);
   await expect(visits.locator('[data-test="dlog-entry"]').nth(0)).toContainText('log-b.txt');
   await visits.locator('button').click();
@@ -491,69 +546,106 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   const rows = logPage.locator('[data-test="dlog-row"]');
   const all = await rows.count();
   await expect(logPage.locator('[data-test="dlog-row"][data-type="dapp"]')).toContainText('3 calls');
-  await expect(rows.first().locator('.dlog-what')).toHaveText('User: added Files check (DEV) with files:own');
+  await expect(rows.first().locator('.dlog-actor')).toHaveText('User');
+  await expect(rows.first().locator('.dlog-what')).toHaveText('Settings: Added Files check (DEV) with files:own');
   await expect(rows.first().locator('.dlog-dev')).toHaveCSS('color', 'rgb(234, 179, 8)');
   await expect(logPage.locator('.dapps-dev-tag')).toHaveCount(0);
-  expect(await logColumns(rows.first())).toEqual({ type: 6, message: 16, typeFits: true });
+  await expect(logPage.locator('.dlog-type')).toHaveCount(0);
+  expectInks(await logInks(rows.first(), '--dapp-log-settings'));
+  expect(await logColumns(rows.first())).toEqual(LOG_GRID);
+  const users = await logPage.locator('[data-test="dlog-row"][data-actor="user"]').count();
+  expect(users).toBeGreaterThanOrEqual(3);
   await logPage.locator('[data-test="dlog-row"][data-type="dapp"] button').click();
   await page.screenshot({ path: testInfo.outputPath('log-page.png'), fullPage: true });
-  // Type: a dropdown of All, Session, Settings, Files, dApp and Agent, each with its dot.
+  // Type: a dropdown of All, Session, Settings, Files, Safe and dApp, each
+  // with its dot. It filters on the label; there is no Agent choice.
   const menu = page.locator('.dp-menu');
   const typeFilter = page.locator('[data-test="log-filter-type"]');
   await expect(typeFilter).toHaveText('TypeAll');
   await typeFilter.click();
-  await expect(menu.locator('.dp-menu-i')).toHaveText(['All', 'Session', 'Settings', 'Files', 'dApp', 'Agent']);
+  await expect(menu.locator('.dp-menu-i')).toHaveText(['All', 'Session', 'Settings', 'Files', 'Safe', 'dApp']);
+  await expect(menu.locator('.dp-menu-i[data-value="agent"]')).toHaveCount(0);
   await expect(menu.locator('.dp-menu-dot')).toHaveCount(5);
-  // Each dot is its type's colour: Files the Files provider's, and no two alike.
+  // Each dot is its label's colour: Files and Safe their providers', and no two alike.
   const dotColours = await menu
     .locator('.dp-menu-dot')
     .evaluateAll((dots) => dots.map((d) => getComputedStyle(d).backgroundColor));
   expect(new Set(dotColours).size).toBe(5);
-  expect(dotColours[2]).toBe(
-    await page.evaluate(() => {
+  const tokenColour = (name) =>
+    page.evaluate((token) => {
       const probe = document.createElement('i');
-      probe.style.color = 'var(--dapp-provider-files)';
+      probe.style.color = `var(${token})`;
       document.body.appendChild(probe);
       const c = getComputedStyle(probe).color;
       probe.remove();
       return c;
-    })
-  );
+    }, name);
+  expect(dotColours.slice(1)).toEqual([
+    await tokenColour('--dapp-log-settings'),
+    await tokenColour('--dapp-provider-files'),
+    await tokenColour('--dapp-provider-safe'),
+    await tokenColour('--dapp-connected'),
+  ]);
   await page.screenshot({ path: testInfo.outputPath('log-page-type.png') });
   // Settings: the dApp added and the Agent's switch, both the user's.
   await menu.locator('.dp-menu-i[data-value="settings"]').click();
   await expect(menu).toHaveCount(0);
   await expect(typeFilter).toHaveText('TypeSettings');
   await expect(rows).toHaveCount(2);
-  await expect(rows.locator('.dlog-type')).toHaveText(['settings', 'settings']);
-  await expect(rows.nth(1)).toContainText('User: turned "Agent can read shared files" on');
-  // Agent: what the Agent itself did, which is nothing yet. Its switch is not there.
-  await typeFilter.click();
-  await menu.locator('.dp-menu-i[data-value="agent"]').click();
-  await expect(typeFilter).toHaveText('TypeAgent');
-  await expect(rows).toHaveCount(0);
-  await expect(logPage).toContainText('Nothing matches');
+  await expect(rows.locator('.dlog-label')).toHaveText(['Settings', 'Settings']);
+  await expect(rows.nth(1)).toContainText('Settings: "Agent can read shared files" turned on');
+  // Files: what is done to stored files, and what the Agent itself did,
+  // which is nothing yet. Its switch is not there. Safe: nothing either.
+  for (const [value, label] of [
+    ['files', 'Files'],
+    ['safe', 'Safe'],
+  ]) {
+    await typeFilter.click();
+    await menu.locator(`.dp-menu-i[data-value="${value}"]`).click();
+    await expect(typeFilter).toHaveText(`Type${label}`);
+    await expect(rows).toHaveCount(0);
+    await expect(logPage).toContainText('Nothing matches');
+  }
+  // dApp: every row labelled with a dApp's name.
   await typeFilter.click();
   await menu.locator('.dp-menu-i[data-value="dapp"]').click();
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute('data-kind', 'visit');
-  await typeFilter.click();
-  await menu.locator('.dp-menu-i[data-value=""]').click();
-  await expect(rows).toHaveCount(all);
-  // Provider: All and each provider, with its icon.
-  const providerFilter = page.locator('[data-test="log-filter-provider"]');
-  await providerFilter.click();
-  await expect(menu.locator('.dp-menu-i')).toHaveText(['All', 'Safe', 'Files', 'Swarm', 'Radicle']);
-  await expect(menu.locator('.dp-menu-i[data-provider] svg')).toHaveCount(4);
-  await menu.locator('.dp-menu-i[data-value="files"]').click();
+  // Who: All, User, Agent and Browser, filtering on the first column. It
+  // stands where Provider stood, and works with Type.
+  await expect(page.locator('[data-test="log-filter-provider"]')).toHaveCount(0);
+  const whoFilter = page.locator('[data-test="log-filter-who"]');
+  await expect(whoFilter).toHaveText('WhoAll');
+  await whoFilter.click();
+  await expect(menu.locator('.dp-menu-i')).toHaveText(['All', 'User', 'Agent', 'Browser']);
+  await expect(menu.locator('.dp-menu-dot')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('log-page-who.png') });
+  await menu.locator('.dp-menu-i[data-value="user"]').click();
+  await expect(menu).toHaveCount(0);
+  await expect(whoFilter).toHaveText('WhoUser');
+  // With Type still on dApp: the visit, which the user made.
   await expect(rows).toHaveCount(1);
-  await expect(rows).toHaveAttribute('data-type', 'dapp');
-  await providerFilter.click();
-  await menu.locator('.dp-menu-i[data-value="safe"]').click();
+  await expect(rows).toHaveAttribute('data-kind', 'visit');
+  await whoFilter.click();
+  await menu.locator('.dp-menu-i[data-value="agent"]').click();
   await expect(rows).toHaveCount(0);
   await expect(logPage).toContainText('Nothing matches');
-  await providerFilter.click();
+  await typeFilter.click();
   await menu.locator('.dp-menu-i[data-value=""]').click();
+  // The Agent did nothing itself: its switch is the user's row.
+  await expect(whoFilter).toHaveText('WhoAgent');
+  await expect(rows).toHaveCount(0);
+  await whoFilter.click();
+  await menu.locator('.dp-menu-i[data-value="user"]').click();
+  await expect(rows).toHaveCount(users);
+  await expect.poll(async () => new Set(await attrs(rows, 'data-actor'))).toEqual(new Set(['user']));
+  await whoFilter.click();
+  await menu.locator('.dp-menu-i[data-value="browser"]').click();
+  await expect(rows).toHaveCount(all - users);
+  await whoFilter.click();
+  await menu.locator('.dp-menu-i[data-value=""]').click();
+  await expect(whoFilter).toHaveText('WhoAll');
+  await expect(rows).toHaveCount(all);
   // No dApp filter: the search finds a dApp by its name or its key, and a row by its text.
   await expect(page.locator('[data-test="log-filter-dapp"]')).toHaveCount(0);
   // The search has no button: the field filters as it is typed.
@@ -561,7 +653,7 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   await expect(search).toHaveAttribute('placeholder', 'Search…');
   await expect(page.locator('[data-test="log-search-btn"]')).toHaveCount(0);
   await expect(logPage.locator('.dp-toolbar form')).toHaveCount(0);
-  await expect(logPage.locator('.dp-toolbar button')).toHaveText(['TypeAll', 'ProviderAll', 'Export', 'Clear all']);
+  await expect(logPage.locator('.dp-toolbar button')).toHaveText(['TypeAll', 'WhoAll', 'Export', 'Clear all']);
   await search.pressSequentially('files check');
   await expect(rows).toHaveCount(2);
   for (const text of await rows.locator('.dlog-what').allTextContents()) expect(text).toContain('Files check');
@@ -576,6 +668,17 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute('data-type', 'settings');
   await expect(rows).toHaveAttribute('data-kind', 'agent');
+  // The search reads the actor's word too, and works with the filters.
+  await search.fill('user');
+  await expect(rows).toHaveCount(users);
+  await search.fill('user files check');
+  await expect(rows).toHaveCount(2);
+  await typeFilter.click();
+  await menu.locator('.dp-menu-i[data-value="dapp"]').click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-kind', 'visit');
+  await typeFilter.click();
+  await menu.locator('.dp-menu-i[data-value=""]').click();
   await search.fill('');
   await expect(rows).toHaveCount(all);
 
@@ -600,10 +703,12 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   expect(lines.find((l) => l.type === 'visit')).toMatchObject({ dapp: { key, name: 'Files check' } });
   expect(lines.some((l) => l.type === 'agent' && l.event === 'switch')).toBe(true);
   fs.rmSync(path.dirname(out), { recursive: true, force: true });
-  // An export is something done with stored data: a `files` row by User.
+  // An export is something done with stored data: a Files row by User, in the Files provider's colour.
   const exportedRow = logPage.locator('[data-test="dlog-row"][data-type="files"]');
-  await expect(exportedRow.locator('.dlog-type')).toHaveText('files');
-  await expect(exportedRow.locator('.dlog-what')).toHaveText('User: exported the log');
+  await expect(exportedRow.locator('.dlog-actor')).toHaveText('User');
+  await expect(exportedRow.locator('.dlog-label')).toHaveText('Files');
+  await expect(exportedRow.locator('.dlog-what')).toHaveText('Files: Exported the log');
+  expectInks(await logInks(exportedRow, '--dapp-provider-files'));
 
   // Removing the dapp leaves its rows, under the name and key recorded at the time.
   await electronApp.evaluate((_e, k) => {
@@ -614,7 +719,7 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
     /^▾ Files check \(DEV\) \(removed\): 3 calls, \d\d:\d\d( to (now|\d\d:\d\d))?$/
   );
   await expect(logPage.locator('[data-test="dlog-row"]').last().locator('.dlog-what')).toHaveText(
-    'User: removed Files check (DEV); its shared files were kept'
+    'Settings: Removed Files check (DEV); its shared files were kept'
   );
 
   // Clear deletes the whole store after a confirm and leaves one entry saying so.
@@ -623,10 +728,11 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   await page.locator('[data-test="log-clear"]').click();
   await expect(logPage.locator('[data-test="dlog-row"]')).toHaveCount(1);
   await expect(logPage.locator('[data-test="dlog-row"]')).toHaveAttribute('data-type', 'settings');
-  await expect(logPage.locator('[data-test="dlog-row"] .dlog-what')).toHaveText('User: cleared the log');
+  await expect(logPage.locator('[data-test="dlog-row"] .dlog-actor')).toHaveText('User');
+  await expect(logPage.locator('[data-test="dlog-row"] .dlog-what')).toHaveText('Settings: Cleared the log');
 });
 
-test('the log page is one window: the latest session open at the bottom, earlier ones a line each, a box as tall as the window', async ({
+test('the log page is one window: the latest session open at the bottom, earlier ones a line each, a box 560 px tall', async ({
   electronApp,
   window,
 }, testInfo) => {
@@ -657,20 +763,49 @@ test('the log page is one window: the latest session open at the bottom, earlier
       ...older,
       entries: [
         { id: 'e1', type: 'change', time: older.start + 60000, event: 'dapp-paused', by: 'user', dapp: atlas },
+        // An idle lock of a build that did not keep the idle limit.
         { id: 'e2', type: 'session', time: older.start + 120000, event: 'locked', by: 'host', reason: 'idle' },
         // An entry of a build that did not say who locked.
         { id: 'e3', type: 'session', time: older.start + 180000, event: 'unlocked' },
+        // An idle lock as it is stored now, with the limit that ran out.
+        {
+          id: 'e4',
+          type: 'session',
+          time: older.start + 240000,
+          event: 'locked',
+          by: 'host',
+          reason: 'idle',
+          idleMs: 15 * 60 * 1000,
+        },
       ],
     },
     {
       ...overnight,
+      // A visit on a tab Freedom Agent held: its call was answered under custody.
+      visits: [
+        { id: 'v1', ...atlas, start: overnight.start + 30000, end: overnight.start + 90000, agent: true },
+      ],
       entries: [
+        {
+          id: 'e0',
+          type: 'dapp',
+          time: overnight.start + 40000,
+          dapp: atlas,
+          visit: 'v1',
+          provider: 'files',
+          action: 'files_write',
+          target: 'a.txt',
+          outcome: 'ok',
+          via: 'custody',
+        },
+        // A capability the dApp gave up in that visit.
         {
           id: 'e1',
           type: 'change',
           time: overnight.start + 60000,
           event: 'capability-relinquished',
           by: 'dapp',
+          visit: 'v1',
           dapp: atlas,
           detail: { capabilities: ['files:read'] },
         },
@@ -691,7 +826,7 @@ test('the log page is one window: the latest session open at the bottom, earlier
       fs.mkdirSync(dir, { recursive: true });
       sessions.forEach((s, n) => {
         const id = `${s.start}-00000${n}`;
-        const body = { v: 1, id, start: s.start, end: s.end, visits: [], groups: [], entries: s.entries };
+        const body = { v: 1, id, start: s.start, end: s.end, visits: s.visits || [], groups: [], entries: s.entries };
         fs.writeFileSync(
           path.join(dir, `${id}.enc`),
           encrypt(keys.keyFor('files'), Buffer.from(JSON.stringify(body), 'utf8'), `dapp-log/${id}`)
@@ -750,10 +885,18 @@ test('the log page is one window: the latest session open at the bottom, earlier
   const rows = box.locator('[data-test="dlog-row"]');
   const latestRows = await rows.count();
   expect(latestRows).toBeGreaterThanOrEqual(82);
-  await expect(rows.last().locator('.dlog-what')).toHaveText('User: resumed Filler 79 (removed)');
+  await expect(rows.last().locator('.dlog-actor')).toHaveText('User');
+  await expect(rows.last().locator('.dlog-what')).toHaveText('Settings: Resumed Filler 79 (removed)');
 
   // The box is a fixed 560 px tall whatever the window's height: it scrolls
-  // inside itself and opens at its bottom.
+  // inside itself and opens at its bottom. In a window shorter than the page
+  // the box's foot is below the fold, so "shown" is judged inside the box.
+  const shownInBox = (locator) =>
+    locator.evaluate((el) => {
+      const view = el.closest('[data-test="log-sessions"]').getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return r.height > 0 && r.top >= view.top && r.bottom <= view.bottom;
+    });
   const measure = () =>
     page.evaluate(() => {
       const el = document.querySelector('[data-test="log-sessions"]');
@@ -768,6 +911,9 @@ test('the log page is one window: the latest session open at the bottom, earlier
   const first = await measure();
   expect(first).toMatchObject({ height: 560, scrolls: true, overflow: 'auto' });
   expect(first.fromBottom).toBeLessThanOrEqual(1);
+  expect(await shownInBox(rows.last())).toBe(true);
+  // A line scrolled out of the box is not shown.
+  expect(await shownInBox(rows.first())).toBe(false);
   await page.screenshot({ path: testInfo.outputPath('log-page-one-window.png') });
   const size = await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   const resize = (dy) =>
@@ -788,9 +934,9 @@ test('the log page is one window: the latest session open at the bottom, earlier
   await window.locator('[data-test="dapps-header-settings"]').click();
   await window.locator('#dapps-toggle-agent-read').check();
   await expect(rows).toHaveCount(latestRows + 1);
-  await expect(rows.last().locator('.dlog-what')).toHaveText('User: turned "Agent can read shared files" on');
+  await expect(rows.last().locator('.dlog-what')).toHaveText('Settings: "Agent can read shared files" turned on');
   expect((await measure()).fromBottom).toBeLessThanOrEqual(1);
-  await expect(rows.last()).toBeInViewport();
+  await expect.poll(() => shownInBox(rows.last())).toBe(true);
 
   // The very top is the first session kept. An earlier session opens in place
   // on a click, and closes again.
@@ -805,12 +951,25 @@ test('the log page is one window: the latest session open at the bottom, earlier
   await expect(past.first()).toHaveAttribute('aria-expanded', 'true');
   expect(await past.first().textContent()).toBe(`▾ ${lineA}`);
   const opened = sessions.nth(0).locator('[data-test="dlog-row"]');
-  await expect(opened.locator('.dlog-type')).toHaveText(['settings', 'session', 'session']);
+  await expect(opened.locator('.dlog-actor')).toHaveText(['User', 'Browser', 'User', 'Browser']);
+  await expect(opened.locator('.dlog-label')).toHaveText(['Settings', 'Session', 'Session', 'Session']);
+  // An idle lock shows the idle limit that caused it; one stored without it says "idle" alone.
   await expect(opened.locator('.dlog-what')).toHaveText([
-    'User: paused Atlas (removed)',
-    'Browser: locked your identity (idle)',
-    'User: unlocked your identity',
+    'Settings: Paused Atlas (removed)',
+    'Session: Identity locked (idle)',
+    'Session: Identity unlocked',
+    'Session: Identity locked (15 min idle)',
   ]);
+  expect(await attrs(opened, 'data-type')).toEqual(['settings', 'session', 'session', 'session']);
+  // "Browser" is the longest actor: it fits its column, and the label after it starts where every label does.
+  expect(await logColumns(opened.nth(1))).toEqual(LOG_GRID);
+  expect(await logColumns(opened.nth(0))).toEqual(LOG_GRID);
+  // Session is the grey it was, which on this page is the muted ink; the action is still the line's own.
+  const sessionInks = await logInks(opened.nth(1), '--text-muted');
+  expect(sessionInks.label).toBe(sessionInks.token);
+  expect(sessionInks.actor).toBe(sessionInks.time);
+  expect(sessionInks.text).toBe(sessionInks.line);
+  expect(sessionInks.text).not.toBe(sessionInks.label);
   // In place: still the first of the three, above the others, which did not change.
   await expect(sessions).toHaveCount(3);
   await expect(past.nth(1)).toHaveAttribute('aria-expanded', 'false');
@@ -825,21 +984,31 @@ test('the log page is one window: the latest session open at the bottom, earlier
   await page.screenshot({ path: testInfo.outputPath('log-page-earlier-open.png') });
   // It stays open across a refresh of the log.
   await window.locator('#dapps-toggle-agent-read').check();
-  await expect(rows).toHaveCount(latestRows + 3 + 3);
+  await expect(rows).toHaveCount(latestRows + 3 + 4);
   await expect(past.first()).toHaveAttribute('aria-expanded', 'true');
   await past.first().click();
   await expect(past.first()).toHaveAttribute('aria-expanded', 'false');
   await expect(opened.first()).toBeHidden();
   expect(await past.first().textContent()).toBe(`▸ ${lineA}`);
-  // The second: a capability the dApp gave up is the dApp's own doing, and the
-  // Agent's switch is the user's setting.
+  // The second: a visit on a tab the Agent held is the Agent's, under the
+  // dApp's name, and so is the capability the dApp gave up in it; no dApp is
+  // an actor. The Agent's switch is the user's setting.
   await past.nth(1).click();
-  await expect(sessions.nth(1).locator('[data-test="dlog-row"] .dlog-what')).toHaveText([
-    'Atlas (removed): gave up files:read',
-    'User: turned "Agent can add shared files" off',
+  const second = sessions.nth(1).locator('[data-test="dlog-row"]');
+  await expect(second.locator('.dlog-actor')).toHaveText(['Agent', 'Agent', 'User']);
+  await expect(second.locator('.dlog-what')).toHaveText([
+    '▸ Atlas (removed): 1 call, 22:10 to 22:11',
+    'Atlas (removed): Gave up files:read',
+    'Settings: "Agent can add shared files" turned off',
   ]);
-  expect(await attrs(sessions.nth(1).locator('[data-test="dlog-row"]'), 'data-actor')).toEqual(['dapp', 'user']);
-  await expect(sessions.nth(1).locator('[data-test="dlog-row"] .dlog-type')).toHaveText(['settings', 'settings']);
+  await expect(second.locator('.dlog-label')).toHaveText(['Atlas', 'Atlas', 'Settings']);
+  expect(await attrs(second, 'data-actor')).toEqual(['agent', 'agent', 'user']);
+  expect(await attrs(second, 'data-type')).toEqual(['dapp', 'dapp', 'settings']);
+  expectInks(await logInks(second.nth(1), '--dapp-connected'));
+  // The visit opens to its call, which says it was answered on the Agent's tab.
+  await second.nth(0).locator('button').click();
+  await expect(second.nth(0).locator('[data-test="dlog-entry"]')).toHaveText(['files_write a.txt · you approved (Agent tab)']);
+  await second.nth(0).locator('button').click();
 
   // A search or a filter: each session with a matching line is open with those
   // lines only, and the sessions with none are not shown.
@@ -848,26 +1017,80 @@ test('the log page is one window: the latest session open at the bottom, earlier
   await expect(sessions).toHaveCount(2);
   await expect.poll(() => attrs(past, 'aria-expanded')).toEqual(['true', 'true']);
   await expect(box.locator('[data-test="dlog-new-session"]')).toHaveCount(0);
-  await expect(rows.locator('.dlog-what')).toHaveText(['User: paused Atlas (removed)', 'Atlas (removed): gave up files:read']);
+  await expect(rows.locator('.dlog-what')).toHaveText([
+    'Settings: Paused Atlas (removed)',
+    '▸ Atlas (removed): 1 call, 22:10 to 22:11',
+    'Atlas (removed): Gave up files:read',
+  ]);
   await search.fill('gave up');
   await expect(sessions).toHaveCount(1);
   await expect.poll(() => past.allTextContents()).toEqual([`▾ ${lineB}`]);
   await expect(rows).toHaveCount(1);
+  // The search reads the actor's word: the two idle locks are the browser's.
+  await search.fill('browser');
+  await expect(rows.locator('.dlog-what')).toHaveText([
+    'Session: Identity locked (idle)',
+    'Session: Identity locked (15 min idle)',
+  ]);
+  await search.fill('browser 15 min');
+  await expect(rows).toHaveCount(1);
   await search.fill('');
   const menu = page.locator('.dp-menu');
   const typeFilter = page.locator('[data-test="log-filter-type"]');
-  await typeFilter.click();
-  await menu.locator('.dp-menu-i[data-value="session"]').click();
+  const whoFilter = page.locator('[data-test="log-filter-who"]');
+  const pick = async (filter, value) => {
+    await filter.click();
+    await menu.locator(`.dp-menu-i[data-value="${value}"]`).click();
+    await expect(menu).toHaveCount(0);
+  };
+  await pick(typeFilter, 'session');
   await expect(sessions).toHaveCount(1);
-  await expect(rows.locator('.dlog-what')).toHaveText(['Browser: locked your identity (idle)', 'User: unlocked your identity']);
-  await typeFilter.click();
-  await menu.locator('.dp-menu-i[data-value="dapp"]').click();
+  await expect(rows.locator('.dlog-what')).toHaveText([
+    'Session: Identity locked (idle)',
+    'Session: Identity unlocked',
+    'Session: Identity locked (15 min idle)',
+  ]);
+  // Who works with Type: of the session lines, the browser's are the idle locks.
+  await pick(whoFilter, 'browser');
+  await expect(rows.locator('.dlog-what')).toHaveText([
+    'Session: Identity locked (idle)',
+    'Session: Identity locked (15 min idle)',
+  ]);
+  await pick(whoFilter, 'user');
+  await expect(rows.locator('.dlog-what')).toHaveText(['Session: Identity unlocked']);
+  await pick(whoFilter, '');
+  // dApp: every row labelled with a dApp's name, in the two sessions that have one.
+  await pick(typeFilter, 'dapp');
+  await expect(sessions).toHaveCount(2);
+  await expect(box.locator('[data-test="dlog-new-session"]')).toHaveCount(1);
+  await expect.poll(() => past.allTextContents()).toEqual([`▾ ${lineB}`]);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.locator('.dlog-what')).toHaveText([
+    '▸ Atlas (removed): 1 call, 22:10 to 22:11',
+    'Atlas (removed): Gave up files:read',
+    /^▸ Files check \(DEV\): 1 call, \d\d:\d\d( to (now|\d\d:\d\d))?$/,
+  ]);
+  // Of those, the Agent was using Atlas and the user Files check.
+  await pick(whoFilter, 'agent');
+  await expect(sessions).toHaveCount(1);
+  await expect(box.locator('[data-test="dlog-new-session"]')).toHaveCount(0);
+  await expect(rows.locator('.dlog-actor')).toHaveText(['Agent', 'Agent']);
+  await expect(rows.locator('.dlog-label')).toHaveText(['Atlas', 'Atlas']);
+  await pick(whoFilter, 'user');
   await expect(sessions).toHaveCount(1);
   await expect(box.locator('[data-test="dlog-new-session"]')).toHaveCount(1);
   await expect(rows).toHaveCount(1);
+  await expect(rows.locator('.dlog-actor')).toHaveText('User');
   await expect(rows.locator('.dlog-what')).toHaveText(/^▸ Files check \(DEV\): 1 call, \d\d:\d\d( to (now|\d\d:\d\d))?$/);
-  await typeFilter.click();
-  await menu.locator('.dp-menu-i[data-value="files"]').click();
+  // Who alone: everything the Agent did, whatever its label.
+  await pick(typeFilter, '');
+  await pick(whoFilter, 'agent');
+  await expect(rows.locator('.dlog-what')).toHaveText([
+    '▸ Atlas (removed): 1 call, 22:10 to 22:11',
+    'Atlas (removed): Gave up files:read',
+  ]);
+  await pick(whoFilter, '');
+  await pick(typeFilter, 'files');
   await expect(sessions).toHaveCount(0);
   await expect(box).toHaveText('Nothing matches');
   // Cleared, the box is as it opened: the latest open, the rest a line each, at the bottom.
@@ -877,7 +1100,7 @@ test('the log page is one window: the latest session open at the bottom, earlier
   await expect.poll(() => attrs(past, 'aria-expanded')).toEqual(['false', 'false']);
   await expect(rows).toHaveCount(latestRows + 3);
   expect((await measure()).fromBottom).toBeLessThanOrEqual(1);
-  await expect(rows.last()).toBeInViewport();
+  await expect.poll(() => shownInBox(rows.last())).toBe(true);
 });
 
 test('a visit is one document: loading the dapp again ends one visit and starts another', async ({

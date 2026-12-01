@@ -115,7 +115,11 @@ function deriveFromVault() {
   return true;
 }
 
-/** Listeners hear the state and, for a lock, why (`{ reason: 'idle' | 'user' }`): the log names who locked (§6.12). */
+/**
+ * Listeners hear the state and, for a lock, why (`{ reason: 'idle' | 'user' }`,
+ * and `idleMs`, the limit that ran out, with an idle one): the log names who
+ * locked (§6.12).
+ */
 function emitChange(info = {}) {
   emitter.emit('changed', getState(), info);
 }
@@ -124,11 +128,12 @@ function onUnlock() {
   if (deriveFromVault()) emitChange();
 }
 
-function onLock(reason) {
+function onLock(reason, idleMs) {
   // §8.1: the safe key leaves memory; the files key stays until exit.
   forget('safe');
   state.locked = true;
-  emitChange({ reason: reason === 'idle' ? 'idle' : 'user' });
+  if (reason !== 'idle') emitChange({ reason: 'user' });
+  else emitChange(Number.isFinite(idleMs) && idleMs > 0 ? { reason: 'idle', idleMs } : { reason: 'idle' });
 }
 
 function onDelete() {
@@ -202,7 +207,7 @@ function onChange(fn) {
  * Tests: stand in for the vault. `{ exists, sealed, locked, keyring? }`
  * (a different `keyring` is a different recovery phrase) or null for the
  * real one; listeners hear the change, with `info` as a lock would give it
- * (`{ reason: 'idle' }`).
+ * (`{ reason: 'idle', idleMs: 900000 }`).
  */
 function _setForTests(override, info) {
   testOverride = override ? { ...override } : null;

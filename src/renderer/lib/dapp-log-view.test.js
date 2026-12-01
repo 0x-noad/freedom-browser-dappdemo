@@ -1,10 +1,11 @@
 // The log's lines and the log page's filters (SPEC.md §6.12, §10.2, §10.9;
 // board R2-18A; docs/dapps.md, "After the hands-on pass (2026-12-01): the
-// activity log"). Every line reads "who: action" under one of five types;
-// the page filters by type, by provider and with a search over the dApp's
-// name and key and the row's text. The view is a classic script the chrome
-// and the internal pages both load; the wording and the matching are pure,
-// so they run here without a document.
+// activity log"). Every line reads "time  who  Label: action": who acted is
+// one of User, Agent, Browser; the label is Session, Settings, Files, Safe
+// or the dApp's name. The page filters by the label's kind, by who acted
+// and with a search over the dApp's name and key and the row's text. The
+// view is a classic script the chrome and the internal pages both load; the
+// wording and the matching are pure, so they run here without a document.
 
 const view = require('../pages/scripts/dapp-log-view.js');
 
@@ -19,6 +20,8 @@ const visit = {
   id: 'v1',
   time: new Date(2026, 10, 26, 14, 2).getTime(),
   end: null,
+  // Main says who was using the dApp.
+  by: 'user',
   dapp: NOTES,
   actions: 21,
   entries: [
@@ -85,308 +88,419 @@ const conversation = {
     { type: 'agent', event: 'read', author: 'atlas.eth', name: 'b.md' },
   ],
 };
-const session = { kind: 'session', id: 'e4', time: 4, event: 'locked', by: 'host', reason: 'idle' };
+const session = {
+  kind: 'session',
+  id: 'e4',
+  time: 4,
+  event: 'locked',
+  by: 'host',
+  reason: 'idle',
+  idleMs: 15 * 60 * 1000,
+};
 const rows = [visit, change, agentSwitch, session, copied, conversation];
 const ids = (filter) => rows.filter((r) => view.rowMatches(r, filter)).map((r) => r.id);
 
 const row = (event, detail, extra = {}) => ({ kind: 'change', event, by: 'user', detail, ...extra });
-/** A change entry's type, actor and line. */
-const read = (r) => [view.typeOf(r), view.actorOf(r), view.rowText(r)];
+/** A row's first column (who acted), the kind of its label, and its second column. */
+const read = (r) => [view.actorWord(r), view.typeOf(r), view.rowText(r)];
+/** A row's whole line after its time: "User  Settings: Paused Swarm Radio". */
+const line = (r, opts) => `${view.actorWord(r)}  ${view.rowText(r, opts)}`;
 
-describe('a line reads who: action, under its type', () => {
-  test('the agreed examples', () => {
-    expect(view.rowText({ kind: 'session', event: 'unlocked', by: 'user' })).toBe(
-      'User: unlocked your identity'
-    );
+describe('a line reads who, then Label: action', () => {
+  test('the agreed lines', () => {
+    expect(line({ kind: 'session', event: 'unlocked', by: 'user' })).toBe('User  Session: Identity unlocked');
     expect(
-      view.rowText(
+      line(
         row('notice-raised', { kind: 'update', fromVersion: '1.2.0', toVersion: '1.3.0' }, { by: 'host', dapp: LEDGER })
       )
-    ).toBe('Browser: update waiting for Ledger Lite, v1.2.0 → v1.3.0');
-    expect(view.rowText(change)).toBe('User: approved the Ledger Lite update, v1.2.0 → v1.3.0');
-    expect(view.rowText(visit)).toBe('Field Notes: 21 calls, 14:02 to now');
-    expect(
-      view.rowText(row('dapp-added', { capabilities: ['safe:store', 'files:own'] }, { dapp: LAB }))
-    ).toBe('User: added Prompt lab (DEV) with safe:store, files:own');
-    expect(view.rowText(row('always-allow', { id: 'swarm:publish', on: true }, { dapp: NOTES }))).toBe(
-      'User: turned Auto-approve on for swarm:publish in Field Notes'
+    ).toBe('Browser  Settings: Update waiting for Ledger Lite, v1.2.0 → v1.3.0');
+    expect(line(change)).toBe('User  Settings: Approved the Ledger Lite update, v1.2.0 → v1.3.0');
+    expect(line(visit)).toBe('User  Field Notes: 21 calls, 14:02 to now');
+    const end = new Date(2026, 10, 26, 15, 12).getTime();
+    expect(line({ ...visit, by: 'agent', time: new Date(2026, 10, 26, 15, 10).getTime(), end, actions: 4 })).toBe(
+      'Agent  Field Notes: 4 calls, 15:10 to 15:12'
     );
-    expect(view.rowText(agentSwitch)).toBe('User: turned "Agent can read shared files" on');
-    expect(view.rowText(conversation)).toBe('Agent: read 3 shared files');
-    expect(view.rowText(copied)).toBe('User: copied a Safe value from Field Notes (41 B)');
-    expect(view.rowText(row('file-remarked', { name: 'day-3.md', mark: 'private' }))).toBe(
-      'User: marked day-3.md private'
+    expect(line(row('dapp-added', { capabilities: ['safe:store', 'files:own'] }, { dapp: LAB }))).toBe(
+      'User  Settings: Added Prompt lab (DEV) with safe:store, files:own'
     );
-    expect(view.rowText(row('file-published', { name: 's.json', provider: 'swarm' }))).toBe(
-      'User: published s.json to Swarm'
+    expect(line(row('always-allow', { id: 'swarm:publish', on: true }, { dapp: NOTES }))).toBe(
+      'User  Settings: Auto-approve turned on for swarm:publish in Field Notes'
     );
-    expect(view.rowText(session)).toBe('Browser: locked your identity (idle)');
-    expect(view.rowText(row('dapp-paused', undefined, { dapp: RADIO }))).toBe('User: paused Swarm Radio');
-    expect(view.rowText(row('pool-cap-changed', { from: 8 * GB, to: 32 * GB }))).toBe(
-      'User: set total dApp storage 8 GB → 32 GB'
+    expect(line(agentSwitch)).toBe('User  Settings: "Agent can read shared files" turned on');
+    expect(line(conversation)).toBe('Agent  Files: Read 3 shared files');
+    expect(line(copied)).toBe("User  Safe: Value copied from Field Notes' safe (41 B)");
+    expect(line(row('file-remarked', { name: 'day-3.md', mark: 'private' }))).toBe(
+      'User  Files: Marked day-3.md private'
+    );
+    expect(line(row('file-published', { name: 's.json', provider: 'swarm' }))).toBe(
+      'User  Files: Published s.json to Swarm'
+    );
+    expect(line(session)).toBe('Browser  Session: Identity locked (15 min idle)');
+    expect(line({ kind: 'session', event: 'locked', by: 'user' })).toBe('User  Session: Identity locked');
+    expect(line(row('dapp-paused', undefined, { dapp: RADIO }))).toBe('User  Settings: Paused Swarm Radio');
+    expect(line(row('pool-cap-changed', { from: 8 * GB, to: 32 * GB }))).toBe(
+      'User  Settings: Total dApp storage set 8 GB → 32 GB'
     );
   });
 
-  test('session: the identity unlocked or locked, by the user or by the idle timer', () => {
+  test('Session: the identity unlocked or locked, by the user or by the idle timer', () => {
     expect(read({ kind: 'session', event: 'unlocked', by: 'user' })).toEqual([
+      'User',
       'session',
-      'user',
-      'User: unlocked your identity',
+      'Session: Identity unlocked',
     ]);
     expect(read({ kind: 'session', event: 'locked', by: 'user' })).toEqual([
+      'User',
       'session',
-      'user',
-      'User: locked your identity',
+      'Session: Identity locked',
     ]);
-    expect(read(session)).toEqual(['session', 'browser', 'Browser: locked your identity (idle)']);
+    expect(read(session)).toEqual(['Browser', 'session', 'Session: Identity locked (15 min idle)']);
   });
 
-  test('settings: a dApp added, removed, paused, resumed, re-added', () => {
+  test('an idle lock shows the idle limit that caused it: minutes, hours when it is whole hours', () => {
+    const idle = (idleMs) =>
+      view.rowText({ kind: 'session', event: 'locked', by: 'host', reason: 'idle', ...(idleMs === undefined ? {} : { idleMs }) });
+    const MIN = 60 * 1000;
+    expect(idle(15 * MIN)).toBe('Session: Identity locked (15 min idle)');
+    expect(idle(MIN)).toBe('Session: Identity locked (1 min idle)');
+    expect(idle(45 * MIN)).toBe('Session: Identity locked (45 min idle)');
+    expect(idle(90 * MIN)).toBe('Session: Identity locked (90 min idle)');
+    expect(idle(60 * MIN)).toBe('Session: Identity locked (1 h idle)');
+    expect(idle(120 * MIN)).toBe('Session: Identity locked (2 h idle)');
+    // An entry stored without the limit, or with one that is no duration.
+    expect(idle(undefined)).toBe('Session: Identity locked (idle)');
+    expect(idle(0)).toBe('Session: Identity locked (idle)');
+    expect(idle(100)).toBe('Session: Identity locked (idle)');
+    expect(idle('15')).toBe('Session: Identity locked (idle)');
+    // The limit is the idle timer's: a user's lock never shows one.
+    expect(view.rowText({ kind: 'session', event: 'locked', by: 'user', idleMs: 15 * MIN })).toBe(
+      'Session: Identity locked'
+    );
+  });
+
+  test('Settings: a dApp added, removed, paused, resumed, re-added', () => {
     expect(read(row('dapp-added', { capabilities: [] }, { dapp: NOTES }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: added Field Notes with no capability',
+      'Settings: Added Field Notes with no capability',
     ]);
+    expect(
+      view.rowText(row('dapp-added', { capabilities: ['files:own'], alwaysAllow: ['swarm:publish'] }, { dapp: NOTES }))
+    ).toBe('Settings: Added Field Notes with files:own; Auto-approve on for swarm:publish');
     expect(view.rowText(row('dapp-removed', { shared: 'kept' }, { dapp: RADIO }))).toBe(
-      'User: removed Swarm Radio; its shared files were kept'
+      'Settings: Removed Swarm Radio; its shared files were kept'
     );
     expect(
       view.rowText(row('dapp-removed', { shared: 'removed', after: 'key-change' }, { dapp: RADIO }))
-    ).toBe('User: removed Swarm Radio after the signing-key warning; its shared files were removed too');
+    ).toBe('Settings: Removed Swarm Radio after the signing-key warning; its shared files were removed too');
     expect(view.rowText(row('dapp-readded', {}, { dapp: LEDGER }))).toBe(
-      'User: re-added Ledger Lite after the signing-key warning; the previous build’s data was set aside'
+      'Settings: Re-added Ledger Lite after the signing-key warning; the previous build’s data was set aside'
     );
-    expect(view.rowText(row('dapp-resumed', undefined, { dapp: RADIO }))).toBe('User: resumed Swarm Radio');
+    expect(view.rowText(row('dapp-paused', undefined, { dapp: RADIO }))).toBe('Settings: Paused Swarm Radio');
+    expect(view.rowText(row('dapp-resumed', undefined, { dapp: RADIO }))).toBe('Settings: Resumed Swarm Radio');
     for (const event of ['dapp-added', 'dapp-removed', 'dapp-readded', 'dapp-paused', 'dapp-resumed'])
       expect(view.typeOf(row(event, {}, { dapp: NOTES }))).toBe('settings');
   });
 
-  test('settings: a capability granted, revoked, paused, resumed; Auto-approve; a request declined', () => {
+  test('Settings: a capability granted, revoked, paused, resumed; Auto-approve; a request declined', () => {
     const caps = { capabilities: ['files:read', 'swarm:publish'] };
     expect(read(row('capability-granted', caps, { dapp: NOTES }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: granted files:read, swarm:publish to Field Notes',
+      'Settings: Granted files:read, swarm:publish to Field Notes',
     ]);
     expect(view.rowText(row('capability-revoked', caps, { dapp: NOTES }))).toBe(
-      'User: revoked files:read, swarm:publish from Field Notes'
+      'Settings: Revoked files:read, swarm:publish from Field Notes'
     );
     expect(view.rowText(row('capability-paused', { id: 'swarm:publish' }, { dapp: NOTES }))).toBe(
-      'User: paused swarm:publish in Field Notes'
+      'Settings: Paused swarm:publish in Field Notes'
     );
     expect(view.rowText(row('capability-resumed', { id: 'swarm:publish' }, { dapp: NOTES }))).toBe(
-      'User: resumed swarm:publish in Field Notes'
+      'Settings: Resumed swarm:publish in Field Notes'
+    );
+    expect(view.rowText(row('always-allow', { id: 'swarm:publish', on: true }, { dapp: NOTES }))).toBe(
+      'Settings: Auto-approve turned on for swarm:publish in Field Notes'
     );
     expect(
       view.rowText(row('always-allow', { id: 'swarm:publish', on: false }, { dapp: NOTES }))
-    ).toBe('User: turned Auto-approve off for swarm:publish in Field Notes');
+    ).toBe('Settings: Auto-approve turned off for swarm:publish in Field Notes');
     expect(read(row('sheet-declined', { capabilities: ['files:read'] }, { dapp: NOTES }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: declined a request from Field Notes for files:read',
+      'Settings: Declined a request from Field Notes for files:read',
     ]);
   });
 
-  test('settings: a capability the dApp gave up is the dApp’s own doing', () => {
-    expect(
-      read(row('capability-relinquished', { capabilities: ['files:read'] }, { by: 'dapp', dapp: NOTES }))
-    ).toEqual(['settings', 'dapp', 'Field Notes: gave up files:read']);
+  test('a capability the dApp gave up is under the dApp’s name, with the actor of the visit it happened in', () => {
+    const given = (extra) =>
+      row('capability-relinquished', { capabilities: ['files:read'] }, { by: 'dapp', dapp: NOTES, ...extra });
+    expect(read(given({ visitBy: 'user' }))).toEqual(['User', 'dapp', 'Field Notes: Gave up files:read']);
+    expect(line(given({ visitBy: 'user' }))).toBe('User  Field Notes: Gave up files:read');
+    expect(line(given({ visitBy: 'agent' }))).toBe('Agent  Field Notes: Gave up files:read');
+    // An entry of a build that did not name its visit: the user's.
+    expect(line(given({}))).toBe('User  Field Notes: Gave up files:read');
+    expect(view.actorOf(given({ visitBy: 'dapp' }))).toBe('user');
   });
 
-  test('settings: notices the browser raised and the user’s answers', () => {
+  test('Settings: notices the browser raised and the user’s answers', () => {
     const v = { fromVersion: '1.2.0', toVersion: '1.3.0' };
     const raised = (detail) => row('notice-raised', detail, { by: 'host', dapp: LEDGER });
     expect(read(raised({ kind: 'update', ...v }))).toEqual([
+      'Browser',
       'settings',
-      'browser',
-      'Browser: update waiting for Ledger Lite, v1.2.0 → v1.3.0',
+      'Settings: Update waiting for Ledger Lite, v1.2.0 → v1.3.0',
     ]);
     expect(view.rowText(raised({ kind: 'update', ...v, rotated: true }))).toBe(
-      'Browser: update waiting for Ledger Lite, v1.2.0 → v1.3.0 (signing key rotated)'
+      'Settings: Update waiting for Ledger Lite, v1.2.0 → v1.3.0 (signing key rotated)'
     );
-    expect(view.rowText(raised({ kind: 'missing' }))).toBe(
-      'Browser: found the manifest of Ledger Lite missing'
-    );
+    expect(read(raised({ kind: 'missing' }))).toEqual([
+      'Browser',
+      'settings',
+      'Settings: Found the manifest of Ledger Lite missing',
+    ]);
     expect(view.rowText(raised({ kind: 'invalid' }))).toBe(
-      'Browser: found the manifest of Ledger Lite invalid'
+      'Settings: Found the manifest of Ledger Lite invalid'
     );
     expect(view.rowText(raised({ kind: 'key-change' }))).toBe(
-      'Browser: found the signing key of Ledger Lite changed'
+      'Settings: Found the signing key of Ledger Lite changed'
     );
+    expect(view.rowText(raised({ kind: 'a-kind-of-a-later-build' }))).toBe(
+      'Settings: Raised a notice for Ledger Lite'
+    );
+    expect(read(row('update-approved', v, { dapp: LEDGER }))).toEqual([
+      'User',
+      'settings',
+      'Settings: Approved the Ledger Lite update, v1.2.0 → v1.3.0',
+    ]);
     expect(
       view.rowText(
         row('update-approved', { ...v, added: ['files:read'], removed: ['swarm:feeds'] }, { dapp: LEDGER })
       )
     ).toBe(
-      'User: approved the Ledger Lite update, v1.2.0 → v1.3.0; granted files:read; it no longer has swarm:feeds'
+      'Settings: Approved the Ledger Lite update, v1.2.0 → v1.3.0; granted files:read; it no longer has swarm:feeds'
     );
     expect(read(row('notice-declined', { kind: 'update', ...v }, { dapp: LEDGER }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: declined the Ledger Lite update, v1.2.0 → v1.3.0',
+      'Settings: Declined the Ledger Lite update, v1.2.0 → v1.3.0',
     ]);
     expect(view.rowText(row('notice-declined', { kind: 'missing' }, { dapp: LEDGER }))).toBe(
-      'User: closed a notice for Ledger Lite without an answer'
+      'Settings: Closed a notice for Ledger Lite without an answer'
     );
     expect(view.rowText(row('notice-acknowledged', { kind: 'missing' }, { dapp: LEDGER }))).toBe(
-      'User: acknowledged the missing manifest of Ledger Lite'
+      'Settings: Acknowledged the missing manifest of Ledger Lite'
     );
     expect(view.rowText(row('notice-acknowledged', { kind: 'invalid' }, { dapp: LEDGER }))).toBe(
-      'User: acknowledged the invalid manifest of Ledger Lite'
+      'Settings: Acknowledged the invalid manifest of Ledger Lite'
     );
     expect(read(row('rotation-accepted', undefined, { dapp: LEDGER }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: accepted the signing-key rotation of Ledger Lite',
+      'Settings: Accepted the signing-key rotation of Ledger Lite',
     ]);
   });
 
-  test('settings: storage, the developer setting, a wallet, a provider control, the Agent control, a clear', () => {
+  test('Settings: storage, the developer setting, a wallet, a provider control, the Agent control, a clear', () => {
     expect(read(row('allowance-changed', { from: GB, to: 2 * GB }, { dapp: NOTES }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: set storage allowance 1 GB → 2 GB for Field Notes',
+      'Settings: Storage allowance set 1 GB → 2 GB for Field Notes',
     ]);
     expect(
       view.rowText(row('allowance-changed', { from: GB, to: 4 * GB, prompt: true }, { dapp: NOTES }))
-    ).toBe('User: set storage allowance 1 GB → 4 GB for Field Notes, from the storage prompt');
+    ).toBe('Settings: Storage allowance set 1 GB → 4 GB for Field Notes, from the storage prompt');
     expect(read(row('pool-cap-changed', { from: 8 * GB, to: 32 * GB }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: set total dApp storage 8 GB → 32 GB',
+      'Settings: Total dApp storage set 8 GB → 32 GB',
     ]);
     // A whole figure reads without its ".0"; any other keeps its decimal.
     expect(view.rowText(row('pool-cap-changed', { from: 8 * GB, to: 12.5 * GB }))).toBe(
-      'User: set total dApp storage 8 GB → 13 GB'
+      'Settings: Total dApp storage set 8 GB → 13 GB'
     );
     expect(view.rowText(row('allowance-changed', { from: 512 * 1024 ** 2, to: 1.5 * GB }, { dapp: NOTES }))).toBe(
-      'User: set storage allowance 512 MB → 1.5 GB for Field Notes'
+      'Settings: Storage allowance set 512 MB → 1.5 GB for Field Notes'
     );
     expect(read(row('developer-setting', { on: true }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: turned the development realm on',
+      'Settings: Development realm turned on',
     ]);
     expect(view.rowText(row('developer-setting', { on: false }))).toBe(
-      'User: turned the development realm off'
+      'Settings: Development realm turned off'
     );
     expect(read(row('wallet-disconnected', undefined, { dapp: NOTES }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: disconnected the wallet from Field Notes',
+      'Settings: Disconnected the wallet from Field Notes',
     ]);
-    expect(
-      read(row('provider-control', { provider: 'radicle', action: 'unseed', target: 'rad:z3gq' }, { dapp: NOTES }))
-    ).toEqual(['settings', 'user', 'User: unseeded rad:z3gq (Radicle) for Field Notes']);
+    const control = (action) =>
+      row('provider-control', { provider: 'radicle', action, target: 'rad:z3gq' }, { dapp: NOTES });
+    expect(read(control('unseed'))).toEqual(['User', 'settings', 'Settings: Unseeded rad:z3gq (Radicle) for Field Notes']);
+    expect(view.rowText(control('delete'))).toBe('Settings: Deleted rad:z3gq (Radicle) for Field Notes');
+    expect(view.rowText(control('pin'))).toBe('Settings: Used pin on rad:z3gq (Radicle) for Field Notes');
     expect(read(row('agent-control', { on: false }, { dapp: NOTES }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: turned Freedom Agent control off for Field Notes',
+      'Settings: Freedom Agent control turned off for Field Notes',
     ]);
+    expect(view.rowText(row('agent-control', { on: true }, { dapp: NOTES }))).toBe(
+      'Settings: Freedom Agent control turned on for Field Notes'
+    );
     expect(read(row('activity-cleared', undefined, { dapp: NOTES }))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: cleared the activity list of Field Notes',
+      'Settings: Cleared the activity list of Field Notes',
     ]);
-    expect(read(row('log-cleared'))).toEqual(['settings', 'user', 'User: cleared the log']);
+    expect(read(row('log-cleared'))).toEqual(['User', 'settings', 'Settings: Cleared the log']);
   });
 
-  test('settings: Freedom Agent’s two switches are the user’s settings, not something the Agent did', () => {
+  test('Settings: Freedom Agent’s two switches are the user’s settings, not something the Agent did', () => {
     const sw = (which, on) => ({ kind: 'agent', event: 'switch', detail: { switch: which, on } });
     expect(read(sw('read', true))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: turned "Agent can read shared files" on',
+      'Settings: "Agent can read shared files" turned on',
     ]);
     expect(read(sw('read', false))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: turned "Agent can read shared files" off',
+      'Settings: "Agent can read shared files" turned off',
     ]);
     expect(read(sw('add', true))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: turned "Agent can add shared files" on',
+      'Settings: "Agent can add shared files" turned on',
     ]);
     expect(read(sw('add', false))).toEqual([
+      'User',
       'settings',
-      'user',
-      'User: turned "Agent can add shared files" off',
+      'Settings: "Agent can add shared files" turned off',
     ]);
   });
 
-  test('files: files added, deleted, re-marked, published and copied from the browser’s pages', () => {
-    expect(read(row('files-added', { files: 2, bytes: 10 }))).toEqual(['files', 'user', 'User: added 2 files']);
-    expect(view.rowText(row('files-added', { files: 1, bytes: 10 }))).toBe('User: added 1 file');
+  test('Files: files added, deleted, re-marked, published and copied from the browser’s pages', () => {
+    expect(read(row('files-added', { files: 2, bytes: 10 }))).toEqual(['User', 'files', 'Files: Added 2 files']);
+    expect(view.rowText(row('files-added', { files: 1, bytes: 10 }))).toBe('Files: Added 1 file');
     expect(view.rowText(row('files-added', { files: 2, bytes: 30 }, { count: 3 }))).toBe(
-      'User: added files (×3)'
+      'Files: Added files (×3)'
     );
     expect(read(row('files-deleted', { files: 2 }, { dapp: NOTES }))).toEqual([
+      'User',
       'files',
-      'user',
-      'User: deleted 2 files from Field Notes',
+      'Files: Deleted 2 files from Field Notes',
     ]);
-    expect(view.rowText(row('files-deleted', { files: 1 }))).toBe('User: deleted 1 file');
+    expect(view.rowText(row('files-deleted', { files: 1 }))).toBe('Files: Deleted 1 file');
     expect(view.rowText(row('files-deleted', { files: 1 }, { count: 4, dapp: NOTES }))).toBe(
-      'User: deleted files from Field Notes (×4)'
+      'Files: Deleted files from Field Notes (×4)'
     );
     expect(read(row('files-deleted', { what: 'previous-identity' }))).toEqual([
+      'User',
       'files',
-      'user',
-      'User: deleted the files left by a previous identity',
+      'Files: Deleted the files left by a previous identity',
     ]);
     expect(read(row('file-remarked', { name: 'day-3.md', mark: 'shared' }, { dapp: NOTES }))).toEqual([
+      'User',
       'files',
-      'user',
-      'User: marked day-3.md from Field Notes shared',
+      'Files: Marked day-3.md from Field Notes shared',
     ]);
     expect(view.rowText(row('file-remarked', { name: 'a.md', mark: 'private' }, { count: 3 }))).toBe(
-      'User: re-marked files (×3)'
+      'Files: Re-marked files (×3)'
     );
     expect(read(row('file-published', { name: 'note.txt', provider: 'swarm' }, { dapp: NOTES }))).toEqual([
+      'User',
       'files',
-      'user',
-      'User: published note.txt from Field Notes to Swarm',
+      'Files: Published note.txt from Field Notes to Swarm',
     ]);
-    expect(view.rowText(row('file-published', {}))).toBe('User: published a file to Swarm');
+    expect(view.rowText(row('file-published', {}))).toBe('Files: Published a file to Swarm');
     expect(read(row('file-copied', { name: 'p.txt', size: 4710, mark: 'private' }))).toEqual([
+      'User',
       'files',
-      'user',
-      'User: copied p.txt (private, 4.6 KB)',
+      'Files: Copied p.txt (private, 4.6 KB)',
     ]);
     expect(view.rowText(row('file-copied', { name: 'p.txt' }, { dapp: NOTES }))).toBe(
-      'User: copied p.txt from Field Notes'
+      'Files: Copied p.txt from Field Notes'
     );
   });
 
-  test('files: a Safe value copied or deleted, a Safe emptied, data exported, development data wiped', () => {
-    expect(read(copied)).toEqual(['files', 'user', 'User: copied a Safe value from Field Notes (41 B)']);
-    const deleted = (what) => view.rowText(row('safe-deleted', { what }, { dapp: NOTES }));
-    expect(read(row('safe-deleted', { what: 'value' }, { dapp: NOTES }))).toEqual([
-      'files',
-      'user',
-      'User: deleted a Safe value from Field Notes',
-    ]);
-    expect(deleted('all')).toBe('User: emptied the Safe of Field Notes');
-    expect(deleted('previous-build')).toBe('User: deleted the Safe of a previous build of Field Notes');
-    expect(deleted('previous-identity')).toBe(
-      'User: deleted the Safe a previous identity left for Field Notes'
-    );
+  test('Files: data exported, development data wiped', () => {
     const exported = (what, dapp) => read(row('data-exported', { what }, dapp ? { dapp } : {}));
-    expect(exported('dapp', NOTES)).toEqual(['files', 'user', 'User: exported the data of Field Notes']);
-    expect(exported('safe', NOTES)).toEqual(['files', 'user', 'User: exported the Safe of Field Notes']);
-    expect(exported('held-safe', NOTES)).toEqual([
-      'files',
-      'user',
-      'User: exported the Safe of a previous build of Field Notes',
-    ]);
-    expect(exported('files')).toEqual(['files', 'user', 'User: exported files']);
-    expect(exported('log')).toEqual(['files', 'user', 'User: exported the log']);
-    expect(read(row('dev-wiped', { dapps: 2 }))).toEqual(['files', 'user', 'User: wiped development data']);
+    expect(exported('dapp', NOTES)).toEqual(['User', 'files', 'Files: Exported the data of Field Notes']);
+    expect(exported('files')).toEqual(['User', 'files', 'Files: Exported files']);
+    expect(exported('log')).toEqual(['User', 'files', 'Files: Exported the log']);
+    expect(exported(undefined)).toEqual(['User', 'files', 'Files: Exported data']);
+    expect(read(row('dev-wiped', { dapps: 2 }))).toEqual(['User', 'files', 'Files: Wiped development data']);
   });
 
-  test('dapp: a visit, by the dApp’s name with its calls and its times', () => {
-    expect(read(visit)).toEqual(['dapp', 'dapp', 'Field Notes: 21 calls, 14:02 to now']);
+  test('Safe: everything done to a Safe from the browser’s pages, the Safe named by its dApp in the possessive', () => {
+    expect(read(copied)).toEqual(['User', 'safe', "Safe: Value copied from Field Notes' safe (41 B)"]);
+    expect(view.rowText({ ...copied, detail: { kind: 'json' } })).toBe("Safe: Value copied from Field Notes' safe");
+    const deleted = (what) => read(row('safe-deleted', { what }, { dapp: NOTES }));
+    expect(deleted('value')).toEqual(['User', 'safe', "Safe: Value deleted from Field Notes' safe"]);
+    expect(deleted('all')).toEqual(['User', 'safe', "Safe: Field Notes' safe emptied"]);
+    expect(deleted('previous-build')).toEqual(['User', 'safe', "Safe: Field Notes' previous-build safe deleted"]);
+    expect(deleted('previous-identity')).toEqual([
+      'User',
+      'safe',
+      "Safe: Field Notes' previous-identity safe deleted",
+    ]);
+    expect(deleted(undefined)).toEqual(['User', 'safe', "Safe: Data deleted from Field Notes' safe"]);
+    const exported = (what) => read(row('data-exported', { what }, { dapp: NOTES }));
+    expect(exported('safe')).toEqual(['User', 'safe', "Safe: Field Notes' safe exported"]);
+    expect(exported('held-safe')).toEqual(['User', 'safe', "Safe: Field Notes' previous-build safe exported"]);
+  });
+
+  test('the possessive: ’s after a name that does not end in s, a bare ’ after one that does', () => {
+    const emptied = (dapp) => view.rowText(row('safe-deleted', { what: 'all' }, { dapp }));
+    expect(emptied(NOTES)).toBe("Safe: Field Notes' safe emptied");
+    expect(emptied(RADIO)).toBe("Safe: Swarm Radio's safe emptied");
+    expect(emptied(LEDGER)).toBe("Safe: Ledger Lite's safe emptied");
+    expect(emptied({ key: 'atlas.eth', name: 'Atlas' })).toBe("Safe: Atlas' safe emptied");
+    expect(emptied({ key: 'ens.eth', name: 'ENS' })).toBe("Safe: ENS' safe emptied");
+    // A dApp with no name is named by its key.
+    expect(emptied({ key: 'radio.eth' })).toBe("Safe: radio.eth's safe emptied");
+    expect(view.rowText(row('safe-copied', { size: 41 }, { dapp: RADIO }))).toBe(
+      "Safe: Value copied from Swarm Radio's safe (41 B)"
+    );
+    // An entry that names no dApp.
+    expect(view.rowText(row('safe-copied', { size: 41 }))).toBe("Safe: Value copied from a dApp's safe (41 B)");
+    expect(emptied(undefined)).toBe("Safe: A dApp's safe emptied");
+  });
+
+  test('a dev or a removed dApp’s Safe: (DEV) and (removed) come after the word "safe"', () => {
+    const gone = { ...NOTES, added: false };
+    const goneLab = { ...LAB, added: false };
+    expect(view.rowText(row('safe-copied', { size: 41 }, { dapp: LAB }))).toBe(
+      "Safe: Value copied from Prompt lab's safe (DEV) (41 B)"
+    );
+    expect(view.rowText(row('safe-copied', { size: 41 }, { dapp: gone }))).toBe(
+      "Safe: Value copied from Field Notes' safe (removed) (41 B)"
+    );
+    expect(view.rowText(row('safe-copied', { size: 41 }, { dapp: goneLab }))).toBe(
+      "Safe: Value copied from Prompt lab's safe (DEV) (removed) (41 B)"
+    );
+    expect(view.rowText(row('safe-deleted', { what: 'value' }, { dapp: LAB }))).toBe(
+      "Safe: Value deleted from Prompt lab's safe (DEV)"
+    );
+    expect(view.rowText(row('safe-deleted', { what: 'all' }, { dapp: LAB }))).toBe(
+      "Safe: Prompt lab's safe (DEV) emptied"
+    );
+    expect(view.rowText(row('safe-deleted', { what: 'all' }, { dapp: gone }))).toBe(
+      "Safe: Field Notes' safe (removed) emptied"
+    );
+    expect(view.rowText(row('safe-deleted', { what: 'previous-build' }, { dapp: LAB }))).toBe(
+      "Safe: Prompt lab's previous-build safe (DEV) deleted"
+    );
+    expect(view.rowText(row('data-exported', { what: 'safe' }, { dapp: LAB }))).toBe(
+      "Safe: Prompt lab's safe (DEV) exported"
+    );
+    expect(view.rowText(row('data-exported', { what: 'held-safe' }, { dapp: gone }))).toBe(
+      "Safe: Field Notes' previous-build safe (removed) exported"
+    );
+  });
+
+  test('a dApp’s own row: a visit under the dApp’s name, with its calls and its times', () => {
+    expect(read(visit)).toEqual(['User', 'dapp', 'Field Notes: 21 calls, 14:02 to now']);
     const end = new Date(2026, 10, 26, 14, 31).getTime();
     expect(view.rowText({ ...visit, end, actions: 1 })).toBe('Field Notes: 1 call, 14:02 to 14:31');
     // A call from a dApp that never connected is a visit of one moment.
@@ -394,14 +508,34 @@ describe('a line reads who: action, under its type', () => {
     expect(view.rowText({ ...visit, folded: true, visits: 3 })).toBe(
       'Field Notes: 3 more visits, 21 calls, 14:02 to now'
     );
-    // A dApp's own details page: every row is its own, so "visit" stands for its name.
-    expect(
-      view.rowText({ ...visit, time: new Date().setHours(14, 2, 0, 0) }, { visitWord: 'visit', withDay: true })
-    ).toBe('visit: 21 calls, today, 14:02 to now');
+    // A dApp's own details page: every row is its own, so the label is "Visit".
+    const today = { ...visit, time: new Date().setHours(14, 2, 0, 0) };
+    expect(view.rowText(today, { visitWord: 'Visit', withDay: true })).toBe('Visit: 21 calls, today, 14:02 to now');
+    expect(line(today, { visitWord: 'Visit', withDay: true })).toBe('User  Visit: 21 calls, today, 14:02 to now');
+    expect(line({ ...today, by: 'agent' }, { visitWord: 'Visit', withDay: true })).toBe(
+      'Agent  Visit: 21 calls, today, 14:02 to now'
+    );
+    expect(view.typeOf(today)).toBe('dapp');
   });
 
-  test('agent: what Freedom Agent itself did, and a tab it held', () => {
-    expect(read(conversation)).toEqual(['agent', 'agent', 'Agent: read 3 shared files']);
+  test('a visit’s actor is whoever was using the dApp: the user, or the Agent on a tab it held; never the dApp', () => {
+    expect(view.actorOf(visit)).toBe('user');
+    expect(read({ ...visit, by: 'agent' })).toEqual(['Agent', 'dapp', 'Field Notes: 21 calls, 14:02 to now']);
+    // A visit main sent without saying (an older build's list): the user's.
+    const unsaid = { ...visit };
+    delete unsaid.by;
+    expect(view.actorOf(unsaid)).toBe('user');
+    expect(view.actorOf({ ...visit, by: 'dapp' })).toBe('user');
+    // The row the Agent's custody makes of the same tab is the Agent's, under the dApp's name.
+    expect(read({ kind: 'agent-custody', dapp: NOTES, entries: [] })).toEqual([
+      'Agent',
+      'dapp',
+      'Field Notes: Held the tab, 0 prompts answered',
+    ]);
+  });
+
+  test('Agent rows: what Freedom Agent did is a Files row; a tab it held is under the dApp’s name', () => {
+    expect(read(conversation)).toEqual(['Agent', 'files', 'Files: Read 3 shared files']);
     const mixed = {
       kind: 'agent-conversation',
       entries: [
@@ -410,76 +544,288 @@ describe('a line reads who: action, under its type', () => {
         { type: 'agent', event: 'listed', count: 2, detail: { patterns: ['text/*'], files: 4 } },
       ],
     };
-    expect(view.rowText(mixed)).toBe('Agent: read 1 shared file, added 1 shared file, listed shared files (×2)');
-    expect(view.rowText({ kind: 'agent-conversation', entries: [] })).toBe('Agent: no file actions');
-    const custody = { kind: 'agent-custody', dapp: NOTES, entries: [{ type: 'agent', event: 'safe-read' }] };
-    expect(read(custody)).toEqual(['agent', 'agent', 'Agent: held the Field Notes tab, 1 prompt answered']);
-    // Any other entry of the Agent's is the Agent's.
-    expect(read({ kind: 'agent', event: 'something' })).toEqual(['agent', 'agent', 'Agent: something']);
+    expect(read(mixed)).toEqual([
+      'Agent',
+      'files',
+      'Files: Read 1 shared file, added 1 shared file, listed shared files (×2)',
+    ]);
+    const only = (event, extra = {}) =>
+      view.rowText({ kind: 'agent-conversation', entries: [{ type: 'agent', event, ...extra }] });
+    expect(only('added')).toBe('Files: Added 1 shared file');
+    expect(only('listed')).toBe('Files: Listed shared files');
+    expect(only('something', { count: 2 })).toBe('Files: 2 other actions');
+    expect(view.rowText({ kind: 'agent-conversation', entries: [] })).toBe('Files: No file actions');
+    const custody = {
+      kind: 'agent-custody',
+      dapp: NOTES,
+      entries: [
+        { type: 'agent', event: 'safe-read' },
+        { type: 'agent', event: 'safe-read' },
+      ],
+    };
+    expect(read(custody)).toEqual(['Agent', 'dapp', 'Field Notes: Held the tab, 2 prompts answered']);
+    expect(line(custody)).toBe('Agent  Field Notes: Held the tab, 2 prompts answered');
+    expect(view.rowText({ ...custody, dapp: LAB, entries: [custody.entries[0]] })).toBe(
+      'Prompt lab (DEV): Held the tab, 1 prompt answered'
+    );
+    // Any other entry of the Agent's is the Agent's, under Files: there is no Agent label.
+    expect(read({ kind: 'agent', event: 'something' })).toEqual(['Agent', 'files', 'Files: something']);
   });
 
   test('an entry that does not say who acted takes the likely actor of its event', () => {
     const bare = (event, extra = {}) => ({ kind: 'change', event, detail: {}, dapp: NOTES, ...extra });
-    // A notice raised is the browser's; a relinquished capability the dApp's own.
+    // A notice raised is the browser's; a relinquished capability is under the
+    // dApp's name, and the user's when nothing says whose visit it was.
     expect(view.actorOf(bare('notice-raised'))).toBe('browser');
-    expect(view.actorOf(bare('capability-relinquished'))).toBe('dapp');
-    expect(view.rowText(bare('capability-relinquished', { detail: { capabilities: ['files:read'] } }))).toBe(
-      'Field Notes: gave up files:read'
-    );
+    expect(view.actorOf(bare('capability-relinquished'))).toBe('user');
+    expect(read(bare('capability-relinquished', { detail: { capabilities: ['files:read'] } }))).toEqual([
+      'User',
+      'dapp',
+      'Field Notes: Gave up files:read',
+    ]);
+    expect(view.actorOf(bare('capability-relinquished', { visitBy: 'agent' }))).toBe('agent');
     // Everything else a person does on the browser's surfaces is the user's.
     for (const event of ['dapp-paused', 'file-copied', 'log-cleared', 'agent-control', 'an-event-of-a-later-build'])
       expect(view.actorOf(bare(event))).toBe('user');
-    expect(view.rowText(bare('an-event-of-a-later-build'))).toBe('User: an-event-of-a-later-build');
-    expect(view.typeOf(bare('an-event-of-a-later-build'))).toBe('settings');
-    // An older lock entry names no one: the idle timer is the likely one, and it is not said to be.
-    expect(read({ kind: 'session', event: 'locked' })).toEqual([
-      'session',
-      'browser',
-      'Browser: locked your identity',
+    expect(read(bare('an-event-of-a-later-build'))).toEqual([
+      'User',
+      'settings',
+      'Settings: an-event-of-a-later-build',
     ]);
+    // An older lock entry names no one: the idle timer is the likely one, and it is not said to be.
+    expect(read({ kind: 'session', event: 'locked' })).toEqual(['Browser', 'session', 'Session: Identity locked']);
     expect(view.actorOf({ kind: 'session', event: 'unlocked' })).toBe('user');
     // What the entry says wins over the event's likely actor.
     expect(view.actorOf(bare('notice-raised', { by: 'user' }))).toBe('user');
     expect(view.actorOf(bare('dapp-paused', { by: 'host' }))).toBe('browser');
+    // Whatever a dApp did itself is its own row, under its name, by whoever was using it.
+    expect(read(bare('an-event-of-a-later-build', { by: 'dapp' }))).toEqual([
+      'User',
+      'dapp',
+      'Field Notes: an-event-of-a-later-build',
+    ]);
+    expect(view.actorWord(bare('an-event-of-a-later-build', { by: 'dapp', visitBy: 'agent' }))).toBe('Agent');
   });
 
-  test('a dev: dApp’s name is followed by (DEV), as actor and as object; a removed dApp says so', () => {
+  test('the three actors, and only those, lead a line: there is no dApp actor', () => {
+    expect(view.actorWord(change)).toBe('User');
+    expect(view.actorWord(conversation)).toBe('Agent');
+    expect(view.actorWord(session)).toBe('Browser');
+    expect(view.actorWord(visit)).toBe('User');
+    const every = [
+      ...rows,
+      row('dapp-added', { capabilities: ['files:own'] }, { dapp: NOTES }),
+      row('capability-relinquished', { capabilities: ['files:read'] }, { by: 'dapp', dapp: NOTES }),
+      row('capability-relinquished', { capabilities: ['files:read'] }, { by: 'dapp', visitBy: 'agent', dapp: NOTES }),
+      { ...visit, by: 'agent' },
+      row('files-added', { files: 1 }),
+      row('safe-deleted', { what: 'all' }, { dapp: NOTES }),
+      row('log-cleared'),
+      { kind: 'agent-custody', dapp: NOTES, entries: [] },
+    ];
+    for (const r of every) {
+      expect(['User', 'Agent', 'Browser']).toContain(view.actorWord(r));
+      expect(['user', 'agent', 'browser']).toContain(view.actorOf(r));
+      expect(['session', 'settings', 'files', 'safe', 'dapp']).toContain(view.typeOf(r));
+      // No line has a type column, names an "agent" or a "change" label, or ends with "· you".
+      expect(view.rowText(r)).toMatch(/^(Session|Settings|Files|Safe|Field Notes|Ledger Lite): [A-Z0-9"]/);
+      expect(view.rowText(r)).not.toMatch(/· you$/);
+    }
+  });
+
+  test('a dev: dApp’s name is followed by (DEV), as label and as object; a removed dApp says so', () => {
     expect(view.rowText({ ...visit, dapp: LAB })).toBe('Prompt lab (DEV): 21 calls, 14:02 to now');
-    expect(view.rowText(row('dapp-paused', undefined, { dapp: LAB }))).toBe('User: paused Prompt lab (DEV)');
+    expect(view.rowText(row('dapp-paused', undefined, { dapp: LAB }))).toBe('Settings: Paused Prompt lab (DEV)');
     expect(view.rowText({ ...change, dapp: LAB })).toBe(
-      'User: approved the Prompt lab (DEV) update, v1.2.0 → v1.3.0'
+      'Settings: Approved the Prompt lab (DEV) update, v1.2.0 → v1.3.0'
     );
     // The key says it too, where main did not send the realm.
     expect(view.rowText(row('dapp-paused', undefined, { dapp: { key: 'dev:lab:3000', name: 'Prompt lab' } }))).toBe(
-      'User: paused Prompt lab (DEV)'
+      'Settings: Paused Prompt lab (DEV)'
     );
     expect(view.rowText(row('dapp-paused', undefined, { dapp: NOTES }))).not.toContain('(DEV)');
     const gone = { ...RADIO, added: false };
     expect(view.rowText(row('dapp-paused', undefined, { dapp: gone }))).toBe(
-      'User: paused Swarm Radio (removed)'
+      'Settings: Paused Swarm Radio (removed)'
     );
     expect(view.rowText({ ...visit, dapp: { ...LAB, added: false } })).toBe(
       'Prompt lab (DEV) (removed): 21 calls, 14:02 to now'
     );
+    expect(
+      view.rowText(row('capability-relinquished', { capabilities: ['files:read'] }, { by: 'dapp', dapp: gone }))
+    ).toBe('Swarm Radio (removed): Gave up files:read');
     // The row that says it was removed does not say it twice.
     expect(view.rowText(row('dapp-removed', { shared: 'kept' }, { dapp: gone }))).toBe(
-      'User: removed Swarm Radio; its shared files were kept'
+      'Settings: Removed Swarm Radio; its shared files were kept'
     );
   });
+});
 
-  test('no line names the type "change" or ends with "· you"', () => {
+describe('the drawn row: two columns, and only the label, (DEV) and a bad outcome coloured', () => {
+  // The least of a document the view needs: elements that keep their class,
+  // their children and their text.
+  class FakeNode {
+    constructor(tag) {
+      this.tag = tag;
+      this.className = '';
+      this.dataset = {};
+      this.children = [];
+      this.attrs = {};
+      this.listeners = [];
+      this.own = '';
+    }
+    appendChild(n) {
+      this.children.push(n);
+      return n;
+    }
+    append(...nodes) {
+      this.children.push(...nodes);
+    }
+    get firstChild() {
+      return this.children[0];
+    }
+    get childElementCount() {
+      return this.children.filter((c) => c.tag !== '#text').length;
+    }
+    get textContent() {
+      return this.own + this.children.map((c) => c.textContent).join('');
+    }
+    set textContent(text) {
+      this.own = text;
+      this.children = [];
+    }
+    setAttribute(name, value) {
+      this.attrs[name] = value;
+    }
+    getAttribute(name) {
+      return this.attrs[name];
+    }
+    addEventListener(_event, fn) {
+      this.listeners.push(fn);
+    }
+    click() {
+      for (const fn of this.listeners) fn();
+    }
+    /** Every descendant with the class, in order. */
+    all(cls) {
+      const out = [];
+      for (const c of this.children) {
+        if (c.className.split(' ').includes(cls)) out.push(c);
+        out.push(...c.all(cls));
+      }
+      return out;
+    }
+  }
+  beforeAll(() => {
+    global.document = {
+      createElement: (tag) => new FakeNode(tag),
+      createTextNode: (text) => Object.assign(new FakeNode('#text'), { own: text }),
+    };
+  });
+  afterAll(() => {
+    delete global.document;
+  });
+
+  const texts = (node, cls) => node.all(cls).map((n) => n.textContent);
+  /** The classes of a row's second column, in order, with the plain text between them as ''. */
+  const shape = (li) => li.all('dlog-what')[0].children.map((c) => c.className);
+
+  test('column 1 is the time and the actor; column 2 the label, a colon and the action', () => {
+    const li = view.rowElement(row('dapp-paused', undefined, { dapp: RADIO, time: new Date(2026, 11, 1, 14, 40).getTime() }));
+    const head = li.children[0];
+    expect(head.tag).toBe('div');
+    expect(head.children.map((c) => c.className)).toEqual(['dlog-time', 'dlog-actor', 'dlog-what']);
+    expect(head.children.map((c) => c.textContent)).toEqual(['14:40', 'User', 'Settings: Paused Swarm Radio']);
+    // No type column.
+    expect(li.all('dlog-type')).toHaveLength(0);
+    expect(li.all('dlog-who')).toHaveLength(0);
+    expect(li.dataset).toMatchObject({ type: 'settings', actor: 'user', kind: 'change', dapp: 'radio.eth' });
+    // The label alone is in the label's class; the colon and the action are not.
+    expect(shape(li)).toEqual(['dlog-label', '', 'dlog-text']);
+    expect(texts(li, 'dlog-label')).toEqual(['Settings']);
+    expect(texts(li, 'dlog-text')).toEqual(['Paused Swarm Radio']);
+    // The dApp named in the action is plain: its name is no label.
+    expect(li.all('dlog-name').map((n) => n.className)).toEqual(['dlog-name']);
+  });
+
+  test('every row’s drawn text is its actor’s word and its line', () => {
     const every = [
       ...rows,
-      row('dapp-added', { capabilities: ['files:own'] }, { dapp: NOTES }),
-      row('files-added', { files: 1 }),
-      row('log-cleared'),
+      row('capability-relinquished', { capabilities: ['files:read'] }, { by: 'dapp', dapp: { ...LAB, added: false } }),
+      { ...visit, by: 'agent' },
+      row('safe-copied', { size: 41 }, { dapp: { ...LAB, added: false } }),
+      row('safe-deleted', { what: 'all' }, { dapp: NOTES }),
+      { kind: 'agent-custody', dapp: LAB, entries: [{ type: 'agent', event: 'safe-read' }] },
     ];
     for (const r of every) {
-      expect(view.typeOf(r)).not.toBe('change');
-      expect(['session', 'settings', 'files', 'dapp', 'agent']).toContain(view.typeOf(r));
-      expect(view.rowText(r)).not.toMatch(/· you$/);
-      expect(view.rowText(r)).toMatch(/^(User|Agent|Browser|Field Notes|Ledger Lite): /);
+      const li = view.rowElement(r);
+      const [, actor, what] = li.children[0].children;
+      expect(actor.textContent).toBe(view.actorWord(r));
+      expect(what.textContent.replace(/^▸ /, '')).toBe(view.rowText(r));
+      expect(texts(li, 'dlog-label')).toHaveLength(1);
     }
+  });
+
+  test('a dApp’s own row: the marker, then its name as the label, (DEV) and (removed) after it', () => {
+    const li = view.rowElement({ ...visit, dapp: { ...LAB, added: false } });
+    const head = li.children[0];
+    expect(head.tag).toBe('button');
+    expect(head.children[1].textContent).toBe('User');
+    expect(head.children[2].textContent).toBe('▸ Prompt lab (DEV) (removed): 21 calls, 14:02 to now');
+    expect(shape(li)).toEqual(['dlog-marker', '', 'dlog-label dlog-name', '', 'dlog-dev', '', 'dlog-dim', '', 'dlog-text', '', 'dlog-dim']);
+    expect(texts(li, 'dlog-label')).toEqual(['Prompt lab']);
+    expect(texts(li, 'dlog-dev')).toEqual(['(DEV)']);
+    expect(texts(li, 'dlog-dim')).toEqual(['(removed)', '14:02 to now']);
+    expect(li.dataset).toMatchObject({ type: 'dapp', actor: 'user', kind: 'visit' });
+    // A visit on a tab the Agent held: the same line, by Agent.
+    const held = view.rowElement({ ...visit, by: 'agent' });
+    expect(held.children[0].children[1].textContent).toBe('Agent');
+    expect(held.dataset).toMatchObject({ type: 'dapp', actor: 'agent' });
+    expect(texts(held, 'dlog-label')).toEqual(['Field Notes']);
+    // On the dApp's details page the label is the word "Visit", in the same class.
+    const own = view.rowElement(visit, { visitWord: 'Visit' });
+    expect(texts(own, 'dlog-label')).toEqual(['Visit']);
+    expect(own.children[0].children[1].textContent).toBe('User');
+    expect(own.dataset.type).toBe('dapp');
+    const heldOwn = view.rowElement({ ...visit, by: 'agent' }, { visitWord: 'Visit' });
+    expect(heldOwn.children[0].children[1].textContent).toBe('Agent');
+  });
+
+  test('a Safe row: the possessive is one name, and (DEV) follows the word "safe" in its own class', () => {
+    const li = view.rowElement(row('safe-copied', { size: 41 }, { dapp: LAB }));
+    expect(li.dataset).toMatchObject({ type: 'safe', actor: 'user' });
+    expect(texts(li, 'dlog-label')).toEqual(['Safe']);
+    const text = li.all('dlog-text')[0];
+    expect(text.textContent).toBe("Value copied from Prompt lab's safe (DEV) (41 B)");
+    expect(text.children.map((c) => [c.className, c.textContent])).toEqual([
+      ['', 'Value copied from '],
+      ['dlog-name', "Prompt lab's"],
+      ['', ' safe'],
+      ['', ' '],
+      ['dlog-dev', '(DEV)'],
+      ['', ' (41 B)'],
+    ]);
+  });
+
+  test('an Agent row opens to its lines, which keep their form; refused and failed are the bad ones', () => {
+    const li = view.rowElement(conversation);
+    const [head, detail] = li.children;
+    expect(head.children.map((c) => c.textContent)).toEqual([
+      view.fmtClock(conversation.time),
+      'Agent',
+      '▸ Files: Read 3 shared files',
+    ]);
+    expect(li.dataset).toMatchObject({ type: 'files', actor: 'agent' });
+    head.click();
+    expect(head.children[2].textContent).toBe('▾ Files: Read 3 shared files');
+    expect(texts(detail, 'dlog-entry')).toEqual(['read ×2 atlas.eth/a.md', 'read atlas.eth/b.md']);
+    const opened = view.rowElement(visit, { expanded: () => true });
+    expect(texts(opened, 'dlog-entry')).toEqual([
+      'files_write ×2 trip/day-3.md · private',
+      'swarm_writeFeedEntry journal · refused',
+      'swarm_publishData s.json · auto-approved',
+    ]);
+    expect(texts(opened, 'dlog-bad')).toEqual(['refused']);
   });
 });
 
@@ -495,23 +841,57 @@ describe('an earlier session’s line', () => {
 describe('the session log page’s filters', () => {
   test('no filter, and an empty search, pass every row', () => {
     expect(ids(null)).toEqual(['v1', 'e2', 'e3', 'e4', 'e5', 'g1']);
-    expect(ids({ type: '', provider: '', search: '   ' })).toHaveLength(6);
+    expect(ids({ type: '', who: '', search: '   ' })).toHaveLength(6);
   });
 
-  test('by type: Session, Settings, Files, dApp, Agent', () => {
+  test('by type, which is the label: Session, Settings, Files, Safe, dApp', () => {
     expect(ids({ type: 'session' })).toEqual(['e4']);
     // An update approved, and the Agent's switch the user turned on.
     expect(ids({ type: 'settings' })).toEqual(['e2', 'e3']);
-    expect(ids({ type: 'files' })).toEqual(['e5']);
+    // What the Agent itself did is found under Files; its switch is not among it.
+    expect(ids({ type: 'files' })).toEqual(['g1']);
+    expect(ids({ type: 'safe' })).toEqual(['e5']);
     expect(ids({ type: 'dapp' })).toEqual(['v1']);
-    // What the Agent itself did; its switch is not among it.
-    expect(ids({ type: 'agent' })).toEqual(['g1']);
+    // There is no Agent choice, and no "change".
+    expect(ids({ type: 'agent' })).toEqual([]);
     expect(ids({ type: 'change' })).toEqual([]);
   });
 
-  test('by provider: the rows with an entry of that provider', () => {
-    expect(ids({ provider: 'swarm' })).toEqual(['v1']);
-    expect(ids({ provider: 'radicle' })).toEqual([]);
+  test('dApp is every row labelled with a dApp’s name: a visit, a capability given up, a tab the Agent held', () => {
+    const own = [
+      visit,
+      { ...row('capability-relinquished', { capabilities: ['files:read'] }, { by: 'dapp', dapp: NOTES }), id: 'r1' },
+      { kind: 'agent-custody', id: 'c1', dapp: NOTES, entries: [{ type: 'agent', event: 'safe-read' }] },
+      { ...row('dapp-paused', undefined, { dapp: NOTES }), id: 'p1' },
+      conversation,
+    ];
+    const of = (filter) => own.filter((r) => view.rowMatches(r, filter)).map((r) => r.id);
+    expect(of({ type: 'dapp' })).toEqual(['v1', 'r1', 'c1']);
+    // A row that only names a dApp as its object is not the dApp's own.
+    expect(of({ type: 'settings' })).toEqual(['p1']);
+    expect(of({ type: 'files' })).toEqual(['g1']);
+    // With Who: the dApp's rows the user was behind, and the one the Agent was.
+    expect(of({ type: 'dapp', who: 'user' })).toEqual(['v1', 'r1']);
+    expect(of({ type: 'dapp', who: 'agent' })).toEqual(['c1']);
+  });
+
+  test('by who acted: User, Agent, Browser', () => {
+    expect(ids({ who: 'user' })).toEqual(['v1', 'e2', 'e3', 'e5']);
+    // What the Agent did; its switch is the user's.
+    expect(ids({ who: 'agent' })).toEqual(['g1']);
+    expect(ids({ who: 'browser' })).toEqual(['e4']);
+    // No dApp is an actor.
+    expect(ids({ who: 'dapp' })).toEqual([]);
+    // A visit on a tab the Agent held is found under Agent, and not under User.
+    const held = { ...visit, id: 'v2', by: 'agent' };
+    expect(view.rowMatches(held, { who: 'agent' })).toBe(true);
+    expect(view.rowMatches(held, { who: 'user' })).toBe(false);
+    expect(view.rowMatches(held, { who: 'agent', type: 'dapp', search: 'field notes' })).toBe(true);
+  });
+
+  test('there is no provider filter: a row is not left out for the providers of its entries', () => {
+    expect(ids({ provider: 'swarm' })).toHaveLength(6);
+    expect(ids({ provider: 'radicle' })).toHaveLength(6);
   });
 
   test('the search matches the dApp’s name and its key, whatever the case', () => {
@@ -521,14 +901,26 @@ describe('the session log page’s filters', () => {
     expect(ids({ search: 'ledger.eth' })).toEqual(['e2']);
   });
 
-  test('the search matches a row’s own line, its actor and its type, and its entries’ lines', () => {
+  test('the search matches a row’s own line, its actor’s word and its label, and its entries’ lines', () => {
     // What a line says, in the words the log shows.
     expect(ids({ search: 'v1.2.0' })).toEqual(['e2']);
-    expect(ids({ search: 'locked your identity' })).toEqual(['e4']);
+    expect(ids({ search: 'identity locked' })).toEqual(['e4']);
+    expect(ids({ search: '15 min idle' })).toEqual(['e4']);
     expect(ids({ search: 'agent can read shared files' })).toEqual(['e3']);
-    expect(ids({ search: 'browser:' })).toEqual(['e4']);
-    expect(ids({ search: 'user:' })).toEqual(['e2', 'e3', 'e5']);
-    expect(ids({ search: 'settings' })).toEqual(['e2', 'e3']);
+    // The actor's word, whatever the case.
+    expect(ids({ search: 'browser' })).toEqual(['e4']);
+    expect(ids({ search: 'user' })).toEqual(['v1', 'e2', 'e3', 'e5']);
+    expect(ids({ search: 'User' })).toEqual(['v1', 'e2', 'e3', 'e5']);
+    // "dapp" is no actor's word: it finds only a line that says it.
+    expect(ids({ search: 'dapp' })).toEqual([]);
+    expect(view.rowMatches(row('pool-cap-changed', { from: 8 * GB, to: 32 * GB }), { search: 'dapp' })).toBe(true);
+    // "agent" is the actor of what the Agent did, and a word of its switch's line.
+    expect(ids({ search: 'agent' })).toEqual(['e3', 'g1']);
+    expect(view.rowSearchText(conversation)).toBe('agent files: read 3 shared files read atlas.eth a.md read atlas.eth b.md');
+    // The label's word.
+    expect(ids({ search: 'settings:' })).toEqual(['e2', 'e3']);
+    expect(ids({ search: 'safe:' })).toEqual(['e5']);
+    expect(ids({ search: "notes' safe" })).toEqual(['e5']);
     // A call inside a visit: its method, its target, how it ended.
     expect(ids({ search: 'files_write' })).toEqual(['v1']);
     expect(ids({ search: 'day-3' })).toEqual(['v1']);
@@ -543,7 +935,13 @@ describe('the session log page’s filters', () => {
     expect(ids({ search: 'field journal' })).toEqual(['v1']);
     expect(ids({ search: 'field ledger' })).toEqual([]);
     expect(ids({ search: 'field', type: 'settings' })).toEqual([]);
-    expect(ids({ search: 'field', type: 'files' })).toEqual(['e5']);
-    expect(ids({ search: 'field', provider: 'files' })).toEqual(['v1']);
+    expect(ids({ search: 'field', type: 'safe' })).toEqual(['e5']);
+    expect(ids({ search: 'field', type: 'files' })).toEqual([]);
+    expect(ids({ search: 'agent', type: 'files' })).toEqual(['g1']);
+    expect(ids({ search: 'field', who: 'user' })).toEqual(['v1', 'e5']);
+    expect(ids({ search: 'field', who: 'user', type: 'safe' })).toEqual(['e5']);
+    expect(ids({ search: 'field', who: 'agent' })).toEqual([]);
+    expect(ids({ type: 'settings', who: 'browser' })).toEqual([]);
+    expect(ids({ type: 'session', who: 'browser' })).toEqual(['e4']);
   });
 });

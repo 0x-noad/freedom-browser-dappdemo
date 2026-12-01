@@ -20,11 +20,10 @@
   --dapp-state-red: #ef4444;
   --dapp-state-grey: #9ca3af;
   --dapp-connected: var(--dapp-state-purple);
-  /* SPEC.md §10.2: the session log's rows for settings (its changes) are beige
-     (the shade is the host's); Freedom Agent's rows use the Agent's blue of
-     §10.1. */
+  /* SPEC.md §10.2: the session log's label for settings (its changes) is beige
+     (the shade is the host's). Freedom Agent's rows have no colour of their
+     own: they take their label's. */
   --dapp-log-settings: #d9c29a;
-  --dapp-log-agent: var(--dapp-state-blue);
   /* The session log's own ground: the page colour under the sidebar's rows. */
   --dapp-term-bg: #1f2020;
   /* A row or a quiet button under the pointer (sidebar rows, the dApps list). */

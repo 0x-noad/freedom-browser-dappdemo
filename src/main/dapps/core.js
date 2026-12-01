@@ -670,7 +670,8 @@ function endVisit(guest) {
 }
 
 function startVisit(guest, key) {
-  const id = activity.openVisit(logDapp(key));
+  // The visit keeps whether Freedom Agent held the tab as it opened: the log names who was using the dapp.
+  const id = activity.openVisit(logDapp(key), { agent: Boolean(isAgentPage(guest)) });
   if (!id) return null;
   if (!visitWatched.has(guest)) {
     visitWatched.add(guest);
@@ -718,9 +719,12 @@ function logCall(guest, key, call) {
   noteDataChanged(key);
 }
 
-/** One change entry: what the user or the host did, or a dapp's own relinquishment. */
-function logChange(event, key = null, { detail, by = 'user', fold = false } = {}) {
-  activity.recordChange({ event, dapp: key ? logDapp(key) : null, detail, by, fold });
+/**
+ * One change entry: what the user or the host did, or a dapp's own
+ * relinquishment, which names the visit it happened in (`visit`).
+ */
+function logChange(event, key = null, { detail, by = 'user', fold = false, visit = null } = {}) {
+  activity.recordChange({ event, dapp: key ? logDapp(key) : null, detail, by, fold, visit });
 }
 
 /**
@@ -1816,7 +1820,11 @@ async function handleCore(guest, desc, method, p) {
           remainingIds: held.filter((id) => !ids.includes(id)),
         });
         endSubscriptions(key, ids);
-        logChange('capability-relinquished', key, { by: 'dapp', detail: { capabilities: ids } });
+        logChange('capability-relinquished', key, {
+          by: 'dapp',
+          detail: { capabilities: ids },
+          visit: visitIdFor(guest, key),
+        });
         emitCapabilitiesChanged(key);
         broadcastChanged(key);
       }
@@ -4200,7 +4208,12 @@ function relinquishProvider(origin, provider) {
   const ids = held.filter((id) => id.startsWith(`${provider}:`));
   if (!ids.length) return;
   grants.revoke(key, ids);
-  logChange('capability-relinquished', key, { by: 'dapp', detail: { capabilities: ids } });
+  // No tab is known here: the dapp's latest open visit is the one it happened in.
+  logChange('capability-relinquished', key, {
+    by: 'dapp',
+    detail: { capabilities: ids },
+    visit: visitIdFor(null, key),
+  });
   emitCapabilitiesChanged(key);
   broadcastChanged(key);
 }

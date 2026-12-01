@@ -165,7 +165,7 @@
         <!-- The field filters as it is typed: it has no button. -->
         <input class="dp-search" id="log-search" type="search" placeholder="Search…" aria-label="Search the log" data-test="log-search" />
         <span id="log-filter-type-slot"></span>
-        <span id="log-filter-provider-slot"></span>
+        <span id="log-filter-who-slot"></span>
         <div class="right">
           <button type="button" class="dp-btn" id="log-export" data-test="log-export">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -186,8 +186,8 @@
           </button>
         </div>
       </div>
-      <!-- One window: every session, the oldest at the top, in a box that follows the
-           window's height and opens at its bottom, on the latest session. -->
+      <!-- One window: every session, the oldest at the top, in a box of a fixed
+           height that opens at its bottom, on the latest session. -->
       <div class="dp-term dp-logwin dlog" id="log-sessions" role="log" aria-label="Activity log" tabindex="0" data-test="log-sessions"></div>
     </main>
 

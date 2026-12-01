@@ -93,28 +93,62 @@ test('a session runs from the first unlock; nothing is recorded before it or wit
 
 test('a lock or an unlock says who did it: the user, or the browser when the idle timer locked', () => {
   activity.currentSession();
-  identityKeys._setForTests({ ...OPEN, locked: true }, { reason: 'idle' });
+  identityKeys._setForTests({ ...OPEN, locked: true }, { reason: 'idle', idleMs: 15 * 60 * 1000 });
   identityKeys._setForTests(OPEN);
-  identityKeys._setForTests({ ...OPEN, locked: true }, { reason: 'user' });
+  // A user's lock keeps no limit, whatever comes with it.
+  identityKeys._setForTests({ ...OPEN, locked: true }, { reason: 'user', idleMs: 15 * 60 * 1000 });
   identityKeys._setForTests(OPEN);
   // A lock that comes with no reason names no one: the view takes the likely actor.
   identityKeys._setForTests({ ...OPEN, locked: true });
+  identityKeys._setForTests(OPEN);
+  // An idle lock that comes with no limit, or with one that is no duration, keeps none.
+  identityKeys._setForTests({ ...OPEN, locked: true }, { reason: 'idle' });
+  identityKeys._setForTests(OPEN);
+  identityKeys._setForTests({ ...OPEN, locked: true }, { reason: 'idle', idleMs: 0 });
   const rows = rowsOf('session');
-  expect(rows.map((r) => [r.event, r.by, r.reason])).toEqual([
-    ['locked', 'host', 'idle'],
-    ['unlocked', 'user', undefined],
-    ['locked', 'user', undefined],
-    ['unlocked', 'user', undefined],
-    ['locked', undefined, undefined],
+  expect(rows.map((r) => [r.event, r.by, r.reason, r.idleMs])).toEqual([
+    ['locked', 'host', 'idle', 900000],
+    ['unlocked', 'user', undefined, undefined],
+    ['locked', 'user', undefined, undefined],
+    ['unlocked', 'user', undefined, undefined],
+    ['locked', undefined, undefined, undefined],
+    ['unlocked', 'user', undefined, undefined],
+    ['locked', 'host', 'idle', undefined],
+    ['unlocked', 'user', undefined, undefined],
+    ['locked', 'host', 'idle', undefined],
   ]);
   expect(rows[4]).not.toHaveProperty('by');
+  for (const n of [1, 2, 4, 6, 8]) expect(rows[n]).not.toHaveProperty('idleMs');
   // The export carries the entries as they are stored.
   const stored = activity
     .exportLines()
     .map((l) => JSON.parse(l))
     .filter((l) => l.type === 'session' && l.event === 'locked');
-  expect(stored[0]).toMatchObject({ by: 'host', reason: 'idle' });
+  // An idle lock is stored with the idle limit that was in force.
+  expect(stored[0]).toMatchObject({ by: 'host', reason: 'idle', idleMs: 900000 });
   expect(stored[1]).toMatchObject({ by: 'user' });
+  expect(stored[1]).not.toHaveProperty('idleMs');
+});
+
+test('the idle limit reaches the log from the vault: identity-keys passes on why it locked, and the limit of an idle lock', () => {
+  jest.isolateModules(() => {
+    const handlers = {};
+    jest.doMock('../identity/vault', () => ({
+      onVaultEvent: (event, fn) => {
+        handlers[event] = fn;
+      },
+      isUnlocked: () => false,
+    }));
+    const keys = require('./identity-keys');
+    const heard = [];
+    keys.onChange((_state, info) => heard.push(info));
+    keys.attach();
+    handlers.lock('idle', 15 * 60 * 1000);
+    handlers.lock('user');
+    handlers.lock('idle');
+    expect(heard).toEqual([{ reason: 'idle', idleMs: 900000 }, { reason: 'user' }, { reason: 'idle' }]);
+  });
+  jest.dontMock('../identity/vault');
 });
 
 test('an earlier session has an end: the one recorded at a clean exit, or its last entry when it was cut short', () => {
@@ -135,6 +169,96 @@ test('an earlier session has an end: the one recorded at a clean exit, or its la
   // The stored session is unchanged: the export still says a cut session has no end.
   const first = JSON.parse(activity.exportLines()[0]);
   expect(first).toMatchObject({ type: 'session', event: 'new', end: null });
+});
+
+test('a visit says who was using the dapp: Freedom Agent when a call was answered on a tab it held, else the user', () => {
+  const by = () => rowsOf('visit').map((r) => r.by);
+  // The user's: no call, or calls the grant, the user's prompt or Auto-approve answered.
+  const mine = activity.openVisit(NOTES);
+  expect(by()).toEqual(['user']);
+  activity.recordCall(NOTES, mine, write('a.txt'));
+  activity.recordCall(NOTES, mine, write('b.txt', { via: 'prompt' }));
+  expect(by()).toEqual(['user']);
+  // Held for part of it: any call answered under custody makes it the Agent's.
+  activity.recordCall(NOTES, mine, write('c.txt', { via: 'custody' }));
+  expect(by()).toEqual(['agent']);
+  // Opened on a tab the Agent held: the visit keeps it, and is the Agent's with no call at all…
+  const held = activity.openVisit(NOTES, { agent: true });
+  expect(by()).toEqual(['agent', 'agent']);
+  // …and with only a call a limit stopped, which nobody answered.
+  activity.recordCall(NOTES, held, write('d.txt', { outcome: 'limited', code: 4300, reason: 'quota', via: undefined }));
+  expect(by()).toEqual(['agent', 'agent']);
+  // Released, with every answered call in the user's hands: the user's.
+  activity.recordCall(NOTES, held, write('e.txt'));
+  expect(by()).toEqual(['agent', 'user']);
+  activity.recordCall(NOTES, held, write('f.txt', { via: 'custody' }));
+  expect(by()).toEqual(['agent', 'agent']);
+  // Only a visit opened on a held tab is stored with the field, and the export has it as stored.
+  const stored = activity
+    .exportLines()
+    .map((l) => JSON.parse(l))
+    .filter((l) => l.type === 'visit');
+  expect(stored.map((v) => v.agent)).toEqual([undefined, true]);
+  expect(stored[0]).not.toHaveProperty('agent');
+  // The details page's list says the same, newest first, whatever part of the list was cleared.
+  expect(activity.dappActivity(NOTES.key).map((v) => v.by)).toEqual(['agent', 'agent']);
+  expect(activity.dappActivity(NOTES.key, Date.now() + 1000).map((v) => v.by)).toEqual(['agent', 'agent']);
+});
+
+test('a visit stored before visits kept `agent` is the user’s, unless a call of it was answered under custody', () => {
+  const plain = activity.openVisit(NOTES, { agent: true });
+  const custody = activity.openVisit(DEV, { agent: true });
+  activity.recordCall(DEV, custody, write('a.txt', { via: 'custody' }));
+  activity.flush();
+  // As an older build stored them: no `agent` on either visit.
+  const [file] = files();
+  const id = path.basename(file, '.enc');
+  const { encrypt, decrypt } = require('./files-blob');
+  const key = identityKeys.keyFor('files');
+  const body = JSON.parse(decrypt(key, fs.readFileSync(file), `dapp-log/${id}`).toString('utf8'));
+  expect(body.visits.map((v) => v.agent)).toEqual([true, true]);
+  for (const v of body.visits) delete v.agent;
+  fs.writeFileSync(file, encrypt(key, Buffer.from(JSON.stringify(body), 'utf8'), `dapp-log/${id}`));
+  activity._reset();
+  const older = activity.sessions().find((s) => s.id === id);
+  expect(older.rows.filter((r) => r.kind === 'visit').map((r) => [r.id, r.by])).toEqual([
+    [plain, 'user'],
+    [custody, 'agent'],
+  ]);
+});
+
+test('a capability a dapp gave up names the visit it happened in, and takes that visit’s actor', () => {
+  const given = (extra) =>
+    activity.recordChange({
+      event: 'capability-relinquished',
+      by: 'dapp',
+      dapp: NOTES,
+      detail: { capabilities: ['files:read'] },
+      ...extra,
+    });
+  const mine = activity.openVisit(NOTES);
+  const held = activity.openVisit(NOTES, { agent: true });
+  const stored = [given({ visit: mine }), given({ visit: held }), given({}), given({ visit: 'v-no-such-visit' })];
+  // The entry is stored as the dapp's own, with its visit where one is open.
+  expect(stored.map((e) => [e.by, e.visit])).toEqual([
+    ['dapp', mine],
+    ['dapp', held],
+    ['dapp', undefined],
+    ['dapp', undefined],
+  ]);
+  for (const n of [2, 3]) expect(stored[n]).not.toHaveProperty('visit');
+  const rows = () => rowsOf('change').map((r) => r.visitBy);
+  // With no visit to go by, the row says nothing: the view takes the user.
+  expect(rows()).toEqual(['user', 'agent', undefined, undefined]);
+  // It follows its visit: a call answered under custody makes that one the Agent's.
+  activity.recordCall(NOTES, mine, write('a.txt', { via: 'custody' }));
+  expect(rows()).toEqual(['agent', 'agent', undefined, undefined]);
+  // Nothing derived is stored or exported.
+  const lines = activity.exportLines().map((l) => JSON.parse(l));
+  for (const l of lines) expect(l).not.toHaveProperty('visitBy');
+  expect(lines.filter((l) => l.type === 'visit').every((l) => !('by' in l))).toBe(true);
+  // Any other change entry names no visit.
+  expect(activity.recordChange({ event: 'dapp-paused', dapp: NOTES })).not.toHaveProperty('visit');
 });
 
 test('a visit with no entry is still recorded, with its start and end', () => {

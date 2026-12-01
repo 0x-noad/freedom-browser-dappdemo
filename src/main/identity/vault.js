@@ -26,9 +26,10 @@ const vaultListeners = { unlock: new Set(), lock: new Set(), delete: new Set() }
 /**
  * Subscribe to 'unlock', 'lock' or 'delete'. Returns the unsubscribe function.
  * A 'lock' listener is told why: 'idle' for the auto-lock timer, 'user' for
- * every other lock.
+ * every other lock; an idle lock comes with the limit that was in force, in
+ * milliseconds.
  * @param {'unlock'|'lock'|'delete'} event
- * @param {(reason?: string) => void} fn
+ * @param {(reason?: string, idleMs?: number) => void} fn
  */
 function onVaultEvent(event, fn) {
   const set = vaultListeners[event];
@@ -178,15 +179,18 @@ async function unlockVault(dataDir, password, autoLockMs = DEFAULT_AUTO_LOCK_MS)
 /**
  * Lock the vault (clear mnemonic from memory)
  * @param {'user'|'idle'} reason - who locked it: the user, or the auto-lock timer
+ * @param {number} [idleMs] - for an idle lock, the auto-lock limit that ran out
  */
-function lockVault(reason = 'user') {
+function lockVault(reason = 'user', idleMs) {
   const wasUnlocked = unlockedMnemonic !== null;
   unlockedMnemonic = null;
   if (autoLockTimer) {
     clearTimeout(autoLockTimer);
     autoLockTimer = null;
   }
-  if (wasUnlocked) fireVaultEvent('lock', reason === 'idle' ? 'idle' : 'user');
+  if (!wasUnlocked) return;
+  if (reason === 'idle') fireVaultEvent('lock', 'idle', idleMs);
+  else fireVaultEvent('lock', 'user');
 }
 
 /**
@@ -217,7 +221,7 @@ function resetAutoLockTimer(autoLockMs = DEFAULT_AUTO_LOCK_MS) {
   if (autoLockMs > 0 && unlockedMnemonic) {
     autoLockTimer = setTimeout(() => {
       console.log('[Vault] Auto-locking due to inactivity');
-      lockVault('idle');
+      lockVault('idle', autoLockMs);
     }, autoLockMs);
     // Don't keep the event loop alive solely for this timer. Production
     // Electron stays running via windows / IPC handles, so the timer still

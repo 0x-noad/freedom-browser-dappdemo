@@ -472,6 +472,10 @@ test('Allow Freedom Agent control, off: on a tab the Agent holds the dApp is ref
   await expect(sheet).toBeHidden();
   // The refusals are in the dApp's activity log, as a declined prompt is.
   await expect(page.locator('[data-test="dapp-activity"]')).toContainText(/safe_set\s+refused \(Agent tab\)/);
+  // Calls of the visit were answered on a tab the Agent held: its row is the Agent's, not the user's.
+  await expect(page.locator('[data-test="dapp-visit"] .dlog-actor').first()).toHaveText('Agent');
+  await expect(page.locator('[data-test="dapp-visit"]').first()).toHaveAttribute('data-actor', 'agent');
+  await expect(page.locator('[data-test="dapp-visit"] .dlog-label').first()).toHaveText('Visit');
   // The setting stays with the dApp's record.
   expect(
     await electronApp.evaluate((_e, k) => {

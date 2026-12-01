@@ -5,13 +5,15 @@
 // and the internal pages both load it and read `window.DappLogView`. It draws
 // what main sends (src/main/dapps/activity-log.js) and decides nothing.
 //
-// The log reads as a terminal: one monospace line per row, its time, its
-// type in a word (and in the type's colour), then who acted and what they
-// did: "User: paused Swarm Radio". The type says what kind of thing happened
-// (session, settings, files, dapp, agent), never who did it; the actor leads
-// the line: User, Agent (Freedom Agent), Browser (the browser on its own) or
-// a dApp by name. A visit or an Agent group opens to its entries, one line
-// each.
+// The log reads as a terminal: one monospace line per row, in two columns.
+// The first is the time and who acted, both muted: User, Agent (Freedom
+// Agent) or Browser (the browser on its own). The second is a coloured
+// label, a colon and the action: "14:40  User  Settings: Paused Swarm
+// Radio". The label says what kind of thing it is: Session, Settings,
+// Files, Safe, or the dApp's name on a dApp's own row (its visit, a
+// capability it gave up), whose actor is whoever was using the dApp: the
+// user, or the Agent on a tab it held. A visit or an Agent group opens to
+// its entries, one line each.
 
 (function () {
   'use strict';
@@ -65,43 +67,56 @@
     'file-remarked',
     'file-published',
     'file-copied',
-    'safe-copied',
-    'safe-deleted',
     'data-exported',
     'dev-wiped',
   ]);
 
+  /** True for what is done to a dApp's Safe from the browser's pages: a value copied or deleted, a Safe emptied or exported. */
+  function isSafeEvent(row) {
+    if (row.event === 'safe-copied' || row.event === 'safe-deleted') return true;
+    return row.event === 'data-exported' && ['safe', 'held-safe'].includes(row.detail?.what);
+  }
+
   /**
-   * A row's type, the word it carries: `session`, `settings`, `files`, `dapp`
-   * (a visit) or `agent` (what Freedom Agent itself did). Colour is never the
-   * only sign of a type. Freedom Agent's two switches are stored with its
-   * entries, and are the user's settings.
+   * The kind of a row's label, which the Type filter reads: `session`,
+   * `settings`, `files`, `safe`, or `dapp` for a row labelled with a dApp's
+   * name (its visits, a capability it gave up, a tab of its the Agent held).
+   * Freedom Agent has no label of its own: what it did with shared files is
+   * a `files` row, and its two switches, stored with its entries, are the
+   * user's settings.
    */
   function typeOf(row) {
-    if (row.kind === 'visit') return 'dapp';
+    if (row.kind === 'visit' || row.kind === 'agent-custody') return 'dapp';
     if (row.kind === 'session') return 'session';
-    if (row.kind === 'agent') return row.event === 'switch' ? 'settings' : 'agent';
-    if (row.kind === 'agent-conversation' || row.kind === 'agent-custody') return 'agent';
-    if (row.kind === 'change') return FILES_EVENTS.has(row.event) ? 'files' : 'settings';
+    if (row.kind === 'agent') return row.event === 'switch' ? 'settings' : 'files';
+    if (row.kind === 'agent-conversation') return 'files';
+    if (row.kind === 'change') {
+      if (row.event === 'capability-relinquished' || row.by === 'dapp') return 'dapp';
+      if (isSafeEvent(row)) return 'safe';
+      return FILES_EVENTS.has(row.event) ? 'files' : 'settings';
+    }
     return row.kind;
   }
 
   /**
-   * Who acted: `user`, `agent`, `browser` or `dapp`. An entry says so in `by`
-   * (`user`, `host`, `dapp`); one that does not is given the most likely
-   * actor of its event: a notice raised or a lock is the browser's, a
-   * relinquished capability the dApp's own, everything else the user's.
+   * Who acted: `user`, `agent` or `browser`. An entry says so in `by`
+   * (`user`, `host`); one that does not is given the most likely actor of its
+   * event: a notice raised or a lock is the browser's, everything else the
+   * user's. A dApp is never the actor. Its own row has the one who was using
+   * it: main says so of a visit (`by`: `agent` when the visit ran on a tab
+   * Freedom Agent held) and of the visit a capability was given up in
+   * (`visitBy`); a row that says neither is the user's.
    */
   function actorOf(row) {
-    if (row.kind === 'visit') return 'dapp';
+    if (row.kind === 'visit') return row.by === 'agent' ? 'agent' : 'user';
     if (row.kind === 'agent-conversation' || row.kind === 'agent-custody') return 'agent';
     if (row.kind === 'agent') return row.event === 'switch' ? 'user' : 'agent';
+    if (row.by === 'dapp' || (!row.by && row.event === 'capability-relinquished'))
+      return row.visitBy === 'agent' ? 'agent' : 'user';
     if (row.by === 'user') return 'user';
     if (row.by === 'host') return 'browser';
-    if (row.by === 'dapp') return 'dapp';
     if (row.kind === 'session') return row.event === 'locked' ? 'browser' : 'user';
     if (row.event === 'notice-raised') return 'browser';
-    if (row.event === 'capability-relinquished') return 'dapp';
     return 'user';
   }
 
@@ -226,9 +241,8 @@
    * follows the list they sit in: the details page reads newest first, the
    * session log oldest first.
    */
-  function entriesTable(entries, { newestFirst = false, provider = '' } = {}) {
-    let rows = entries.filter((e) => !provider || e.provider === provider);
-    rows = rows.slice().sort((a, b) => (newestFirst ? b.time - a.time : a.time - b.time));
+  function entriesTable(entries, { newestFirst = false } = {}) {
+    const rows = entries.slice().sort((a, b) => (newestFirst ? b.time - a.time : a.time - b.time));
     if (!rows.length) return el('p', 'dlog-none', 'no actions');
     const box = el('div', 'dlog-entries');
     for (const e of rows) box.appendChild(e.type === 'agent' ? agentEntryRow(e) : entryRow(e));
@@ -238,10 +252,19 @@
   // In a line's words, the place of the row's dApp: its name, "(DEV)" after a
   // `dev:` dApp's and "(removed)" after one that is no longer added.
   const DAPP = Object.freeze({ dapp: true });
+  // The dApp's name in the possessive ("Field Notes'", "Prompt lab's"), and
+  // the place of its "(DEV)" and "(removed)" after the noun it owns:
+  // "Prompt lab's safe (DEV)".
+  const DAPP_S = Object.freeze({ dapp: true, possessive: true });
+  const MARKS = Object.freeze({ marks: true });
+  /** `'s` after a name that does not end in s, a bare `'` after one that does. */
+  const possessive = (name) => `${name}${/s$/i.test(name) ? "'" : "'s"}`;
+  /** A dApp's Safe as a line names it: "Field Notes' safe"; `kind` says which ("previous-build"). */
+  const safeOf = (kind = '') => [DAPP_S, ` ${kind ? `${kind} ` : ''}safe`, MARKS];
 
   const PROVIDER_NAME = { safe: 'Safe', files: 'Files', swarm: 'Swarm', radicle: 'Radicle' };
   const providerName = (id) => PROVIDER_NAME[id] || id || 'a provider';
-  const CONTROL_DONE = { unseed: 'unseeded', delete: 'deleted' };
+  const CONTROL_DONE = { unseed: 'Unseeded', delete: 'Deleted' };
 
   /** A copied file's mark and size, in brackets: " (private, 4.6 KB)". */
   function fileFacts(d) {
@@ -253,35 +276,34 @@
   function noticeRaised(d) {
     const rotated = d.rotated ? ' (signing key rotated)' : '';
     if (d.kind === 'update')
-      return ['update waiting for ', DAPP, `${versions(d) ? `, ${versions(d)}` : ''}${rotated}`];
-    if (d.kind === 'missing') return ['found the manifest of ', DAPP, ' missing'];
-    if (d.kind === 'invalid') return ['found the manifest of ', DAPP, ' invalid'];
-    if (d.kind === 'key-change') return ['found the signing key of ', DAPP, ' changed'];
-    return ['raised a notice for ', DAPP, rotated];
+      return ['Update waiting for ', DAPP, `${versions(d) ? `, ${versions(d)}` : ''}${rotated}`];
+    if (d.kind === 'missing') return ['Found the manifest of ', DAPP, ' missing'];
+    if (d.kind === 'invalid') return ['Found the manifest of ', DAPP, ' invalid'];
+    if (d.kind === 'key-change') return ['Found the signing key of ', DAPP, ' changed'];
+    return ['Raised a notice for ', DAPP, rotated];
   }
 
   function safeDeleted(d) {
-    if (d.what === 'value') return ['deleted a Safe value from ', DAPP];
-    if (d.what === 'all') return ['emptied the Safe of ', DAPP];
-    if (d.what === 'previous-build') return ['deleted the Safe of a previous build of ', DAPP];
-    if (d.what === 'previous-identity')
-      return ['deleted the Safe a previous identity left for ', DAPP];
-    return ['deleted Safe data from ', DAPP];
+    if (d.what === 'value') return ['Value deleted from ', ...safeOf()];
+    if (d.what === 'all') return [...safeOf(), ' emptied'];
+    if (d.what === 'previous-build') return [...safeOf('previous-build'), ' deleted'];
+    if (d.what === 'previous-identity') return [...safeOf('previous-identity'), ' deleted'];
+    return ['Data deleted from ', ...safeOf()];
   }
 
   function dataExported(d) {
-    if (d.what === 'dapp') return ['exported the data of ', DAPP];
-    if (d.what === 'safe') return ['exported the Safe of ', DAPP];
-    if (d.what === 'held-safe') return ['exported the Safe of a previous build of ', DAPP];
-    if (d.what === 'files') return ['exported files'];
-    if (d.what === 'log') return ['exported the log'];
-    return ['exported data'];
+    if (d.what === 'dapp') return ['Exported the data of ', DAPP];
+    if (d.what === 'safe') return [...safeOf(), ' exported'];
+    if (d.what === 'held-safe') return [...safeOf('previous-build'), ' exported'];
+    if (d.what === 'files') return ['Exported files'];
+    if (d.what === 'log') return ['Exported the log'];
+    return ['Exported data'];
   }
 
   /**
-   * What a change entry's actor did (§6.12's table of events), past tense,
-   * the dApp named where it is the object: words, with `DAPP` where the
-   * dApp's name goes.
+   * What a change entry's actor did (§6.12's table of events), starting with
+   * a capital, the dApp named where it is the object: words, with `DAPP`
+   * where the dApp's name goes.
    */
   function changeAction(row) {
     const d = row.detail || {};
@@ -293,118 +315,114 @@
     switch (row.event) {
       case 'dapp-added':
         return [
-          'added ',
+          'Added ',
           DAPP,
           ` with ${caps || 'no capability'}${d.alwaysAllow?.length ? `; Auto-approve on for ${list(d.alwaysAllow)}` : ''}`,
         ];
       case 'dapp-removed':
         return [
-          'removed ',
+          'Removed ',
           DAPP,
           `${d.after === 'key-change' ? ' after the signing-key warning' : ''}; its shared files were ${d.shared === 'removed' ? 'removed too' : 'kept'}`,
         ];
       case 'dapp-readded':
         return [
-          're-added ',
+          'Re-added ',
           DAPP,
           ' after the signing-key warning; the previous build’s data was set aside',
         ];
       case 'capability-granted':
-        return [`granted ${caps} to `, DAPP];
+        return [`Granted ${caps} to `, DAPP];
       case 'capability-revoked':
-        return [`revoked ${caps} from `, DAPP];
+        return [`Revoked ${caps} from `, DAPP];
       case 'capability-relinquished':
-        return [`gave up ${caps}`];
+        return [`Gave up ${caps}`];
       case 'capability-paused':
-        return [`paused ${d.id} in `, DAPP];
+        return [`Paused ${d.id} in `, DAPP];
       case 'capability-resumed':
-        return [`resumed ${d.id} in `, DAPP];
+        return [`Resumed ${d.id} in `, DAPP];
       case 'always-allow':
-        return [`turned Auto-approve ${d.on ? 'on' : 'off'} for ${d.id} in `, DAPP];
+        return [`Auto-approve turned ${d.on ? 'on' : 'off'} for ${d.id} in `, DAPP];
       case 'sheet-declined':
-        return ['declined a request from ', DAPP, ` for ${caps}`];
+        return ['Declined a request from ', DAPP, ` for ${caps}`];
       case 'dapp-paused':
-        return ['paused ', DAPP];
+        return ['Paused ', DAPP];
       case 'dapp-resumed':
-        return ['resumed ', DAPP];
+        return ['Resumed ', DAPP];
       case 'notice-raised':
         return noticeRaised(d);
       case 'update-approved':
         return [
-          'approved the ',
+          'Approved the ',
           DAPP,
           ` update${versions(d) ? `, ${versions(d)}` : ''}${d.added?.length ? `; granted ${list(d.added)}` : ''}${d.removed?.length ? `; it no longer has ${list(d.removed)}` : ''}`,
         ];
       case 'notice-declined':
         return d.kind === 'update'
-          ? ['declined the ', DAPP, ` update${versions(d) ? `, ${versions(d)}` : ''}`]
-          : ['closed a notice for ', DAPP, ' without an answer'];
+          ? ['Declined the ', DAPP, ` update${versions(d) ? `, ${versions(d)}` : ''}`]
+          : ['Closed a notice for ', DAPP, ' without an answer'];
       case 'notice-acknowledged':
-        return [`acknowledged the ${d.kind === 'invalid' ? 'invalid' : 'missing'} manifest of `, DAPP];
+        return [`Acknowledged the ${d.kind === 'invalid' ? 'invalid' : 'missing'} manifest of `, DAPP];
       case 'rotation-accepted':
-        return ['accepted the signing-key rotation of ', DAPP];
+        return ['Accepted the signing-key rotation of ', DAPP];
       case 'allowance-changed':
         return [
-          `set storage allowance ${fmtFigure(d.from)} → ${fmtFigure(d.to)} for `,
+          `Storage allowance set ${fmtFigure(d.from)} → ${fmtFigure(d.to)} for `,
           DAPP,
           d.prompt ? ', from the storage prompt' : '',
         ];
       case 'pool-cap-changed':
-        return [`set total dApp storage ${fmtFigure(d.from)} → ${fmtFigure(d.to)}`];
+        return [`Total dApp storage set ${fmtFigure(d.from)} → ${fmtFigure(d.to)}`];
       case 'safe-deleted':
         return safeDeleted(d);
       case 'safe-copied':
-        return [
-          'copied a Safe value from ',
-          DAPP,
-          Number.isFinite(d.size) ? ` (${fmtBytes(d.size)})` : '',
-        ];
+        return ['Value copied from ', ...safeOf(), Number.isFinite(d.size) ? ` (${fmtBytes(d.size)})` : ''];
       case 'data-exported':
         return dataExported(d);
       case 'files-deleted':
-        if (d.what === 'previous-identity') return ['deleted the files left by a previous identity'];
+        if (d.what === 'previous-identity') return ['Deleted the files left by a previous identity'];
         return [
-          row.count > 1 || !Number.isFinite(d.files) ? 'deleted files' : `deleted ${plural(d.files, 'file')}`,
+          row.count > 1 || !Number.isFinite(d.files) ? 'Deleted files' : `Deleted ${plural(d.files, 'file')}`,
           ...from,
           many,
         ];
       case 'files-added':
         return [
           row.count > 1 || !Number.isFinite(d.files)
-            ? `added files${many}`
-            : `added ${plural(d.files, 'file')}`,
+            ? `Added files${many}`
+            : `Added ${plural(d.files, 'file')}`,
         ];
       case 'file-remarked':
         return row.count > 1
-          ? ['re-marked files', ...from, many]
-          : [`marked ${file}`, ...from, ` ${d.mark}`];
+          ? ['Re-marked files', ...from, many]
+          : [`Marked ${file}`, ...from, ` ${d.mark}`];
       case 'file-published':
-        return [`published ${file}`, ...from, ` to ${providerName(d.provider || 'swarm')}`];
+        return [`Published ${file}`, ...from, ` to ${providerName(d.provider || 'swarm')}`];
       case 'file-copied':
-        return [`copied ${file}`, ...from, fileFacts(d)];
+        return [`Copied ${file}`, ...from, fileFacts(d)];
       case 'provider-control':
         return [
-          `${CONTROL_DONE[d.action] || `used ${d.action} on`} ${d.target || 'an item'} (${providerName(d.provider)}) for `,
+          `${CONTROL_DONE[d.action] || `Used ${d.action} on`} ${d.target || 'an item'} (${providerName(d.provider)}) for `,
           DAPP,
         ];
       case 'wallet-disconnected':
-        return ['disconnected the wallet from ', DAPP];
+        return ['Disconnected the wallet from ', DAPP];
       case 'developer-setting':
-        return [`turned the development realm ${d.on ? 'on' : 'off'}`];
+        return [`Development realm turned ${d.on ? 'on' : 'off'}`];
       case 'dev-wiped':
-        return ['wiped development data'];
+        return ['Wiped development data'];
       case 'agent-control':
-        return [`turned Freedom Agent control ${d.on ? 'on' : 'off'} for `, DAPP];
+        return [`Freedom Agent control turned ${d.on ? 'on' : 'off'} for `, DAPP];
       case 'activity-cleared':
-        return ['cleared the activity list of ', DAPP];
+        return ['Cleared the activity list of ', DAPP];
       case 'log-cleared':
-        return ['cleared the log'];
+        return ['Cleared the log'];
       default:
         return [row.event];
     }
   }
 
-  /** What Freedom Agent did in a conversation, by its entries: "read 3 shared files". */
+  /** What Freedom Agent did in a conversation, by its entries: "Read 3 shared files". */
   function conversationAction(row) {
     const n = { read: 0, added: 0, listed: 0 };
     let other = 0;
@@ -417,25 +435,42 @@
     if (n.added) parts.push(`added ${plural(n.added, 'shared file')}`);
     if (n.listed) parts.push(`listed shared files${n.listed > 1 ? ` (×${n.listed})` : ''}`);
     if (other) parts.push(plural(other, 'other action'));
-    return parts.join(', ') || 'no file actions';
+    const text = parts.join(', ') || 'no file actions';
+    return text[0].toUpperCase() + text.slice(1);
   }
 
-  /** An Agent row: one of its two switches (the user's setting), a conversation, or a tab it held. */
+  /**
+   * An Agent row: one of its two switches (the user's setting), a
+   * conversation, or a tab it held, which the dApp's name labels.
+   */
   function agentAction(row) {
     if (row.kind === 'agent-conversation') return [conversationAction(row)];
     if (row.kind === 'agent-custody')
-      return ['held the ', DAPP, ` tab, ${plural((row.entries || []).length, 'prompt')} answered`];
+      return [`Held the tab, ${plural((row.entries || []).length, 'prompt')} answered`];
     if (row.event === 'switch')
       return [
-        `turned "Agent can ${row.detail?.switch === 'add' ? 'add' : 'read'} shared files" ${row.detail?.on ? 'on' : 'off'}`,
+        `"Agent can ${row.detail?.switch === 'add' ? 'add' : 'read'} shared files" turned ${row.detail?.on ? 'on' : 'off'}`,
       ];
     return [row.event];
   }
 
-  /** The identity unlocked or locked; a lock by the idle timer says so. */
+  /** An idle limit in words: minutes ("15 min"), hours when it is whole hours ("2 h"); '' when none is known. */
+  function idleLimit(ms) {
+    if (!Number.isFinite(ms)) return '';
+    const minutes = Math.round(ms / 60000);
+    if (minutes < 1) return '';
+    return minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`;
+  }
+
+  /**
+   * The identity unlocked or locked. A lock by the idle timer says so, with
+   * the idle limit that caused it where the entry holds one (`idleMs`).
+   */
   function sessionAction(row) {
-    if (row.event !== 'locked') return ['unlocked your identity'];
-    return [`locked your identity${row.reason === 'idle' ? ' (idle)' : ''}`];
+    if (row.event !== 'locked') return ['Identity unlocked'];
+    if (row.reason !== 'idle') return ['Identity locked'];
+    const limit = idleLimit(row.idleMs);
+    return [`Identity locked (${limit ? `${limit} idle` : 'idle'})`];
   }
 
   /** The day of a visit as a details page names it: today, yesterday, or "26 Nov". */
@@ -464,29 +499,35 @@
     };
   }
 
+  // The actor's word in the first column.
   const WHO = { user: 'User', agent: 'Agent', browser: 'Browser' };
+  const actorWord = (row) => WHO[actorOf(row)];
+
+  const LABEL = { session: 'Session', settings: 'Settings', files: 'Files', safe: 'Safe' };
 
   /**
-   * A row as its line reads: its type, who acted (`who`: words, or `DAPP`),
-   * what they did (`action`: words, with `DAPP` where the dApp's name goes)
-   * and a muted tail (`dim`, a visit's times). `visitWord` stands for the
-   * dApp's name on a visit, for a list where every row is the same dApp's.
+   * A row as its line reads: who acted (`actor`, and its word `who`), the
+   * kind of its label (`type`) and the label's words (`label`: a word, or
+   * `DAPP` on a dApp's own row), what was done (`action`: words, with `DAPP`
+   * where the dApp's name goes) and a muted tail (`dim`, a visit's times).
+   * `visitWord` stands for the dApp's name on a visit, for a list where every
+   * row is the same dApp's.
    */
   function rowParts(row, opts = {}) {
     const type = typeOf(row);
     const actor = actorOf(row);
-    let who = actor === 'dapp' ? [DAPP] : [WHO[actor]];
+    let label = type === 'dapp' ? [DAPP] : [LABEL[type] || type];
     let action;
     let dim = '';
     if (row.kind === 'visit') {
       const v = visitParts(row, opts);
-      if (opts.visitWord) who = [opts.visitWord];
+      if (opts.visitWord) label = [opts.visitWord];
       action = [v.text];
       dim = v.dim;
     } else if (row.kind === 'session') action = sessionAction(row);
     else if (row.kind === 'change') action = changeAction(row);
     else action = agentAction(row);
-    return { type, actor, who, action, dim };
+    return { type, actor, who: WHO[actor], label, action, dim };
   }
 
   /** The row's dApp as a line names it: its name and, in brackets, what marks it. */
@@ -501,46 +542,71 @@
     };
   }
 
-  /** A line's words as plain text: "Prompt lab (DEV)" where the dApp is named. */
+  /** The row's dApp where a line's words name it: plain, or in the possessive. A line does not start "a dApp". */
+  function nameAt(row, part, first) {
+    const { name } = dappWords(row);
+    const said = first && !row.dapp ? 'A dApp' : name;
+    return part === DAPP_S ? possessive(said) : said;
+  }
+
+  /** A line's words as plain text: "Prompt lab (DEV)" where the dApp is named, "Prompt lab's safe (DEV)" for its Safe. */
   function plainWords(parts, row) {
     return parts
-      .map((p) => {
-        if (p !== DAPP) return p;
+      .map((p, n) => {
+        if (p !== DAPP && p !== DAPP_S && p !== MARKS) return p;
         const d = dappWords(row);
-        return `${d.name}${d.dev ? ' (DEV)' : ''}${d.removed ? ' (removed)' : ''}`;
+        const marks = `${d.dev ? ' (DEV)' : ''}${d.removed ? ' (removed)' : ''}`;
+        if (p === MARKS) return marks;
+        return `${nameAt(row, p, n === 0)}${p === DAPP ? marks : ''}`;
       })
       .join('');
   }
 
-  /** A row's whole line in words, as it is read and searched: "User: paused Swarm Radio". */
+  /**
+   * A row's second column in words, as it is read: "Settings: Paused Swarm
+   * Radio", "Field Notes: 21 calls, 14:02 to now". (`actorWord` is the first
+   * column's.)
+   */
   function rowText(row, opts = {}) {
     const p = rowParts(row, opts);
-    return `${plainWords(p.who, row)}: ${plainWords(p.action, row)}${p.dim ? ` ${p.dim}` : ''}`;
+    return `${plainWords(p.label, row)}: ${plainWords(p.action, row)}${p.dim ? ` ${p.dim}` : ''}`;
   }
 
-  /** Appends a line's words to `into`: plain text, and the dApp's name with its key behind it. */
-  function appendWords(into, parts, row) {
-    for (const p of parts) {
-      if (p !== DAPP) {
-        if (p) into.appendChild(document.createTextNode(p));
-        continue;
-      }
-      const d = dappWords(row);
-      const name = el('span', 'dlog-name', d.name);
-      if (row.dapp) name.title = row.dapp.added === false ? `${row.dapp.key} (removed)` : row.dapp.key;
-      into.appendChild(name);
-      // §10.8: a `dev:` dApp is marked wherever it is named; in a log line, in words.
-      if (d.dev) into.append(document.createTextNode(' '), el('span', 'dlog-dev', '(DEV)'));
-      if (d.removed) into.append(document.createTextNode(' '), el('span', 'dlog-dim', '(removed)'));
-    }
+  /** Appends the dApp's marks to `into`: "(DEV)" in the state yellow, "(removed)" muted. */
+  function appendMarks(into, row) {
+    const d = dappWords(row);
+    // §10.8: a `dev:` dApp is marked wherever it is named; in a log line, in words.
+    if (d.dev) into.append(document.createTextNode(' '), el('span', 'dlog-dev', '(DEV)'));
+    if (d.removed) into.append(document.createTextNode(' '), el('span', 'dlog-dim', '(removed)'));
+  }
+
+  /**
+   * Appends a line's words to `into`: plain text, and the dApp's name with
+   * its key behind it. `nameClass` is the name's class: the label's, where
+   * the name is the row's label.
+   */
+  function appendWords(into, parts, row, nameClass = 'dlog-name') {
+    parts.forEach((p, n) => {
+      if (p === MARKS) appendMarks(into, row);
+      else if (p === DAPP || p === DAPP_S) {
+        const name = el('span', nameClass, nameAt(row, p, n === 0));
+        if (row.dapp) name.title = row.dapp.added === false ? `${row.dapp.key} (removed)` : row.dapp.key;
+        into.appendChild(name);
+        if (p === DAPP) appendMarks(into, row);
+      } else if (p) into.appendChild(document.createTextNode(p));
+    });
   }
 
   const MARK_CLOSED = '▸';
   const MARK_OPEN = '▾';
 
-  /** One row of the session log (§10.2): its time, its type by word and colour, who acted and what they did. */
+  /**
+   * One row of the session log (§10.2). The first column is its time and who
+   * acted, both muted; the second its label in the label's colour, a colon,
+   * and what was done in the text ink.
+   */
   function rowElement(row, opts = {}) {
-    const { type, actor, who, action, dim } = rowParts(row, opts);
+    const { type, actor, who, label, action, dim } = rowParts(row, opts);
     const li = el('li', 'dlog-row');
     li.dataset.type = type;
     li.dataset.kind = row.kind;
@@ -552,15 +618,16 @@
     const head = el(expandable ? 'button' : 'div', 'dlog-row-head');
     head.appendChild(el('span', 'dlog-time', fmtClock(row.time)));
     head.firstChild.title = fmtDateTime(row.time);
-    head.appendChild(el('span', 'dlog-type', type));
+    head.appendChild(el('span', 'dlog-actor', who));
     const what = el('span', 'dlog-what');
     const marker = expandable ? el('span', 'dlog-marker', MARK_CLOSED) : null;
-    // The actor leads the line, in the type's colour.
-    const lead = el('span', 'dlog-who');
-    if (marker) lead.append(marker, document.createTextNode(' '));
-    appendWords(lead, who, row);
-    lead.appendChild(document.createTextNode(':'));
-    what.append(lead, document.createTextNode(' '));
+    if (marker) what.append(marker, document.createTextNode(' '));
+    // The label: a word, or the dApp's name with its marks after it.
+    for (const p of label) {
+      if (p === DAPP) appendWords(what, [p], row, 'dlog-label dlog-name');
+      else what.appendChild(el('span', 'dlog-label', p));
+    }
+    what.appendChild(document.createTextNode(': '));
     const text = el('span', 'dlog-text');
     appendWords(text, action, row);
     what.appendChild(text);
@@ -581,12 +648,7 @@
       marker.textContent = on ? MARK_OPEN : MARK_CLOSED;
       detail.hidden = !on;
       if (on && !detail.childElementCount)
-        detail.appendChild(
-          entriesTable(row.entries, {
-            provider: opts.provider || '',
-            newestFirst: Boolean(opts.newestFirst),
-          })
-        );
+        detail.appendChild(entriesTable(row.entries, { newestFirst: Boolean(opts.newestFirst) }));
       if (opts.onToggle) opts.onToggle(row, on);
     });
     if (opts.expanded?.(row)) head.click();
@@ -613,27 +675,29 @@
   }
 
   /**
-   * Everything a row says, for the log page's search (§10.9): its type word,
-   * its dApp's name and key, the row's own line and its entries' lines.
+   * Everything a row says, for the log page's search (§10.9): its actor's
+   * word, its label and its action, its dApp's name and key, and its
+   * entries' lines.
    */
   function rowSearchText(row) {
-    const parts = [typeOf(row), rowText(row)];
+    const parts = [actorWord(row), rowText(row)];
     if (row.dapp) parts.push(row.dapp.name, row.dapp.key);
     for (const e of row.entries || []) parts.push(entrySearchText(e));
     return parts.filter(Boolean).join(' ').toLowerCase();
   }
 
   /**
-   * True when the row passes the log page's filters (§10.9): by type, by
-   * provider, and a search over the dApp's name and key and the row's text,
-   * every word of it. (`dapp` narrows to one key, for callers that have one.)
+   * True when the row passes the log page's filters (§10.9): by type (the
+   * kind of its label, `dapp` for every row a dApp's name labels), by who
+   * acted (`user`, `agent`, `browser`), and a search over the dApp's name and
+   * key and the row's text, every word of it. (`dapp` narrows to one key,
+   * for callers that have one.)
    */
   function rowMatches(row, filter) {
-    const { dapp = '', type = '', provider = '', search = '' } = filter || {};
+    const { dapp = '', type = '', who = '', search = '' } = filter || {};
     if (type && typeOf(row) !== type) return false;
+    if (who && actorOf(row) !== who) return false;
     if (dapp && row.dapp?.key !== dapp) return false;
-    if (provider && !(Array.isArray(row.entries) && row.entries.some((e) => e.provider === provider)))
-      return false;
     const words = String(search || '')
       .toLowerCase()
       .split(/\s+/)
@@ -647,7 +711,7 @@
   function sessionRows(view, opts) {
     const rows = view.rows.filter((r) => rowMatches(r, opts.filter));
     const ol = el('ol', 'dlog-rows');
-    for (const r of rows) ol.appendChild(rowElement(r, { ...opts, provider: opts.filter?.provider || '' }));
+    for (const r of rows) ol.appendChild(rowElement(r, opts));
     if (!rows.length)
       ol.appendChild(el('li', 'dlog-none', opts.filter ? 'nothing matches' : 'nothing has happened yet'));
     return ol;
@@ -715,6 +779,7 @@
     rowText,
     typeOf,
     actorOf,
+    actorWord,
     entriesTable,
     fmtBytes,
     fmtClock,

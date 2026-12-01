@@ -2181,12 +2181,60 @@ describe('the dapp activity log and the session log (SPEC.md §6.12)', () => {
       ['agent', 'safe-read', 'refused'],
     ]);
     expect(JSON.stringify(activity.currentSession())).not.toContain('secret-name');
+    // Its calls were answered under custody: the Agent was the one using the dapp.
+    expect(rowsOf('visit').map((v) => [v.by, v.actions])).toEqual([['agent', 3]]);
+    expect(activity.dappActivity(KEY)[0]).toMatchObject({ by: 'agent' });
     // Released and taken again is another stretch.
     agentEpoch++;
     pending = write();
     await answerPrompt({ outcome: 'allow' });
     await pending;
     expect(rowsOf('agent-custody')).toHaveLength(2);
+  });
+
+  test('a visit says who was using the dapp: the user, or Freedom Agent on a tab it holds', async () => {
+    const storedVisits = () =>
+      activity
+        .exportLines()
+        .map((l) => JSON.parse(l))
+        .filter((l) => l.type === 'visit');
+    const relinquished = () => rowsOf('change').filter((r) => r.event === 'capability-relinquished');
+    // The user's: its call ran under the dapp's grant, and a capability the
+    // dapp gives up in it has the user as its actor too.
+    const guest = await add();
+    await request(guest, 'safe_set', { key: 'k', json: '1' });
+    await request(guest, 'dapp_relinquish', { capabilities: ['swarm:publish'] });
+    const [first] = rowsOf('visit');
+    expect(first).toMatchObject({ by: 'user', actions: 1 });
+    expect(relinquished()).toMatchObject([{ by: 'dapp', visit: first.id, visitBy: 'user' }]);
+    expect(activity.dappActivity(KEY)[0]).toMatchObject({ by: 'user' });
+    // Held for part of it: once a call of it is answered under custody the
+    // visit is the Agent's, and what happened in it follows.
+    agentHolds = true;
+    const write = request(guest, 'files_write', { name: 'a.txt', data: 'hello', type: 'text/plain' });
+    await answerPrompt({ outcome: 'allow' });
+    await write;
+    expect(rowsOf('visit')).toMatchObject([{ id: first.id, by: 'agent', actions: 2 }]);
+    expect(relinquished()).toMatchObject([{ visit: first.id, visitBy: 'agent' }]);
+    expect(activity.dappActivity(KEY)[0]).toMatchObject({ by: 'agent' });
+    // It opened in the user's hands, and is stored so.
+    expect(storedVisits()).toHaveLength(1);
+    expect(storedVisits()[0]).not.toHaveProperty('agent');
+
+    // Another document, opened on a tab the Agent holds: the visit keeps that
+    // (`agent: true`), and is the Agent's before any call is answered.
+    guest.emit('did-navigate');
+    await request(guest, 'dapp_relinquish', { capabilities: ['files:own'] });
+    const held = rowsOf('visit').at(-1);
+    expect(held.id).not.toBe(first.id);
+    expect(held).toMatchObject({ by: 'agent', actions: 0 });
+    expect(relinquished().at(-1)).toMatchObject({ by: 'dapp', visit: held.id, visitBy: 'agent' });
+    expect(storedVisits().map((v) => v.agent)).toEqual([undefined, true]);
+    // Released, and every call of it answered in the user's hands: the user's.
+    agentHolds = false;
+    await request(guest, 'safe_set', { key: 'k', json: '2' });
+    expect(rowsOf('visit').at(-1)).toMatchObject({ id: held.id, by: 'user', actions: 1 });
+    expect(relinquished().at(-1)).toMatchObject({ visit: held.id, visitBy: 'user' });
   });
 
   test('a per-call prompt of a shipped provider that the user refused is reported by the chrome', async () => {

@@ -13,10 +13,13 @@
  * dropping: every call is counted. Entries are kept 90 days. A store another
  * recovery phrase encrypted is dropped (§6.11).
  *
- * These are the stored types, and the export's. The views name five kinds of
- * line from them (session, settings, files, dapp, agent) and lead each with
- * who acted, which `by` says where it is known: `user`, `host` (the browser
- * on its own) or `dapp` (src/renderer/pages/scripts/dapp-log-view.js).
+ * These are the stored types, and the export's. The views say who acted
+ * first (User, Agent or Browser), which `by` says where it is known: `user`,
+ * `host` (the browser on its own) or `dapp`; then they label each line
+ * Session, Settings, Files, Safe or with the dApp's name
+ * (src/renderer/pages/scripts/dapp-log-view.js). A dApp's own row (a visit,
+ * a capability it gave up) has the one who was using the dApp as its actor:
+ * `visitBy` below.
  *
  * No entry holds content, and a Safe entry never holds a key name.
  */
@@ -73,13 +76,17 @@ function watch() {
 
 /**
  * Who locked or unlocked the identity. An unlock is always the user's; a
- * lock is the idle timer's (`by: 'host'`, `reason: 'idle'`) or the user's.
- * A lock that comes with no reason names no one.
+ * lock is the idle timer's (`by: 'host'`, `reason: 'idle'`, and `idleMs`, the
+ * idle limit that ran out, in milliseconds, where the vault gave one) or the
+ * user's. A lock that comes with no reason names no one.
  */
-function sessionActor(locked, reason) {
+function sessionActor(locked, info) {
   if (!locked) return { by: 'user' };
-  if (reason === 'idle') return { by: 'host', reason: 'idle' };
-  return reason === 'user' ? { by: 'user' } : {};
+  if (info?.reason === 'idle') {
+    const limit = Number.isFinite(info.idleMs) && info.idleMs > 0 ? { idleMs: info.idleMs } : {};
+    return { by: 'host', reason: 'idle', ...limit };
+  }
+  return info?.reason === 'user' ? { by: 'user' } : {};
 }
 
 function onIdentity(st, info = {}) {
@@ -89,7 +96,7 @@ function onIdentity(st, info = {}) {
     push({
       type: 'session',
       event: st.locked ? 'locked' : 'unlocked',
-      ...sessionActor(Boolean(st.locked), info?.reason),
+      ...sessionActor(Boolean(st.locked), info),
     });
   lastLocked = Boolean(st.locked);
 }
@@ -289,9 +296,11 @@ const dappOf = (d) => ({ key: d.key, name: d.name || d.key, version: d.version |
 /**
  * Opens a visit: one top-level document of an added dapp for as long as it
  * is connected. Beyond 100 visits of a dapp in one day the further ones fold
- * into one row. Returns the visit id, or null while nothing is recorded.
+ * into one row. `agent` says Freedom Agent held the tab when the visit
+ * opened: the visit keeps it (`agent: true`), for `visitBy`. Returns the
+ * visit id, or null while nothing is recorded.
  */
-function openVisit(dapp) {
+function openVisit(dapp, { agent = false } = {}) {
   if (!readable()) return null;
   const now = Date.now();
   const day = dayOf(dapp.key);
@@ -310,10 +319,25 @@ function openVisit(dapp) {
   }
   day.visits++;
   const v = { id: nextId('v'), ...dappOf(dapp), start: now, end: null };
+  if (agent) v.agent = true;
   session.visits.push(v);
   visitIndex.set(v.id, v);
   markDirty();
   return v.id;
+}
+
+/**
+ * Who was using the dapp in a visit, `agent` or `user`: the actor of the
+ * visit's row and of a capability the dapp gave up in it. It is Freedom
+ * Agent's when any of its calls was answered on a tab the Agent held
+ * (`via: 'custody'`); with no such call, when the Agent held the tab as the
+ * visit opened (`agent: true`) and no call of it was answered anywhere else.
+ * Every other visit is the user's, as is one stored before visits kept
+ * `agent` that has no custody call.
+ */
+function visitBy(visit, entries) {
+  if (entries.some((e) => e.via === 'custody')) return 'agent';
+  return visit.agent === true && !entries.some((e) => e.via) ? 'agent' : 'user';
 }
 
 /** True while `id` is a visit of the current session. */
@@ -439,9 +463,11 @@ function recordCall(dapp, visitId, call) {
 /**
  * What the user or the host did. `fold: true` folds into the entry before it
  * when that is the same event by the same hand for the same dapp (the
- * explorer's file actions).
+ * explorer's file actions). `visit` is the open visit a dapp's own change
+ * happened in (a capability it gave up): the entry keeps its id, and the
+ * views give the row that visit's actor.
  */
-function recordChange({ event, dapp = null, detail, by = 'user', fold = false }) {
+function recordChange({ event, dapp = null, detail, by = 'user', fold = false, visit = null }) {
   if (!readable()) return null;
   const last = session.entries[session.entries.length - 1];
   if (
@@ -462,6 +488,7 @@ function recordChange({ event, dapp = null, detail, by = 'user', fold = false })
   const e = { type: 'change', event, by };
   if (dapp) e.dapp = dappOf(dapp);
   if (detail !== undefined) e.detail = detail;
+  if (hasVisit(visit)) e.visit = visit;
   return push(e);
 }
 
@@ -574,12 +601,19 @@ function viewOf(s) {
       id: v.id,
       time: v.start,
       end,
+      by: visitBy(v, entries),
       dapp: { key: v.key, name: v.name, version: v.version },
       folded: Boolean(v.folded),
       visits: v.count || 1,
       actions: actionsOf(entries),
       entries,
     });
+  }
+  // A dapp's own change (a capability it gave up) takes the actor of the visit it happened in.
+  for (const r of rows) {
+    if (r.kind !== 'change' || !r.visit) continue;
+    const v = s.visits.find((x) => x.id === r.visit);
+    if (v) r.visitBy = visitBy(v, byVisit.get(v.id) || []);
   }
   for (const g of s.groups || []) {
     const entries = byGroup.get(g.id) || [];
@@ -627,13 +661,16 @@ function dappActivity(key, since = 0) {
     const current = s === session;
     const mine = s.entries.filter((e) => e.type === 'dapp' && e.dapp.key === key);
     for (const v of s.visits.filter((x) => x.key === key).reverse()) {
-      const entries = mine.filter((e) => e.visit === v.id && e.time >= since).reverse();
+      const all = mine.filter((e) => e.visit === v.id);
+      const entries = all.filter((e) => e.time >= since).reverse();
       const end = v.end ?? (current ? null : lastTime(entries) || v.start);
       if (v.start < since && !entries.length && end !== null) continue;
       out.push({
         id: `${s.id}/${v.id}`,
         start: v.start,
         end,
+        // Who was using the dapp, by every call of the visit, as the session log says it.
+        by: visitBy(v, all),
         version: v.version,
         folded: Boolean(v.folded),
         visits: v.count || 1,
@@ -665,6 +702,7 @@ function exportLines() {
         end: v.end,
         dapp: { key: v.key, name: v.name, version: v.version },
         ...(v.folded ? { folded: true, visits: v.count || 1 } : {}),
+        ...(v.agent ? { agent: true } : {}),
       })),
       ...(s.groups || []).map((g) => ({
         type: 'group',
