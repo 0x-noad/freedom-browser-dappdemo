@@ -72,6 +72,17 @@ html {
   --dapp-provider-radicle: #9284be;
   --dapp-term-bg: #1f2020;
   --dapp-quote-bar: rgba(255, 255, 255, 0.7);
+  /* freedom://files: a muted tint for each family of file in the list's icon
+     column (a folder is a repository). A generic file is the muted ink. */
+  --dapp-file-folder: #7492be;
+  --dapp-file-image: #5aa6a6;
+  --dapp-file-video: #9584c4;
+  --dapp-file-audio: #b680a6;
+  --dapp-file-pdf: #c47c76;
+  --dapp-file-archive: #b0906a;
+  --dapp-file-code: #a9a85e;
+  --dapp-file-text: #96a0ab;
+  --dapp-file-sheet: #6daa80;
   --select-chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="%236e7681" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>');
   --toggle-knob-on: #ffffff;
 
@@ -246,6 +257,15 @@ html[data-theme='light'] {
   --dapp-log-agent: #3b82f6;
   --dapp-term-bg: #f8f9fa;
   --dapp-quote-bar: rgba(0, 0, 0, 0.3);
+  --dapp-file-folder: #4f6fa3;
+  --dapp-file-image: #2f8585;
+  --dapp-file-video: #7460ab;
+  --dapp-file-audio: #a05a8c;
+  --dapp-file-pdf: #b3524b;
+  --dapp-file-archive: #8f6c3f;
+  --dapp-file-code: #7f7d2e;
+  --dapp-file-text: #6b7785;
+  --dapp-file-sheet: #3f8a58;
   --select-chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="%2357606a" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>');
 
   /* Link-test page badges and callouts (freedom://links). */

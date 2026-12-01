@@ -358,7 +358,11 @@ test.describe('with an identity vault', () => {
     });
     await expect(page.locator('#add-files')).toBeVisible();
     await expect(page.locator('[data-test="files-row"]')).toHaveCount(1);
-    await expect(page.locator('[data-test="files-row"] .dapps-dev-tag')).toHaveText('DEV');
+    await expect(page.locator('[data-test="files-row"]')).toHaveAttribute('data-realm', 'dev');
+    await expect(page.locator('[data-test="files-row"] [data-test="files-author-link"]')).toHaveAttribute(
+      'title',
+      /\(DEV\)$/
+    );
     await expect(page.locator('[data-test="files-page-unlock"]')).toBeHidden();
   });
 });

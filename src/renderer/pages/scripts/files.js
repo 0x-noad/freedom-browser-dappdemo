@@ -1,10 +1,11 @@
 // freedom://files: the files explorer (SPEC.md §10.5, providers/files.md
 // §9.3; board R2-19C): one table across the page, of every file of every
-// author and either mark. Where a file is (its mark and its publications)
-// is the Location column's icons; a row's own actions (its mark, Publish to
-// Swarm, Copy) are in its "⋯" menu. freedomAPI is exposed by
-// webview-preload.js; the store lives in src/main/dapps. The parts are
-// dapps-page-kit.js's.
+// author and either mark, and of the Radicle repositories dApps seeded, each
+// a folder. A row starts with the icon of what it is; who it is from is an
+// icon and one word (User, Agent, dApp); where it is (its mark and its
+// publications) is the Location column's icons; its own actions (its mark,
+// Publish to Swarm, Copy, Delete) are in its "⋯" menu. freedomAPI is exposed by webview-preload.js;
+// the store lives in src/main/dapps. The parts are dapps-page-kit.js's.
 
 (function () {
   'use strict';
@@ -26,12 +27,13 @@
     });
   };
 
-  // Every file of both realms, what a signing-key change set aside, and the
-  // added dApps by key (an author's name and icon).
+  // Every file of both realms, the repositories dApps seeded (the folders),
+  // what a signing-key change set aside, and the added dApps by key (an
+  // author's name and icon).
   let items = [];
+  let folders = [];
   let held = [];
   let dapps = new Map();
-  let selected = new Set();
   let authorFilter = '';
   let placeFilter = '';
   // The row whose file was just copied: its menu button shows a check for a moment.
@@ -67,12 +69,27 @@
     return places;
   }
 
-  const isPublished = (f) => Object.keys(f.publications || {}).length > 0;
+  /**
+   * A repository a dApp seeded, as a row of the list: a folder. It is named
+   * by the repository's name when the node gave one and by its `rad:` id
+   * otherwise, and it is on Radicle. Main has neither when it was seeded nor
+   * its size, so Added and Size are empty.
+   */
+  const folderOf = (r) => ({
+    folder: true,
+    rid: r.rid,
+    name: r.name || r.rid,
+    author: r.author,
+    realm: r.realm,
+  });
+
+  const isPublished = (f) => Boolean(f.folder) || Object.keys(f.publications || {}).length > 0;
   /** The Location heading's order: private first, then published, then on this device only. */
   const placeRank = (f) => (f.visibility === 'private' ? 0 : isPublished(f) ? 1 : 2);
-  /** The Location filter: a place's files, or the shared files that are nowhere but here. */
+  /** The Location filter: a place's rows, or the shared files that are nowhere but here. */
   const inPlace = (f, place) => {
     if (!place) return true;
+    if (f.folder) return place === 'radicle';
     if (place === 'device') return f.visibility !== 'private' && !isPublished(f);
     if (place === 'private') return f.visibility === 'private';
     return Boolean((f.publications || {})[place]);
@@ -127,10 +144,10 @@
   }
 
   const isDappKey = (author) => author !== 'user' && author !== 'agent';
-  const keyOf = (f) => `${f.realm}\u0000${f.author}\u0000${f.name}`;
+  const keyOf = (f) => `${f.folder ? 'folder' : f.realm}\u0000${f.author}\u0000${f.folder ? f.rid : f.name}`;
   const targetOf = (f) => ({ realm: f.realm, author: f.author, name: f.name });
 
-  /** An author as the list names it: You, Freedom Agent, or the dApp's name (its key once it is removed). */
+  /** An author as the Author filter names it: You, Freedom Agent, or the dApp's name (its key once it is removed). */
   function authorOf(key) {
     if (key === 'user') return { name: 'You', icon: null, letter: 'Y' };
     if (key === 'agent') return { name: 'Freedom Agent', icon: null, letter: 'A' };
@@ -138,6 +155,8 @@
     const name = d?.name || key;
     return { name, icon: d?.icon || null, letter: kit().monogram(d?.name || key.replace(/^dev:/, '')) };
   }
+  /** The Author cell's word: who a row is from, as one of three kinds. */
+  const authorWord = (key) => (key === 'user' ? 'User' : key === 'agent' ? 'Agent' : 'dApp');
 
   // `freedom://files/author/<encodedKey>` (the details page's link, the
   // pane's Files button) opens the explorer filtered to that author.
@@ -153,7 +172,7 @@
   }
 
   function authorOptions() {
-    const authors = [...new Set(items.map((f) => f.author))];
+    const authors = [...new Set([...items, ...folders].map((f) => f.author))];
     if (authorFilter && !authors.includes(authorFilter)) authors.push(authorFilter);
     return [
       { value: '', label: 'All' },
@@ -214,7 +233,8 @@
       author: (a, b) => c(authorOf(a.author).name, authorOf(b.author).name) || c(a.name, b.name),
       location: (a, b) => c(placeRank(a), placeRank(b)) || c(a.name, b.name),
       date: (a, b) => c(a.ctime || 0, b.ctime || 0) || c(b.name, a.name),
-      size: (a, b) => c(a.size, b.size) || c(a.name, b.name),
+      // A folder has no size: it sorts before the smallest file.
+      size: (a, b) => c(a.folder ? -1 : a.size, b.folder ? -1 : b.size) || c(a.name, b.name),
     }[sortBy];
     return list.slice().sort((a, b) => by(a, b) * sortDir);
   }
@@ -227,40 +247,30 @@
     ['size', 'Size'],
   ];
 
-  /** The files the filters and the search leave, in the order shown. */
+  /** What the search reads of a row: its name, a repository's id, and its author by name and by the cell's word. */
+  const searchText = (f) =>
+    [f.name, f.folder ? f.rid : '', authorOf(f.author).name, authorWord(f.author)].join('\n').toLowerCase();
+
+  /** The files and folders the filters and the search leave, in the order shown. */
   function visibleItems() {
     const q = $('files-search').value.trim().toLowerCase();
     return sortItems(
-      items.filter(
+      [...items, ...folders].filter(
         (f) =>
           (!authorFilter || f.author === authorFilter) &&
           inPlace(f, placeFilter) &&
-          (!q || f.name.toLowerCase().includes(q) || authorOf(f.author).name.toLowerCase().includes(q))
+          (!q || searchText(f).includes(q))
       )
     );
   }
 
-  function headRow(shown) {
-    const { el, checkbox } = kit();
+  function headRow() {
+    const { el } = kit();
     const tr = el('tr');
-    const pick = el('th', 'pick');
-    const all = shown.length > 0 && shown.every((f) => selected.has(keyOf(f)));
-    pick.appendChild(
-      checkbox({
-        checked: all,
-        label: 'Select all',
-        test: 'files-select-all',
-        disabled: shown.length === 0,
-        onChange: (on) => {
-          for (const f of shown) {
-            if (on) selected.add(keyOf(f));
-            else selected.delete(keyOf(f));
-          }
-          render();
-        },
-      })
-    );
-    tr.appendChild(pick);
+    // The column of each row's icon.
+    const kind = el('th', 'kind');
+    kind.setAttribute('aria-label', 'Type');
+    tr.appendChild(kind);
     for (const [id, label] of COLUMNS) {
       const th = el('th', id === 'size' ? 'num' : id === 'location' ? 'where' : '');
       const b = el('button', 'dp-th', label);
@@ -297,9 +307,16 @@
     trigger.replaceChildren(kit().icon(copied ? 'check' : 'more'));
   }
 
+  // Delete is every menu's last item, in the danger colour, after a rule.
+  const DELETE_ITEMS = [
+    { separator: true },
+    { value: 'delete', label: 'Delete', icon: 'trash', tone: 'danger', test: 'files-row-delete' },
+  ];
+
   /**
-   * A row's menu (its "⋯"): re-mark the file, publish it to Swarm, copy it.
-   * The mark is set as code, as an identifier is in the pane's notes.
+   * A row's menu (its "⋯"). A file's: re-mark it, publish it to Swarm, copy
+   * it, delete it; the mark is set as code, as an identifier is in the pane's
+   * notes. A folder's: open the repository, copy its id, stop seeding it.
    */
   function rowMenu(f) {
     const { el, showMenu } = kit();
@@ -312,17 +329,25 @@
     trigger.setAttribute('aria-expanded', 'false');
     paintMore(trigger, f.name, copiedKey === k);
     const to = f.visibility === 'private' ? 'shared' : 'private';
-    const actions = {
-      mark: () => remark(f, to),
-      publish: () => publishToSwarm(f),
-      copy: () => copyFile(f),
-    };
-    trigger.addEventListener('click', (e) => {
-      e.stopPropagation();
-      showMenu(
-        root,
-        trigger,
-        [
+    const actions = f.folder
+      ? {
+          open: () => openRepository(f),
+          copy: () => copyRepositoryId(f),
+          delete: () => confirmUnseed(f),
+        }
+      : {
+          mark: () => remark(f, to),
+          publish: () => publishToSwarm(f),
+          copy: () => copyFile(f),
+          delete: () => confirmDelete(f),
+        };
+    const lines = f.folder
+      ? [
+          { value: 'open', label: 'Open', icon: 'launch', test: 'files-row-open' },
+          { value: 'copy', label: 'Copy', icon: 'copy', test: 'files-row-copy' },
+          ...DELETE_ITEMS,
+        ]
+      : [
           {
             value: 'mark',
             label: 'Mark ',
@@ -341,54 +366,96 @@
             test: 'files-row-publish',
           },
           { value: 'copy', label: 'Copy', icon: 'copy', test: 'files-row-copy' },
-        ],
-        (what) => actions[what](),
-        { radio: false, align: 'right', float: true }
-      );
+          ...DELETE_ITEMS,
+        ];
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      showMenu(root, trigger, lines, (what) => actions[what](), {
+        radio: false,
+        align: 'right',
+        float: true,
+      });
     });
     root.appendChild(trigger);
     return root;
   }
 
-  function fileRow(f) {
-    const { el, checkbox, fmtBytes, placeIcon, devTag } = kit();
-    const k = keyOf(f);
-    const places = placesOf(f);
-    const tr = el('tr', selected.has(k) ? 'sel' : '');
-    tr.dataset.name = f.name;
-    tr.dataset.author = f.author;
-    tr.dataset.visibility = f.visibility;
-    tr.dataset.location = places.map((p) => p.place).join(' ') || 'device';
-    tr.dataset.test = 'files-row';
-    const flip = (on) => {
-      if (on) selected.add(k);
-      else selected.delete(k);
-      render();
-    };
-    const pick = el('td', 'pick');
-    pick.appendChild(
-      checkbox({ checked: selected.has(k), label: `Select ${f.name}`, test: 'files-select', onChange: flip })
-    );
-    const name = el('td');
-    const nameText = el('span', 'mono', f.name);
-    nameText.title = factsTitle(f);
-    name.appendChild(nameText);
-    const a = authorOf(f.author);
-    const author = el('td');
-    const who = el('span', 'dp-who');
-    who.title = f.author;
+  /**
+   * The Author cell: an icon, then one word. The user's rows: a person and
+   * **User**. The Agent's: the chrome's Agent glyph and **Agent**. A dApp's:
+   * its own small icon and the word **dApp**, named by its tooltip (the
+   * dApp's name, with "(DEV)" for a `dev:` dApp, §10.8); icon, word and the
+   * arrow that shows after the word on hover and on focus are one link to
+   * its details page. A dApp that is no longer added has no page to open:
+   * its icon and the word, named by its key. The icons are one size, so the
+   * words line up down the column.
+   */
+  function authorCell(f) {
+    const { el, icon } = kit();
+    const td = el('td');
+    td.dataset.test = 'files-author-cell';
+    td.dataset.who = isDappKey(f.author) ? 'dapp' : f.author;
     const mini = el('span', 'dp-mini');
     mini.setAttribute('aria-hidden', 'true');
+    const word = el('span', 'dp-who-word', authorWord(f.author));
+    if (!isDappKey(f.author)) {
+      const who = el('span', 'dp-who');
+      mini.classList.add('glyph');
+      // The Agent's glyph keeps the stroke the chrome draws it with.
+      mini.appendChild(f.author === 'agent' ? icon('agent', { strokeWidth: 1.8 }) : icon('user'));
+      who.append(mini, word);
+      td.appendChild(who);
+      return td;
+    }
+    const a = authorOf(f.author);
+    const added = dapps.has(f.author);
+    const label = added ? `${a.name}${f.realm === 'dev' ? ' (DEV)' : ''}` : f.author;
+    const who = el(added ? 'a' : 'span', 'dp-who');
+    who.title = label;
     if (typeof a.icon === 'string' && a.icon.startsWith('data:image/')) {
       const img = document.createElement('img');
       img.src = a.icon;
       img.alt = '';
       mini.appendChild(img);
     } else mini.textContent = a.letter;
-    who.append(mini, document.createTextNode(a.name));
-    // §10.8: a `dev:` author carries the DEV tag.
-    if (f.realm === 'dev') who.appendChild(devTag());
-    author.appendChild(who);
+    who.append(mini, word);
+    if (added) {
+      who.href = '#';
+      who.setAttribute('aria-label', label);
+      who.dataset.test = 'files-author-link';
+      who.appendChild(icon('launch', { cls: 'dp-who-go' }));
+      who.addEventListener('click', (e) => {
+        e.preventDefault();
+        api().openInNewTab(`freedom://dapps/${encodeURIComponent(f.author)}`);
+      });
+    }
+    td.appendChild(who);
+    return td;
+  }
+
+  /** The cell of a row's menu button. */
+  function moreCell(f) {
+    const more = kit().el('td', 'more');
+    more.appendChild(rowMenu(f));
+    return more;
+  }
+
+  function fileRow(f) {
+    const { el, fmtBytes, placeIcon, fileIcon, fileKind } = kit();
+    const places = placesOf(f);
+    const tr = el('tr');
+    tr.dataset.name = f.name;
+    tr.dataset.author = f.author;
+    tr.dataset.realm = f.realm;
+    tr.dataset.visibility = f.visibility;
+    tr.dataset.location = places.map((p) => p.place).join(' ') || 'device';
+    tr.dataset.test = 'files-row';
+    const kind = el('td', 'kind');
+    kind.appendChild(fileIcon(fileKind(f.type, f.name)));
+    const name = el('td');
+    const nameText = el('span', 'mono', f.name);
+    nameText.title = factsTitle(f);
+    name.appendChild(nameText);
     // Where the file is, in icons; a shared file that is only here has none.
     const where = el('td', 'where');
     where.dataset.test = 'files-location-cell';
@@ -400,14 +467,42 @@
     const size = el('td', 'dim num', fmtBytes(f.size));
     const added = el('td', 'dim', fmtDay(f.ctime));
     added.title = fmtTime(f.ctime);
-    const more = el('td', 'more');
-    more.appendChild(rowMenu(f));
-    tr.append(pick, name, author, where, added, size, more);
-    // A click anywhere on the row ticks it, as its box does.
-    tr.addEventListener('click', (e) => {
-      if (e.target.closest('label, button, a, input')) return;
-      flip(!selected.has(k));
+    tr.append(kind, name, authorCell(f), where, added, size, moreCell(f));
+    return tr;
+  }
+
+  /**
+   * A repository a dApp seeded: the folder icon, its name (a link to the
+   * repository's page, the destination a `rad:` source has on the details
+   * page), the dApp, the Radicle icon. Its `rad:` id is the row's tooltip.
+   */
+  function folderRow(f) {
+    const { el, placeIcon, fileIcon } = kit();
+    const tr = el('tr');
+    tr.dataset.name = f.name;
+    tr.dataset.rid = f.rid;
+    tr.dataset.author = f.author;
+    tr.dataset.realm = f.realm;
+    tr.dataset.location = 'radicle';
+    tr.dataset.test = 'files-folder-row';
+    tr.title = f.rid;
+    const kind = el('td', 'kind');
+    kind.appendChild(fileIcon('folder'));
+    const name = el('td');
+    const link = el('a', 'mono dp-namelink', f.name);
+    link.href = '#';
+    link.dataset.test = 'files-folder-open';
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      openRepository(f);
     });
+    name.appendChild(link);
+    const where = el('td', 'where');
+    where.dataset.test = 'files-location-cell';
+    const marks = el('span', 'dp-places');
+    marks.appendChild(placeIcon('radicle', 'On Radicle'));
+    where.appendChild(marks);
+    tr.append(kind, name, authorCell(f), where, el('td', 'dim'), el('td', 'dim num'), moreCell(f));
     return tr;
   }
 
@@ -449,40 +544,33 @@
     return tr;
   }
 
-  const chosen = () => items.filter((f) => selected.has(keyOf(f)));
-
   function render() {
-    const { plural, closeMenu, menuOpenIn } = kit();
+    const { closeMenu, menuOpenIn } = kit();
     const shown = visibleItems();
     const table = $('files-table');
     // A row's open menu goes with the rows it was drawn in.
     if (menuOpenIn(table)) closeMenu();
-    table.querySelector('thead').replaceChildren(headRow(shown));
-    table.querySelector('tbody').replaceChildren(...shown.map(fileRow));
+    table.querySelector('thead').replaceChildren(headRow());
+    table.querySelector('tbody').replaceChildren(...shown.map((f) => (f.folder ? folderRow(f) : fileRow(f))));
     table.classList.toggle('hidden', shown.length === 0);
     $('files-empty').classList.toggle('hidden', shown.length > 0);
-    $('files-empty-text').textContent = items.length ? 'No file matches' : 'No files yet';
+    $('files-empty-text').textContent = items.length + folders.length ? 'No file matches' : 'No files yet';
 
     const heldShown = held.filter((f) => !authorFilter || f.owner === authorFilter);
     $('held-table').querySelector('tbody').replaceChildren(...heldShown.map(heldRow));
     $('held-section').classList.toggle('hidden', heldShown.length === 0);
-
-    // The count and Delete show only while rows are ticked.
-    const picked = chosen();
-    $('selection').classList.toggle('hidden', picked.length === 0);
-    $('selected-count').textContent = `${picked.length} selected`;
-    $('export-files').title = picked.length ? `Export ${plural(picked.length, 'file')}` : '';
   }
 
   async function loadFiles() {
-    const { fmtBytes, plural, devTag } = kit();
+    const { el, fmtBytes, plural, devTag } = kit();
     const [r, list] = await Promise.all([api().filesList(), api().dappsList().catch(() => [])]);
     dapps = new Map((list || []).map((d) => [d.key, d]));
     renderIdentity(r);
     items = r.items;
+    folders = (r.repos || []).map(folderOf);
     held = r.held;
-    selected = new Set([...selected].filter((k) => items.some((f) => keyOf(f) === k)));
     $('add-files').disabled = !r.ok;
+    // The line counts files; a folder is a repository Radicle keeps, not the pool.
     const u = r.summary;
     $('pool-usage').textContent =
       `${plural(u.poolCount, 'file')} · ${fmtBytes(u.poolUsed)} of ${fmtBytes(u.poolCap)}`;
@@ -492,23 +580,53 @@
     devBox.replaceChildren();
     devBox.classList.toggle('hidden', !dev?.poolCount);
     if (dev?.poolCount)
-      devBox.append(devTag(), document.createTextNode(`${plural(dev.poolCount, 'file')} · ${fmtBytes(dev.poolUsed)}`));
+      devBox.append(
+        devTag(),
+        el('span', 'dp-dev-figures', `${plural(dev.poolCount, 'file')} · ${fmtBytes(dev.poolUsed)}`)
+      );
     const f = ensureFilters();
     f.author.set(authorFilter);
     authorFilter = f.author.value;
     render();
   }
 
-  async function confirmDelete(list) {
-    if (!list.length) return;
-    const shared = list.some((f) => f.visibility === 'shared');
+  /** Delete in a file's menu: the confirm, then main deletes the one file. */
+  async function confirmDelete(f) {
+    const shared = f.visibility === 'shared';
     if (
       !window.confirm(
-        `Delete ${list.length === 1 ? list[0].name : `${list.length} files`}? This cannot be undone.${shared ? ' dApps reading a shared file will see it disappear.' : ''}`
+        `Delete ${f.name}? This cannot be undone.${shared ? ' dApps reading a shared file will see it disappear.' : ''}`
       )
     )
       return;
-    await api().filesDelete({ items: list.map(targetOf) });
+    await api().filesDelete({ items: [targetOf(f)] });
+    refresh();
+  }
+
+  /** Open, and a folder's name: the repository's page, in a new tab. */
+  function openRepository(f) {
+    api().openInNewTab(f.rid);
+  }
+
+  /** Copy in a folder's menu: its `rad:` id, as text; the row's button shows a check for a moment. */
+  async function copyRepositoryId(f) {
+    const r = await api().copyText(f.rid).catch(() => null);
+    if (!r?.success) {
+      window.alert('The repository’s id could not be put on the clipboard.');
+      return;
+    }
+    showCopied(f);
+  }
+
+  /**
+   * Delete in a folder's menu: the node stops seeding the repository, as
+   * Unseed on the dApp's details page does (the same call in main).
+   */
+  async function confirmUnseed(f) {
+    if (!window.confirm(`Delete ${f.name}? This stops seeding the repository on this node.`)) return;
+    const r = await api().dappsRadicleUnseed(f.author, f.rid).catch(() => null);
+    if (!r?.ok && !r?.refused)
+      window.alert('The repository is still seeded: Radicle could not stop seeding it. Is the Radicle node running?');
     refresh();
   }
 
@@ -559,6 +677,11 @@
       if (text) window.alert(text);
       return;
     }
+    showCopied(f);
+  }
+
+  /** The row's menu button shows a check for a moment. */
+  function showCopied(f) {
     copiedKey = keyOf(f);
     clearTimeout(copiedTimer);
     // The check goes back to the dots in place: a menu opened meanwhile stays open.
@@ -570,16 +693,10 @@
     render();
   }
 
-  /** Export writes the ticked files; with none ticked it asks which: all of them, or the ones shown. */
+  /** Export asks which files: all of them, or the ones shown when a filter or the search is on. Folders are not exported. */
   function exportFiles() {
-    const { showMenu, closeMenu, plural } = kit();
-    const picked = chosen();
-    if (picked.length) {
-      closeMenu();
-      api().filesExport({ items: picked.map(targetOf) });
-      return;
-    }
-    const shown = visibleItems();
+    const { showMenu, plural } = kit();
+    const shown = visibleItems().filter((f) => !f.folder);
     const choices = [{ value: 'all', label: `All ${plural(items.length, 'file')}` }];
     if (shown.length && shown.length !== items.length)
       choices.push({ value: 'shown', label: `The ${plural(shown.length, 'file')} shown` });
@@ -627,7 +744,6 @@
       e.stopPropagation();
       exportFiles();
     });
-    $('delete-selected').addEventListener('click', () => confirmDelete(chosen()));
     $('unlock-btn').addEventListener('click', async () => {
       await requestUnlock('Open your dApp files');
       refresh();

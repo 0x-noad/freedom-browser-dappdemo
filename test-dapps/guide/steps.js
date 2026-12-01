@@ -121,16 +121,19 @@
     'details.not-found': 'No such dapp',
     'explorer.empty': 'No files yet',
     'explorer.list': 'one table: search, Author and Location, a heading sorts',
+    'explorer.icons': 'the first column: a tinted icon for what each row is',
+    'explorer.author': 'Author: an icon and one word (User, Agent, dApp); a dApp’s is a link to its details page',
     'explorer.inspector': 'a file’s facts on its name',
-    'explorer.selection': 'ticked rows: the count and Delete, then Add and Export',
+    'explorer.toolbar': 'no tick boxes and no selection: the toolbar is Add and Export',
     'explorer.mark': 'Mark `shared` and Mark `private`, in a row’s menu',
     'explorer.publish': 'Publish to Swarm, in a row’s menu: the file staged on freedom://publish',
     'explorer.copy': 'Copy, in a row’s menu: the file itself on the clipboard',
-    'explorer.export': 'Export: the ticked files, or a choice when none is',
-    'explorer.delete': 'Delete and its confirm',
+    'explorer.export': 'Export: all the files, or the ones shown',
+    'explorer.delete': 'Delete, last in a row’s menu, and its confirm',
     'explorer.add': 'Add, in green',
     'explorer.location': 'Location in icons: a blue padlock, Swarm, Radicle, or none',
-    'explorer.dev': 'DEV tags on a dev author, and the development pool’s usage',
+    'explorer.folders': 'the repositories dApps seeded, as folders: Open, Copy, Delete',
+    'explorer.dev': '“(DEV)” in a dev author’s tooltip, and the development pool’s usage on the pool’s line',
     'explorer.storage': 'the pool’s usage line',
     'explorer.sealed': 'the locked screen alone while sealed',
     'explorer.previous-build': 'Previous build rows',
@@ -781,7 +784,7 @@
         {
           id: 'files-list',
           title: 'The list',
-          covers: ['explorer.list', 'explorer.dev'],
+          covers: ['explorer.list', 'explorer.icons', 'explorer.author', 'explorer.dev'],
           open: [
             { label: 'Files check', dapp: 'files' },
             { label: 'freedom://files', url: 'freedom://files' },
@@ -789,14 +792,17 @@
           do: [
             'Press **Seed sample files** on Files check.',
             'Click each column heading, twice. Type in **Search files…**. Open **Author** and **Location** and pick one of each, then All.',
+            'Rest the pointer on a “dApp” in the Author column, then reach it with the Tab key, then click it.',
           ],
           see: [
-            'One table across the page: a tick box, Name, Author (a small icon and the dApp’s name), Location, Added, Size and a “⋯” button, for every file, private ones included, newest first. There is no Visibility column.',
+            'One table across the page: an icon, Name, Author, Location, Added, Size and a “⋯” button, for every file, private ones included, newest first. There is no tick box, no “n selected” and no Visibility column.',
+            'The first column is an icon for what the file is, as a file manager has, each family in its own muted tint: a picture, a film, a note for audio, a PDF, a box for an archive, `</>` for code and JSON, a lined sheet for text and Markdown, a grid for a spreadsheet or CSV, a blank sheet for anything else. The tints hold in the light theme and the dark one.',
+            'Author is an icon and one word, the icons all one size so the words line up down the column. A dApp’s file has the dApp’s own small icon and the word “dApp”: not its name, and no **DEV** tag. Its tooltip is the dApp’s name, with “(DEV)” for a test dApp. On hover and on keyboard focus a small ↗ appears after the word; icon, word and arrow are one link, which opens that dApp’s details page in a new tab.',
             'Location is icons, with no word: a blue padlock on a private file, the Swarm icon (in Swarm’s colour) on a file published to Swarm, the Radicle icon on one published to Radicle; a shared file that is only on this device has none. Each icon names itself on hover (“Private”, “On Swarm”).',
             'The **Location** dropdown stands where Visibility did: All, **Private** (the blue padlock), **Swarm**, **Radicle** (each with the column’s own icon) and **This device** (no icon: shared and published nowhere). A private file that is on Swarm is listed under both.',
             'Sorting by the Location heading puts private files first, then published ones, then the ones on this device only.',
-            'Under the title, the pool’s usage (“n files · used of 8 GB”) and beside it, after a **DEV** tag, the development pool’s. Files of test dApps are in the same table, each with **DEV** beside its author.',
-            'A heading sorts by its column and shows an arrow; clicking it again turns the order. The search matches a file’s name and its author. No inspector, no Storage and no Freedom Agent section on the page.',
+            'Under the title, the pool’s usage (“n files · used of 8 GB”) and beside it, after a **DEV** tag, the development pool’s: the two figures on one line, neither lower than the other, the tag centred on its figures. Files of test dApps are in the same table.',
+            'A heading sorts by its column and shows an arrow; clicking it again turns the order. The search matches a file’s name and its author. The **Author** dropdown is as before (“You”, “Freedom Agent”, each dApp by name). No inspector, no Storage and no Freedom Agent section on the page.',
           ],
         },
         {
@@ -818,8 +824,8 @@
         },
         {
           id: 'files-mark',
-          title: 'Ticked rows, and a row’s menu: mark private and mark shared',
-          covers: ['explorer.selection', 'explorer.mark'],
+          title: 'The toolbar, and a row’s menu: mark private and mark shared',
+          covers: ['explorer.toolbar', 'explorer.mark'],
           open: [
             { label: 'Files check', dapp: 'files' },
             { label: 'Shared reader', dapp: 'reader' },
@@ -827,14 +833,14 @@
           ],
           do: [
             'Add the Shared reader, press **Watch for changes** and **List**.',
-            'In the explorer tick a file, then another, and untick them.',
+            'In the explorer click a row, away from its name’s link, icon and “⋯”.',
             'Press the “⋯” at the end of a shared file of Files check and choose **Mark `private`**; list again; open its menu again and choose **Mark `shared`**.',
             'Open the menu of a file you added yourself.',
             'Open a menu and press Escape; open one and click elsewhere on the page; open one on the last row of a long list.',
           ],
           see: [
-            'While a row is ticked the toolbar shows “n selected” and a red **Delete**, then a divider before **Add** and **Export**. With nothing ticked the count and Delete are gone. There are no Make private or Make shared buttons.',
-            'A row’s menu has three lines: **Mark `private`** on a shared file or **Mark `shared`** on a private one (the mark set as code, monospace on a faint ground), **Publish to Swarm** and **Copy**. Opening it does not tick the row.',
+            'Nothing is selected by a click on a row. The toolbar’s buttons are **Add** and **Export**, always: no count, no Delete and no divider there, and no Make private or Make shared buttons.',
+            'A file’s menu has four lines: **Mark `private`** on a shared file or **Mark `shared`** on a private one (the mark set as code, monospace on a faint ground), **Publish to Swarm**, **Copy** and, after a rule, **Delete** in red.',
             'The reader sees shared files only, with the author’s key.',
             'A file marked private gets the blue padlock and disappears for the reader, with a `deleted` event; shared again it returns and the padlock goes.',
             'Files you or Freedom Agent added are always shared: their Mark line is dimmed and says so on hover.',
@@ -882,13 +888,13 @@
           covers: ['explorer.export', 'explorer.delete'],
           open: [{ label: 'freedom://files', url: 'freedom://files' }],
           do: [
-            'With nothing ticked press **Export** and pick “All n files”. Tick three and press **Export**.',
-            'Tick two, one of them shared, and press **Delete**.',
+            'Press **Export** and pick “All n files”. Type in the search, press **Export** again and pick “The n files shown”.',
+            'Open a shared file’s menu and choose **Delete**; cancel. Choose it again and confirm. Delete a private file the same way.',
           ],
           see: [
-            'With nothing ticked Export asks which: all the files, or the ones shown when a filter or the search is on. With rows ticked it exports those.',
+            'Export asks which: all the files, or the ones shown when a filter or the search is on.',
             'The export folder has the files and an `index.json` naming author, mark, type and CID.',
-            'The confirm says dapps reading a shared file will see it go.',
+            'Delete asks first, naming the file; for a shared one the confirm says dapps reading it will see it go. Cancelled, the file stays; confirmed, its row goes and the usage line drops.',
           ],
         },
         {
@@ -899,7 +905,7 @@
           do: ['Press **Add** and pick a text file and a picture of yours.'],
           see: [
             '**Add**’s word and icon are green, in both themes; its border and ground are the other toolbar buttons’.',
-            'They are listed with author “You”, shared, without a **DEV** tag, and count in the pool’s usage line.',
+            'They are listed with a person icon and the word “User” under Author (plain: no link, no arrow), shared, each with the icon of its type, and count in the pool’s usage line.',
           ],
         },
         {
@@ -1335,7 +1341,7 @@
           see: [
             'The new build cannot read the old safe or the private file.',
             'A “Previous build” row with **Export** and **Delete** only, in the Safe tile and, under its own heading beneath the table, in the explorer.',
-            'The shared file is still in the explorer, now with author `user`.',
+            'The shared file is still in the explorer, now with the person icon and “User” under Author.',
           ],
         },
         {
@@ -1556,6 +1562,30 @@
           ],
         },
         {
+          id: 'radicle-folders',
+          title: 'Seeded repositories in the explorer',
+          needs: 'radicle',
+          covers: ['explorer.folders'],
+          open: [
+            { label: 'Prompt lab', dapp: 'prompts' },
+            { label: 'freedom://files', url: 'freedom://files' },
+            { label: 'Details of Prompt lab', details: 'prompts' },
+          ],
+          do: [
+            'Press **Seed the test repository** on the Prompt lab and allow it. Look at the explorer.',
+            'Click the folder’s name. Open its “⋯” and choose **Open**, then **Copy**, and paste into a text editor.',
+            'Search for the repository’s name, then for part of its `rad:` id. Pick the Prompt lab under **Author**, then **Radicle** under **Location**, then All.',
+            'Choose **Delete** in its menu; cancel. Choose it again and confirm.',
+          ],
+          see: [
+            'The repository is a row of the one table, with a folder icon: its name (its `rad:` id until the node knows the name, and whenever Radicle is not running), the Prompt lab’s icon and the word “dApp” under Author, the Radicle icon under Location, and nothing under Added or Size. Resting on the row shows its `rad:` id.',
+            'The usage line under the title does not change: it counts files only. A repository you seeded yourself on Freedom’s own page is not listed.',
+            'The name and **Open** open the repository’s page in a new tab, as the Source link of a details page does. **Copy** puts the `rad:` id on the clipboard as text, and the “⋯” shows a green check for a moment.',
+            'The folder’s menu is **Open**, **Copy** and, after a rule, **Delete** in red: no Mark and no Publish to Swarm. The search and both dropdowns find it as they find files, and the headings sort it among them.',
+            '**Delete** asks first and says it stops seeding the repository on this node. Confirmed, the row goes, the details page’s Radicle tile no longer lists it, and the session log has the change. It is what **Unseed** on the details page does.',
+          ],
+        },
+        {
           id: 'radicle-reconnect',
           title: 'Connecting again',
           needs: 'radicle',
@@ -1630,7 +1660,7 @@
           see: [
             'The approval names the file, its type and size.',
             'The third one says it replaces a file the Agent added before.',
-            'The file is in freedom://files with author `agent`.',
+            'The file is in freedom://files with Freedom Agent’s symbol (the toolbar’s Agent button’s) and the word “Agent” under Author, plain: no link, no arrow.',
           ],
         },
         {

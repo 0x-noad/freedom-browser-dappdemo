@@ -416,14 +416,21 @@ test.describe('window.dapp in the development realm', () => {
 
     await navigate(window, 'freedom://files');
     const filesPage = await pageFor(electronApp, '/pages/files.html');
-    // SPEC §10.8: a dev file sits among the rest in the one table, its author
-    // tagged DEV; the development pool's usage is beside the pool's, not in it.
+    // SPEC §10.8: a dev file sits among the rest in the one table; its author
+    // is the dApp's icon and the word "dApp", named "(DEV)" in its tooltip;
+    // the development pool's usage is beside the pool's, not in it.
     const fileRow = filesPage.locator('[data-test="files-row"]');
     await expect(fileRow).toHaveCount(1);
     await expect(fileRow).toContainText('hello.txt');
     await expect(fileRow).toHaveAttribute('data-author', `dev:core:${port}`);
-    await expect(fileRow.locator('.dp-who')).toHaveText('Core checkDEV');
-    await expect(fileRow.locator('.dp-who')).toHaveAttribute('title', `dev:core:${port}`);
+    await expect(fileRow).toHaveAttribute('data-realm', 'dev');
+    const fileAuthor = fileRow.locator('[data-test="files-author-cell"]');
+    await expect(fileAuthor.locator('.dp-who-word')).toHaveText('dApp');
+    await expect(fileAuthor).not.toContainText('Core check');
+    await expect(fileAuthor.locator('.dp-who .dp-mini')).toBeVisible();
+    await expect(fileAuthor.locator('.dp-who')).toHaveAttribute('title', 'Core check (DEV)');
+    await expect(fileAuthor.locator('.dp-who')).toHaveAttribute('aria-label', 'Core check (DEV)');
+    await expect(fileAuthor.locator('.dp-who')).toHaveAttribute('data-test', 'files-author-link');
     await expect(filesPage.locator('#explorer h2')).toHaveCount(0);
     await expect(filesPage.locator('#files-empty')).toBeHidden();
     await expect(filesPage.locator('[data-test="files-usage"]')).toHaveText('0 files · 0 B of 8 GB');
@@ -632,10 +639,13 @@ test.describe('window.dapp in the development realm', () => {
       await expect(moved).toHaveCount(1);
       await expect(moved).toContainText('s.txt');
       await expect(moved).toHaveAttribute('data-author', 'user');
-      // The user's now: "You", with a letter for an icon; still in the development pool.
-      await expect(moved.locator('.dp-who .dp-mini')).toHaveText('Y');
-      await expect(moved.locator('.dp-who')).toContainText('You');
-      await expect(moved.locator('.dp-who .dapps-dev-tag')).toHaveText('DEV');
+      // The user's now: a person and the word "User", with no link; still in the development pool.
+      const movedAuthor = moved.locator('[data-test="files-author-cell"]');
+      await expect(movedAuthor).toHaveText('User');
+      await expect(movedAuthor).toHaveAttribute('data-who', 'user');
+      await expect(movedAuthor.locator('.dp-mini svg')).toBeVisible();
+      await expect(movedAuthor.locator('a')).toHaveCount(0);
+      await expect(moved).toHaveAttribute('data-realm', 'dev');
       await filesPage.evaluate(() => {
         window.confirm = () => true;
       });
@@ -839,7 +849,7 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Confirm seeding');
     await expect(rows).toHaveText([
       'ProviderRadicle',
-      'ActionSeed a repository',
+      'ActionSeed a repositoryi',
       `Repository${rid}`,
       'Auto-approvei',
     ]);
@@ -858,8 +868,9 @@ test.describe('window.dapp in the development realm', () => {
     ]);
     await expect(window.locator('[data-test="dapp-percall-auto"]')).toHaveCount(0);
     await rows.nth(1).locator('.dapps-info').click();
+    // The capability's own (i) line, then why this one always asks.
     await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
-      'You seeded this repository yourself, so stopping it always asks.'
+      'Keep copies of code repositories on your node, share them with other peers and fetch updates. Uses your device’s storage and bandwidth. You seeded this repository yourself, so stopping it always asks.'
     );
     await window.locator('#dapp-sheet-reject').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__r')).toBe('4001 undefined');
@@ -882,7 +893,7 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('[data-test="dapp-percall-content"]')).toHaveText('Line one\nLine two');
     await rows.nth(1).locator('.dapps-info').click();
     await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toContainText(
-      'Writes can’t be recalled once announced.'
+      'Published changes cannot be recalled from the network.'
     );
     await window.locator('#dapp-sheet-reject').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__r')).toBe('4001 undefined');

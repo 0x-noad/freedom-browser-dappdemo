@@ -66,11 +66,22 @@ code,
   font-size: 14px;
   color: var(--text-muted);
 }
+/* freedom://files: the pool's figures and the development pool's, on one
+   baseline. The DEV tag is centred on its figures, and the figures (not the
+   tag, the box's first item) are what the box sits on the line by. */
+.dp-sub.dp-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+}
 .dp-dev-usage {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: 12px;
+}
+.dp-dev-usage .dp-dev-figures {
+  align-self: baseline;
 }
 .dp-back {
   display: inline-block;
@@ -1413,6 +1424,16 @@ code,
 .dp-menu-i[data-tone='private'] svg:not(.dp-menu-check) {
   color: var(--dapp-state-blue);
 }
+/* An item that deletes: its word and icon in the danger colour, after a rule. */
+.dp-menu-i[data-tone='danger'],
+.dp-menu-i[data-tone='danger'] svg:not(.dp-menu-check) {
+  color: var(--danger);
+}
+.dp-menu-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
 /* An identifier in a menu's line (a file's mark): monospace on a faint
    ground, as the pane's notes set one. */
 .dp-code {
@@ -1470,21 +1491,59 @@ code,
 .dp-table tr:last-child td {
   border-bottom: 0;
 }
-.dp-table th.pick,
-.dp-table td.pick {
-  width: 40px;
+/* The first column is each row's icon: what the row is. */
+.dp-table th.kind,
+.dp-table td.kind {
+  width: 42px;
   padding-right: 0;
+}
+.dp-ficon {
+  display: inline-flex;
+  vertical-align: middle;
+  color: var(--text-muted);
+}
+.dp-ficon svg {
+  width: 18px;
+  height: 18px;
+}
+.dp-ficon[data-kind='folder'] {
+  color: var(--dapp-file-folder);
+}
+.dp-ficon[data-kind='image'] {
+  color: var(--dapp-file-image);
+}
+.dp-ficon[data-kind='video'] {
+  color: var(--dapp-file-video);
+}
+.dp-ficon[data-kind='audio'] {
+  color: var(--dapp-file-audio);
+}
+.dp-ficon[data-kind='pdf'] {
+  color: var(--dapp-file-pdf);
+}
+.dp-ficon[data-kind='archive'] {
+  color: var(--dapp-file-archive);
+}
+.dp-ficon[data-kind='code'] {
+  color: var(--dapp-file-code);
+}
+.dp-ficon[data-kind='text'] {
+  color: var(--dapp-file-text);
+}
+.dp-ficon[data-kind='sheet'] {
+  color: var(--dapp-file-sheet);
 }
 .dp-table th.num,
 .dp-table td.num {
   text-align: right;
 }
-/* The board's proportions; a long name or author still takes the room it needs. */
+/* The board's proportions, the Author column narrowed to its icon and word
+   and the room given to Name; a long name still takes the room it needs. */
 #files-table th:nth-child(2) {
-  width: 30%;
+  width: 44%;
 }
 #files-table th:nth-child(3) {
-  width: 26%;
+  width: 12%;
 }
 #files-table th:nth-child(4) {
   width: 14%;
@@ -1536,12 +1595,6 @@ code,
 .dp-table td.acts .dp-act + .dp-act {
   margin-left: 6px;
 }
-.dp-table tbody tr[data-test='files-row'] {
-  cursor: pointer;
-}
-.dp-table tr.sel td {
-  background: var(--accent-muted);
-}
 .dp-table td.dim {
   color: var(--text-muted);
 }
@@ -1557,10 +1610,48 @@ code,
 .dp-th:hover {
   color: var(--text);
 }
+/* A repository's name opens its page. */
+.dp-namelink {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.dp-namelink:hover,
+.dp-namelink:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+  outline: none;
+}
+/* The Author cell: an icon and one word (User, Agent, dApp). A dApp's is a
+   link to its details page; the arrow after the word shows on hover and on
+   keyboard focus, and keeps its place while hidden. */
 .dp-who {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  vertical-align: middle;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 5px;
+}
+.dp-who-go {
+  width: 12px;
+  height: 12px;
+  margin-left: -4px;
+  color: var(--accent);
+  visibility: hidden;
+}
+a.dp-who:hover .dp-who-go,
+a.dp-who:focus-visible .dp-who-go {
+  visibility: visible;
+}
+a.dp-who:hover .dp-who-word,
+a.dp-who:focus-visible .dp-who-word {
+  color: var(--accent);
+}
+a.dp-who:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .dp-mini {
   width: 18px;
@@ -1581,6 +1672,20 @@ code,
   height: 100%;
   display: block;
   object-fit: cover;
+}
+/* The user's and the Agent's icons: a glyph the size of a dApp's icon, on no ground. */
+.dp-mini.glyph {
+  color: var(--text-muted);
+  background: none;
+  border-radius: 0;
+  overflow: visible;
+}
+.dp-mini.glyph svg {
+  width: 18px;
+  height: 18px;
+}
+td[data-who='agent'] .dp-mini.glyph {
+  color: var(--dapp-log-agent);
 }
 /* The Location column, heading and icons, is centred. */
 .dp-table th.where,
@@ -1614,21 +1719,6 @@ code,
 }
 .dp-place[data-place='radicle'] {
   color: var(--dapp-provider-radicle);
-}
-.dp-selection {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-}
-.dp-selcount {
-  font-size: 13px;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-.dp-vrule {
-  width: 1px;
-  height: 24px;
-  background: var(--border);
 }
 .dp-held {
   margin-top: 28px;

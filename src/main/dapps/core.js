@@ -1428,6 +1428,63 @@ function seedsOf(key) {
   }
 }
 
+// A repository id as the seed records keep it (`validateAndNormalizeRid`).
+const RID = /^rad:z[1-9A-HJ-NP-Za-km-z]+$/;
+// How long the explorer's list waits for the node to name the repositories.
+const REPO_NAMES_WAIT_MS = 1500;
+
+/**
+ * The names the Radicle node has for the repositories it seeds, by RID (what
+ * `radicle_listSeededRepos` answers). Empty while Radicle is unavailable: off
+ * for the profile, not running, or slow to answer.
+ */
+async function seededRepoNames() {
+  const names = new Map();
+  let timer = null;
+  try {
+    const node = require('../radicle-manager');
+    if (node.isDisabledForProfile() || node.getCurrentStatus().status !== node.STATUS.RUNNING)
+      return names;
+    const repos = await Promise.race([
+      require('../radicle-embedded').listSeededRepos(),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, REPO_NAMES_WAIT_MS, null);
+      }),
+    ]);
+    for (const repo of Array.isArray(repos) ? repos : []) {
+      // A name is the repository's own text: no control or format characters, and not long.
+      const name =
+        typeof repo?.name === 'string' ? repo.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 120) : '';
+      if (typeof repo?.rid === 'string' && name) names.set(repo.rid, name);
+    }
+  } catch (err) {
+    log.warn('[dapps] naming the seeded repositories failed:', err?.message || err);
+  } finally {
+    clearTimeout(timer);
+  }
+  return names;
+}
+
+/**
+ * The Radicle repositories added dapps seeded (providers/radicle.md §8), as
+ * freedom://files lists them, each a folder: `{ rid, name, author, realm }`,
+ * one per seed record, the author the dapp the record is kept under. `name`
+ * is the repository's name when the node knows it and null otherwise. A
+ * repository seeded by hand has no record and is not here. Neither when a
+ * repository was seeded nor its size is kept, so a row has neither.
+ */
+async function seededRepoRows() {
+  const rows = [];
+  for (const rec of dappsStore.list())
+    for (const rid of seedsOf(rec.key))
+      if (typeof rid === 'string' && RID.test(rid))
+        rows.push({ rid, name: null, author: rec.key, realm: isDevKey(rec.key) ? 'dev' : 'web' });
+  if (!rows.length) return rows;
+  const names = await seededRepoNames();
+  for (const row of rows) row.name = names.get(row.rid) || null;
+  return rows;
+}
+
 /**
  * Removal with the user's answers (§8.4): the repositories the dapp asked to
  * seed are unseeded first, while its Radicle connection still exists, then
@@ -3564,7 +3621,8 @@ function registerDappsIpc(deps = {}) {
   // key-change warning) asks its window for the sheet; the removal happens
   // here on Remove, with the answers the sheet carries.
   surface('dapps:request-remove', (event, key) => requestRemove(event.sender, key));
-  // §6.12: a control the user used in a provider's section of a details page.
+  // §6.12: a control the user used in a provider's section of a details page
+  // (Unseed), or on the repository's row in freedom://files (Delete).
   surface('dapps:radicle-unseed', async (event, { key, rid } = {}) => {
     const n = await unseedRepos(key, [rid]);
     if (n === 1)
@@ -3619,7 +3677,6 @@ function registerDappsIpc(deps = {}) {
       // A value that left the safe by the user's hand is in the log, as a
       // deletion is: its kind and size, never its key (providers/safe.md §9.5).
       logChange('safe-copied', key, { detail: { kind: item.kind, size: item.size } });
-      broadcastChanged(key);
       return { ok: true, kind: item.kind, size: item.size };
     } catch (err) {
       return { ok: false, error: toWire(err) };
@@ -3752,7 +3809,10 @@ function registerDappsIpc(deps = {}) {
   ipcMain.handle('dapps:canonical-url', (event, key) => dappsStore.get(key)?.origin || null);
 
   // --- freedom://files ------------------------------------------------------
-  surface('dapps:files-list', () => {
+  surface('dapps:files-list', async () => {
+    // The repositories dapps seeded, listed as folders; they are Radicle's,
+    // not the pool's, so no figure below counts them.
+    const repos = await seededRepoRows();
     const out = {
       state: filesService.state(),
       identity: identityKeys.getState(),
@@ -3762,6 +3822,7 @@ function registerDappsIpc(deps = {}) {
       previous: filesService.previousIdentity(),
       items: [],
       held: [],
+      repos,
     };
     if (out.state !== 'open') return { ...out, ok: false };
     try {
@@ -3773,12 +3834,13 @@ function registerDappsIpc(deps = {}) {
     } catch (err) {
       return { ...out, ok: false, error: toWire(err) };
     }
-  }, { ok: false, sealed: true, state: 'sealed', items: [], held: [] }, {
+  }, { ok: false, sealed: true, state: 'sealed', items: [], held: [], repos: [] }, {
     ok: false,
     noIdentity: true,
     state: 'no-identity',
     items: [],
     held: [],
+    repos: [],
   });
   const realmOf = (f) => (f?.realm === 'dev' ? 'dev' : 'web');
   // §6.12: what the user did to files in the explorer, folded by action. The

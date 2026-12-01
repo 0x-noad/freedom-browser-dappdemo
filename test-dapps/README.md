@@ -36,7 +36,9 @@ header, an Ethereum name); `dapps-ui.spec.js` makes the core and files pages'
 manual checks assertions (indicator states, the connect prompt before Add and
 `4100 not_in_manifest` after, the developer setting going off, the sheet's
 header, the launcher tile, the details page's sections, usage and rows, the
-marks, filters and sort in `freedom://files`, the Remove dApp sheet);
+icons, marks, filters, sort and row menu (Delete included) in
+`freedom://files`, the repositories a dApp seeded listed there as folders
+(the Radicle node stubbed), the Remove dApp sheet);
 `dapps-files-slow.spec.js` runs the files page's slow checks;
 `dapps-safe.spec.js` runs the safe page's checks and limits, the details
 page's Safe section with a real export, and the Agent-custody prompts for

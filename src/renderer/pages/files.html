@@ -40,7 +40,8 @@
       <button type="button" class="dp-btn primary" id="unlock-btn" data-test="files-unlock">Unlock</button>
     </main>
 
-    <!-- The explorer (SPEC §10.5; board R2-19C): one table across the page. -->
+    <!-- The explorer (SPEC §10.5; board R2-19C): one table across the page. A
+         row's own actions, Delete among them, are in its menu. -->
     <main id="explorer" class="view dp-main hidden">
       <h1 class="dp-h1">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -49,7 +50,7 @@
         Files
       </h1>
       <!-- The pool's usage, and the development pool's beside it when it holds anything (§10.8). -->
-      <p class="dp-sub">
+      <p class="dp-sub dp-usage">
         <span id="pool-usage" data-test="files-usage"></span>
         <span id="dev-usage" class="dp-dev-usage hidden" data-test="files-dev-usage"></span>
       </p>
@@ -63,20 +64,6 @@
         <span id="author-slot"></span>
         <span id="place-slot"></span>
         <div class="right">
-          <!-- Shown only while rows are ticked. -->
-          <span class="dp-selection hidden" id="selection" data-test="files-selection">
-            <span class="dp-selcount" id="selected-count" data-test="files-selected-count"></span>
-            <button type="button" class="dp-btn danger" id="delete-selected" data-test="files-delete">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 7h16" />
-                <path d="M10 11v6M14 11v6" />
-                <path d="M6 7l1 13h10l1-13" />
-                <path d="M9 7V4h6v3" />
-              </svg>
-              Delete
-            </button>
-            <span class="dp-vrule"></span>
-          </span>
           <button type="button" class="dp-btn ok" id="add-files" data-test="files-add">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 16V4" />

@@ -775,12 +775,12 @@ stage 3 section above, this is what the page does now.
 Asked for by the owner after using the build; where this differs from the
 stage 3 section above, this is what the page does now.
 
-- **The toolbar.** While rows are ticked: "n selected" and **Delete**, the
-  divider, then **Add** and **Export** as before. **Make private** and
-  **Make shared** are gone from the page (`dapps:files-set-visibility-many`
-  stays: a row's menu calls it with the one file). **Add**'s word and icon
-  are the positive green (`.dp-btn.ok`, `--success`, both themes); its border
-  and ground are the other buttons'.
+- **The toolbar.** **Add** and **Export**, always, and nothing else of its
+  own (see "No tick boxes" below for what the first round of this pass still
+  had there). **Make private** and **Make shared** are gone from the page
+  (`dapps:files-set-visibility-many` stays: a row's menu calls it with the
+  one file). **Add**'s word and icon are the positive green (`.dp-btn.ok`,
+  `--success`, both themes); its border and ground are the other buttons'.
 - **Location takes over Visibility.** No Visibility column. The Location
   cell is icons (`kit.placeIcon`, `.dp-place[data-place]`, `placesOf` in
   `files.js`): the Swarm icon in `--dapp-provider-swarm` for a Swarm
@@ -795,7 +795,7 @@ stage 3 section above, this is what the page does now.
   **Radicle** (each with the column's icon, from `kit.PLACES`) and **This
   device** (shared, with no record); a private file on Swarm is under both.
   Files has no Radicle record in this revision (`PUBLICATION_PROVIDERS`), so
-  the Radicle choice lists nothing yet.
+  the Radicle choice lists no file: it lists the repositories (below).
 - **A row's menu.** A last column with a "⋯" button (`files-more`,
   `.dp-morebtn`) opens the kit's menu (`showMenu` with `float: true`: placed
   against the window by `floatPosition`, above the button when there is no
@@ -853,6 +853,99 @@ stage 3 section above, this is what the page does now.
     `{ ok, name, size }`, never a path or the bytes, and the row's button
     shows a check for a moment. Logged as `file-copied` with the file's
     name, size and mark.
+- **The two usage figures are on one line.** The development pool's box
+  (`.dp-dev-usage`) is an inline flex box whose first item is the DEV tag, so
+  the box sat on the line by the tag's baseline and its figures hung lower
+  than the pool's. The line is `.dp-sub.dp-usage` now (a flex row aligned on
+  baselines); the figures are their own item (`.dp-dev-figures`,
+  `align-self: baseline`), which makes them, not the tag, what the box sits
+  by, and the tag stays centred on them.
+- **No tick boxes; Delete is in the row's menu.** The tick-box column, the
+  select-all box, "n selected", the toolbar's **Delete** and its divider are
+  gone, with their state in `files.js` and their rules in the sheet
+  (`.pick`, `tr.sel`, `.dp-selection`, `.dp-selcount`, `.dp-vrule`); a click
+  on a row does nothing. Every menu ends with **Delete** (`files-row-delete`)
+  after a rule, in the danger colour: the kit's menu items gained
+  `{ separator: true }` (`.dp-menu-sep`, `role="separator"`) and
+  `tone: 'danger'` (`data-tone`, set with or without an icon now). On a file
+  it is the confirm the toolbar's Delete had, for the one file, and
+  `dapps:files-delete` as before. **Export** asks which: all the files, or
+  the files shown while a filter or the search leaves fewer; there is no
+  selection to export.
+- **A first column of icons** (`th.kind`, `td.kind`): what the row is.
+  `kit.fileKind(type, name)` is pure and answers one of `image`, `video`,
+  `audio`, `pdf`, `archive`, `code`, `text`, `sheet`, `file`: the media type
+  decides (its parameters and case aside; `+json` and `+xml` suffixes and
+  `text/x-<language>` are code, Markdown and word-processor types are text,
+  CSV and spreadsheet types are a sheet); where it names none of these
+  (no type, `application/octet-stream`, a type of no family here) the name's
+  extension does; plain text is refined by an extension that is itself a
+  kind of text (`.js` code, `.csv` a sheet) and stays text otherwise,
+  whatever the name claims. `kit.fileIcon(kind)` draws it
+  (`.dp-ficon[data-kind]`, `role="img"`, labelled "Image", "Document", …)
+  from `kit.FILE_KINDS` and nine icons added to the kit's set in its stroke
+  style (`file`, `text`, `pdf`, `image`, `video`, `audio`, `archive`, `code`,
+  `sheet`; the set is exported as `kit.ICONS` for the unit test), 18 px in
+  the row. Each family has a muted tint, a token with a value per theme in
+  `theme.css` (`--dapp-file-folder|image|video|audio|pdf|archive|code|text|
+  sheet`); a generic file is the muted ink.
+- **Repositories are folders.** `dapps:files-list` (async now) answers
+  `repos` beside `items`: `{ rid, name, author, realm }` for every seed
+  record of every added dApp (`seededRepoRows`: `seedsOf` over the store's
+  records, so a repository seeded by hand, which has no record, is not
+  there). `name` is the repository's name when the node knows it and null
+  otherwise: `seededRepoNames` asks the embedded node's seeded list (what
+  `radicle_listSeededRepos` answers) only while Radicle is on for the profile
+  and running, waits at most 1.5 s for it, and keeps a name without control
+  or format characters, cut at 120. Nothing counts a repository: the usage
+  line is files only, and Export never writes one. The list is empty while
+  the surfaces are closed. On the page a repository is a row of the one
+  table (`files-folder-row`, `data-rid`, `data-location="radicle"`): the
+  folder icon; its name, or its `rad:` id while it has none, as a link
+  (`files-folder-open`) that opens the repository's page in a new tab
+  (`openInNewTab(rid)`, as a `rad:` Source does on the details page); the
+  dApp that seeded it under Author; the Radicle icon under Location; its
+  `rad:` id as the row's tooltip. Added and Size are empty: main keeps
+  neither when a repository was seeded (a seed record is the RID alone) nor
+  its size. It is found by the search (name, id, author), the Author filter
+  and the Location filter's **Radicle**, and sorts among the files (with no
+  date it is the oldest, with no size the smallest). Its menu is **Open**,
+  **Copy** (the `rad:` id as text, `clipboard:copy-text`, with the row's
+  check) and **Delete**: a confirm that says it stops seeding the
+  repository on this node, then `dapps:radicle-unseed`, the details page's
+  **Unseed** unchanged (the dApp's own `radicle_unseed` as the user's act,
+  the seed record dropped, a `provider-control` change logged). A refusal
+  from Radicle (the node not running) leaves the row and says so. No Mark
+  and no Publish to Swarm.
+- **Author is an icon and one word**, in three kinds (`authorCell`,
+  `td[data-who]`, `.dp-who`, `.dp-who-word`). A file the user added: a person
+  (`user`, new in the kit's set) and **User**. A file the Agent added: the
+  chrome's own Agent glyph (the toolbar button's three sparks in
+  `index.html`, path for path and at its stroke; `agent` in the kit, which a
+  unit test holds to the chrome's markup) in the Agent's blue, and
+  **Agent**. A dApp's file or folder: the dApp's small icon and the literal
+  word **dApp**, never its name, with no DEV tag; the name, with "(DEV)"
+  for a `dev:` dApp, is the title and accessible name of the link
+  (`a.dp-who`, `files-author-link`) that icon and word are. A ↗ after the
+  word (`.dp-who-go`) shows on hover and on keyboard focus (it keeps its
+  place while hidden), and the link opens `freedom://dapps/<key>` in a new
+  tab. User and Agent cells are plain: no link, no arrow, no tooltip. The
+  icons are one box (18 px), so the words line up down the column. A file
+  whose dApp is no longer added has the monogram of its key and **dApp**,
+  named by the key, and no link. The row carries `data-realm`. The Author
+  dropdown is unchanged ("You", "Freedom Agent", each dApp by name); the
+  search matches a dApp's name and the cell's word. The Author column gave
+  most of its width to Name.
+- **Where this differs from the specification:** SPEC §10.5 has Export write
+  the selected files and gives each `dev:` file the DEV tag (§10.8): there is
+  no selection, and the tag is in a dApp author's tooltip only (a user's file
+  in the development pool shows none). §10.5's author column names the
+  author; a dApp's cell reads "dApp" and names it on hover. §10.5 lets a provider onto the page
+  through its four slots alone and providers/radicle.md §9.3 says Radicle
+  has none: the folders are rows, with verbs, that neither describes.
+  providers/radicle.md §9.2 lists a seeded repository with its name and
+  replication state on the details page: the name is on this page now, and
+  the details page still lists the RID alone.
 - **Not checked by hand here:** a paste into Finder, Explorer or a Linux
   file manager. On macOS the pasteboard was read back after the app's own
   write and gives the file's URL to a reader of file URLs, and the legacy

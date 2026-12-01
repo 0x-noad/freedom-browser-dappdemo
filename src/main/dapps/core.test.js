@@ -46,15 +46,35 @@ jest.mock('../settings-store', () => ({
   },
 }));
 const mockUnseedCalls = [];
+let mockUnseedFails = false;
 jest.mock('../radicle/radicle-provider-ipc', () => ({
   executeRadicleMethod: async (method, params, origin, opts) => {
     mockUnseedCalls.push({ method, rid: params.rid, origin, opts, connected: mockRadicleConnected });
+    if (mockUnseedFails) throw Object.assign(new Error('Radicle node is not running'), { code: 4900 });
     return { rid: params.rid, seeded: false };
   },
 }));
 let mockRadicleConnected = true;
+// The seed records of a dapp (every dapp has the same two unless a test says otherwise).
+let mockSeedsOf = () => ['rad:z1', 'rad:z2'];
+// The Radicle node, as the explorer's folder rows ask it for names.
+let mockRadicleStatus = 'stopped';
+let mockRadicleOff = false;
+let mockSeededRepos = async () => [];
+const mockRepoListings = [];
+jest.mock('../radicle-manager', () => ({
+  STATUS: { RUNNING: 'running' },
+  getCurrentStatus: () => ({ status: mockRadicleStatus }),
+  isDisabledForProfile: () => mockRadicleOff,
+}));
+jest.mock('../radicle-embedded', () => ({
+  listSeededRepos: () => {
+    mockRepoListings.push(Date.now());
+    return mockSeededRepos();
+  },
+}));
 jest.mock('../radicle/radicle-permissions', () => ({
-  listSeeds: () => ['rad:z1', 'rad:z2'],
+  listSeeds: (origin) => mockSeedsOf(origin),
   removeSeedRecord: jest.fn(),
   // providers/radicle.md §8: rad:z1 is the fixture dapp's own seed; any other
   // repository was seeded by hand.
@@ -2038,7 +2058,7 @@ describe('data across a signing-key change (§5.7) and on the details page (§10
     // §10.7: sealed, the unlock screen and nothing else: no figure either.
     identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
     const sealedList = await handlers['dapps:files-list']({});
-    expect(sealedList).toEqual({ ok: false, sealed: true, state: 'sealed', items: [], held: [] });
+    expect(sealedList).toEqual({ ok: false, sealed: true, state: 'sealed', items: [], held: [], repos: [] });
     expect(await handlers['dapps:summary']({})).toEqual({
       sealed: true,
       identity: { exists: true, locked: true, sealed: true },
@@ -2630,6 +2650,7 @@ describe('the state of a tab, the two screens and the pane (SPEC.md §10.1, §10
       state: 'no-identity',
       items: [],
       held: [],
+      repos: [],
     });
     const refusedNoIdentity = { ok: false, refused: 'no_identity', noIdentity: true };
     for (const [channel, args] of [
@@ -3828,6 +3849,156 @@ describe('freedom://files after the hands-on pass (2026-11-30): a row’s Publis
         expect(await copy(target)).toEqual({ ok: false, missing: true });
       expect(electron.clipboard.write).not.toHaveBeenCalled();
       expect(tempFiles()).toEqual([]);
+    });
+  });
+});
+
+describe('freedom://files after the hands-on pass (2026-11-30): the repositories dapps seeded, as folders', () => {
+  const list = () => handlers['dapps:files-list']({});
+  const unseed = (rid, key = KEY) => handlers['dapps:radicle-unseed']({}, { key, rid });
+
+  beforeEach(async () => {
+    mockSeedsOf = () => ['rad:z1', 'rad:z2'];
+    mockRadicleStatus = 'running';
+    mockRadicleOff = false;
+    mockSeededRepos = async () => [];
+    mockUnseedFails = false;
+    mockRepoListings.length = 0;
+    mockUnseedCalls.length = 0;
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    await request(guest, 'files_write', { name: 's.txt', data: 'shared', type: 'text/plain' });
+  });
+  afterEach(() => {
+    mockSeedsOf = () => ['rad:z1', 'rad:z2'];
+    mockRadicleStatus = 'stopped';
+    mockRadicleOff = false;
+    mockSeededRepos = async () => [];
+    mockUnseedFails = false;
+    jest.useRealTimers();
+  });
+
+  describe('the rows (dapps:files-list `repos`)', () => {
+    test('one per seed record, under the dapp that seeded it, named by the node where it has a name', async () => {
+      mockSeededRepos = async () => [
+        { rid: 'rad:z1', name: 'heartwood', description: 'Radicle' },
+        // A policy whose first fetch has not landed has no name yet.
+        { rid: 'rad:z2' },
+        // Seeded by hand: the node has it, no dapp's record does.
+        { rid: 'rad:zHand', name: 'by-hand' },
+      ];
+      const out = await list();
+      expect(out.repos).toEqual([
+        { rid: 'rad:z1', name: 'heartwood', author: KEY, realm: 'dev' },
+        { rid: 'rad:z2', name: null, author: KEY, realm: 'dev' },
+      ]);
+      // They are Radicle's, not the pool's: the files and the figures are as before.
+      expect(out.items.map((f) => f.name)).toEqual(['s.txt']);
+      expect(out.devSummary.poolCount).toBe(1);
+      expect(out.summary.poolCount).toBe(0);
+    });
+
+    test('a dapp that seeded nothing has no row, and the node is not asked', async () => {
+      mockSeedsOf = () => [];
+      expect((await list()).repos).toEqual([]);
+      expect(mockRepoListings).toHaveLength(0);
+    });
+
+    test('a record that is no repository id is not a row', async () => {
+      mockSeedsOf = () => ['rad:z1', 'z2', 'rad://z3', 'https://example.org/', 7, null];
+      expect((await list()).repos.map((r) => r.rid)).toEqual(['rad:z1']);
+    });
+
+    test('a production dapp’s repositories are in the production realm', async () => {
+      dappsStore.upsert('bzz://' + 'a'.repeat(64), { realm: 'web', manifest: { name: 'Published' } });
+      mockSeedsOf = (key) => (key === KEY ? ['rad:z1'] : ['rad:z2']);
+      expect((await list()).repos).toEqual([
+        { rid: 'rad:z1', name: null, author: KEY, realm: 'dev' },
+        { rid: 'rad:z2', name: null, author: 'bzz://' + 'a'.repeat(64), realm: 'web' },
+      ]);
+    });
+
+    test('while Radicle is unavailable the records are listed, named by nothing', async () => {
+      mockSeededRepos = async () => [{ rid: 'rad:z1', name: 'heartwood' }];
+      const unnamed = [
+        { rid: 'rad:z1', name: null, author: KEY, realm: 'dev' },
+        { rid: 'rad:z2', name: null, author: KEY, realm: 'dev' },
+      ];
+      // Not running, and off for the profile: the node is not asked at all.
+      for (const status of ['stopped', 'starting', 'error']) {
+        mockRadicleStatus = status;
+        expect((await list()).repos).toEqual(unnamed);
+      }
+      mockRadicleStatus = 'running';
+      mockRadicleOff = true;
+      expect((await list()).repos).toEqual(unnamed);
+      expect(mockRepoListings).toHaveLength(0);
+      // Running, and the listing fails or answers something that is no list.
+      mockRadicleOff = false;
+      mockSeededRepos = async () => {
+        throw new Error('repo listing failed');
+      };
+      expect((await list()).repos).toEqual(unnamed);
+      mockSeededRepos = async () => ({ error: 'no' });
+      expect((await list()).repos).toEqual(unnamed);
+      expect(mockRepoListings).toHaveLength(2);
+    });
+
+    test('a node that does not answer does not hold the list up', async () => {
+      jest.useFakeTimers();
+      mockSeededRepos = () => new Promise(() => {});
+      const pending = list();
+      await jest.advanceTimersByTimeAsync(1500);
+      const out = await pending;
+      expect(out.repos.map((r) => r.name)).toEqual([null, null]);
+      expect(out.items).toHaveLength(1);
+    });
+
+    test('a name is the repository’s own text: cleaned, and cut when long', async () => {
+      mockSeededRepos = async () => [
+        { rid: 'rad:z1', name: '  heart\u202ewood\u0000\n ' },
+        { rid: 'rad:z2', name: 'n'.repeat(300) },
+      ];
+      const names = (await list()).repos.map((r) => r.name);
+      expect(names[0]).toBe('heartwood');
+      expect(names[1]).toBe('n'.repeat(120));
+      // Nothing but blanks and control characters is no name.
+      mockSeededRepos = async () => [{ rid: 'rad:z1', name: ' \u200b\t' }, { rid: 'rad:z2', name: 42 }];
+      expect((await list()).repos.map((r) => r.name)).toEqual([null, null]);
+    });
+
+    test('nothing is listed while the dApps surfaces are closed', async () => {
+      identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+      expect((await list()).repos).toEqual([]);
+      identityKeys._setForTests({ exists: false, sealed: false, locked: false });
+      expect((await list()).repos).toEqual([]);
+      expect(mockRepoListings).toHaveLength(0);
+    });
+  });
+
+  describe('Delete on a folder row is the details page’s Unseed (dapps:radicle-unseed)', () => {
+    test('the node is asked to stop seeding that one repository, as the user’s own act, and it is logged', async () => {
+      expect(await unseed('rad:z1')).toEqual({ ok: true });
+      expect(mockUnseedCalls.map((c) => [c.method, c.rid, c.origin, c.opts.userDriven])).toEqual([
+        ['radicle_unseed', 'rad:z1', KEY, true],
+      ]);
+      const logged = rowsOf('change').filter((r) => r.event === 'provider-control');
+      expect(logged).toHaveLength(1);
+      expect(logged[0].detail).toMatchObject({ provider: 'radicle', action: 'unseed', target: 'rad:z1' });
+    });
+
+    test('a repository Radicle could not unseed is answered as not done, and nothing is logged', async () => {
+      mockUnseedFails = true;
+      expect(await unseed('rad:z1')).toEqual({ ok: false });
+      expect(mockUnseedCalls).toHaveLength(1);
+      expect(changeEvents()).not.toContain('provider-control');
+    });
+
+    test('refused while the dApps surfaces are closed, with the node untouched', async () => {
+      identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+      expect(await unseed('rad:z1')).toMatchObject({ ok: false, refused: 'locked' });
+      expect(mockUnseedCalls).toHaveLength(0);
     });
   });
 });

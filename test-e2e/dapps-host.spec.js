@@ -99,7 +99,10 @@ test('the same fixture on two ports is two dapps; Wipe dev data removes the dev 
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toHaveAttribute('data-author', `ipfs://${CID}`);
   await expect(rows.first()).toContainText('keep.txt');
-  await expect(rows.first().locator('.dapps-dev-tag')).toHaveCount(0);
+  // A production dApp's file: its author's icon is not named "(DEV)".
+  await expect(rows.first()).toHaveAttribute('data-realm', 'web');
+  await expect(rows.first().locator('[data-test="files-author-link"]')).toHaveAttribute('title', /\S/);
+  await expect(rows.first().locator('[data-test="files-author-link"]')).not.toHaveAttribute('title', /DEV/);
   await expect(filesPage.locator('[data-test="files-dev-usage"]')).toBeHidden();
   await expect(filesPage.locator('[data-test="files-usage"]')).toHaveText('1 file · 1 B of 8 GB');
   // The pane's Files storage is that one byte of 8 GB: its meter still draws

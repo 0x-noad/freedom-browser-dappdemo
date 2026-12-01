@@ -1,7 +1,7 @@
 // The sums of the dApps pages' kit (pages/scripts/dapps-page-kit.js): the
-// width of a usage bar, where the allowance's two arrows lead and where a
-// row's menu goes. The kit is a classic script the pages load; these parts
-// are pure, so they run here without a document.
+// width of a usage bar, where the allowance's two arrows lead, where a
+// row's menu goes and which icon a file gets. The kit is a classic script
+// the pages load; these parts are pure, so they run here without a document.
 
 const kit = require('../pages/scripts/dapps-page-kit.js');
 
@@ -98,5 +98,195 @@ describe('a row’s menu, placed against the window (freedom://files)', () => {
     expect(kit.PLACES.private).toEqual({ icon: 'lock', label: 'Private', tone: 'private' });
     expect(kit.PLACES.swarm).toEqual({ icon: 'swarm', label: 'Swarm', provider: 'swarm' });
     expect(kit.PLACES.radicle).toEqual({ icon: 'radicle', label: 'Radicle', provider: 'radicle' });
+  });
+});
+
+describe('the icon of a file, from its type and its name (freedom://files)', () => {
+  const kind = kit.fileKind;
+
+  test('the media type decides, whatever the name ends in', () => {
+    expect(kind('image/png', 'a.png')).toBe('image');
+    expect(kind('image/svg+xml', 'logo.svg')).toBe('image');
+    expect(kind('image/jpeg', 'report.pdf')).toBe('image');
+    expect(kind('video/mp4', 'clip.mp4')).toBe('video');
+    expect(kind('application/mp4', 'clip')).toBe('video');
+    expect(kind('audio/mpeg', 'song.mp3')).toBe('audio');
+    expect(kind('application/ogg', 'song')).toBe('audio');
+    expect(kind('application/pdf', 'paper.pdf')).toBe('pdf');
+    expect(kind('application/pdf', 'paper.txt')).toBe('pdf');
+  });
+
+  test('archives', () => {
+    for (const type of [
+      'application/zip',
+      'application/gzip',
+      'application/x-tar',
+      'application/x-7z-compressed',
+      'application/vnd.rar',
+      'application/zstd',
+    ])
+      expect([type, kind(type, 'x')]).toEqual([type, 'archive']);
+  });
+
+  test('code and JSON, the structured suffixes and `text/x-<language>` included', () => {
+    for (const type of [
+      'application/json',
+      'application/ld+json',
+      'application/manifest+json',
+      'application/javascript',
+      'text/javascript',
+      'text/html',
+      'text/css',
+      'application/xml',
+      'application/atom+xml',
+      'application/wasm',
+      'application/x-sh',
+      'text/x-python',
+      'text/x-c',
+    ])
+      expect([type, kind(type, 'x')]).toEqual([type, 'code']);
+  });
+
+  test('text and Markdown documents', () => {
+    for (const type of [
+      'text/markdown',
+      'text/x-markdown',
+      'application/rtf',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.oasis.opendocument.text',
+    ])
+      expect([type, kind(type, 'x')]).toEqual([type, 'text']);
+  });
+
+  test('spreadsheets and CSV', () => {
+    for (const type of [
+      'text/csv',
+      'text/tab-separated-values',
+      'application/vnd.ms-excel',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.oasis.opendocument.spreadsheet',
+    ])
+      expect([type, kind(type, 'x')]).toEqual([type, 'sheet']);
+  });
+
+  test('a type’s parameters and its case are not part of it', () => {
+    expect(kind('text/html; charset=utf-8', 'x')).toBe('code');
+    expect(kind('Application/JSON', 'x')).toBe('code');
+    expect(kind(' image/PNG ', 'x')).toBe('image');
+    expect(kind('text/plain;charset=utf-8', 'notes')).toBe('text');
+  });
+
+  test('where the type says little, the name’s extension decides', () => {
+    for (const type of ['', undefined, null, 'application/octet-stream', 'application/x-unknown']) {
+      expect([type, kind(type, 'photo.JPG')]).toEqual([type, 'image']);
+      expect([type, kind(type, 'film.webm')]).toEqual([type, 'video']);
+      expect([type, kind(type, 'song.flac')]).toEqual([type, 'audio']);
+      expect([type, kind(type, 'paper.pdf')]).toEqual([type, 'pdf']);
+      expect([type, kind(type, 'backup.tar.gz')]).toEqual([type, 'archive']);
+      expect([type, kind(type, 'data.json')]).toEqual([type, 'code']);
+      expect([type, kind(type, 'README.md')]).toEqual([type, 'text']);
+      expect([type, kind(type, 'table.csv')]).toEqual([type, 'sheet']);
+    }
+  });
+
+  test('plain text is refined by a name that ends as a kind of text, and stays text otherwise', () => {
+    expect(kind('text/plain', 'notes.txt')).toBe('text');
+    expect(kind('text/plain', 'README.md')).toBe('text');
+    expect(kind('text/plain', 'app.js')).toBe('code');
+    expect(kind('text/plain', 'data.json')).toBe('code');
+    expect(kind('text/plain', 'table.csv')).toBe('sheet');
+    expect(kind('text/plain', 'notes')).toBe('text');
+    // The content is text, whatever the name claims.
+    expect(kind('text/plain', 'photo.png')).toBe('text');
+    expect(kind('text/plain', 'bundle.zip')).toBe('text');
+    // Any other text type of no family is a document.
+    expect(kind('text/vcard', 'me.vcf')).toBe('text');
+  });
+
+  test('anything else is a generic file', () => {
+    expect(kind('application/octet-stream', 'blob.bin')).toBe('file');
+    expect(kind('', 'no-extension')).toBe('file');
+    expect(kind('', '')).toBe('file');
+    expect(kind(undefined, undefined)).toBe('file');
+    expect(kind('application/x-something', 'a.unknownext')).toBe('file');
+    // A dot-file has no extension, and a trailing dot names none.
+    expect(kind('', '.json')).toBe('file');
+    expect(kind('', 'name.')).toBe('file');
+  });
+
+  test('a file is never a folder, and every kind it can be has an icon drawn in the kit', () => {
+    const kinds = new Set(Object.keys(kit.FILE_KINDS));
+    expect([...kinds].sort()).toEqual(
+      [
+        'archive',
+        'audio',
+        'code',
+        'file',
+        'folder',
+        'image',
+        'pdf',
+        'sheet',
+        'text',
+        'video',
+      ].sort()
+    );
+    const seen = new Set(
+      [
+        ['image/png', 'a'],
+        ['video/mp4', 'a'],
+        ['audio/ogg', 'a'],
+        ['application/pdf', 'a'],
+        ['application/zip', 'a'],
+        ['application/json', 'a'],
+        ['text/plain', 'a'],
+        ['text/csv', 'a'],
+        ['', 'a'],
+        ['', 'folder'],
+        ['inode/directory', 'folder'],
+      ].map(([type, name]) => kind(type, name))
+    );
+    expect(seen.has('folder')).toBe(false);
+    for (const k of seen) expect(kinds.has(k)).toBe(true);
+    expect(seen.size).toBe(kinds.size - 1);
+    // Each family's icon is one of the kit's drawings, in its stroke style
+    // (shapes on the 24-unit grid, no fill of their own), and no two share one.
+    const drawn = new Set();
+    for (const [id, { icon, label }] of Object.entries(kit.FILE_KINDS)) {
+      const shapes = kit.ICONS[icon];
+      expect([id, Array.isArray(shapes) && shapes.length > 0]).toEqual([id, true]);
+      for (const [tag, attrs] of shapes) {
+        expect(['path', 'rect', 'circle']).toContain(tag);
+        expect(attrs).not.toHaveProperty('fill');
+        expect(attrs).not.toHaveProperty('stroke');
+      }
+      drawn.add(JSON.stringify(shapes));
+      expect(label).toMatch(/\S/);
+    }
+    expect(drawn.size).toBe(kinds.size);
+  });
+});
+
+describe('who a file is from, when it is no dApp’s (freedom://files)', () => {
+  const fs = require('fs');
+  const path = require('path');
+
+  test('the Agent’s icon is the chrome’s own Agent glyph, path for path', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const button = html.slice(html.indexOf('id="agent-toggle-btn"'));
+    const svg = button.slice(button.indexOf('<svg'), button.indexOf('</svg>'));
+    const chrome = [...svg.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1]);
+    expect(chrome).toHaveLength(3);
+    expect(kit.ICONS.agent.map(([tag, attrs]) => [tag, attrs.d])).toEqual(
+      chrome.map((d) => ['path', d])
+    );
+  });
+
+  test('the user’s icon is a person, in the kit’s stroke style', () => {
+    expect(kit.ICONS.user.map(([tag]) => tag)).toEqual(['circle', 'path']);
+    for (const [, attrs] of kit.ICONS.user) {
+      expect(attrs).not.toHaveProperty('fill');
+      expect(attrs).not.toHaveProperty('stroke');
+    }
   });
 });

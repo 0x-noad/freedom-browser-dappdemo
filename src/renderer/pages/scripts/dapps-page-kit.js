@@ -2,9 +2,11 @@
 // agreed boards R2-15A, R2-16D, R2-18A, R2-19C and R2-20A): the stroked
 // icons, a dApp's icon with its state dot, the provider tag, the DEV tag, the
 // Settings toggle, the small checkbox, a copy button, a terminal line's link,
-// a dropdown filter and a row's menu, the mark of where a file is, with the
-// two sums a tile needs (a usage bar's width, the allowance's next steps). A classic script: each page loads it and reads
-// `window.DappsPageKit`. It decides nothing: the pages hand it what main sent.
+// a dropdown filter and a row's menu, the mark of where a file is, the icon of
+// what a file is (chosen from its type and its name), with the two sums a
+// tile needs (a usage bar's width, the allowance's next steps). A classic
+// script: each page loads it and reads `window.DappsPageKit`. It decides
+// nothing: the pages hand it what main sent.
 
 (function () {
   'use strict';
@@ -116,6 +118,62 @@
       ['circle', { cx: 5, cy: 12, r: 1 }],
       ['circle', { cx: 12, cy: 12, r: 1 }],
       ['circle', { cx: 19, cy: 12, r: 1 }],
+    ],
+    // Who a file is from when it is no dApp's (freedom://files): the user, a
+    // person; Freedom Agent, the chrome's own Agent glyph (the toolbar
+    // button's three sparks in index.html, path for path).
+    user: [
+      ['circle', { cx: 12, cy: 8, r: 4 }],
+      ['path', { d: 'M4 21a8 8 0 0 1 16 0' }],
+    ],
+    agent: [
+      ['path', { d: 'm12 3 1.2 3.8L17 8l-3.8 1.2L12 13l-1.2-3.8L7 8l3.8-1.2L12 3Z' }],
+      ['path', { d: 'm18.5 13 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z' }],
+      ['path', { d: 'm5.5 13 .7 2.3 2.3.7-2.3.7L5.5 19l-.7-2.3-2.3-.7 2.3-.7.7-2.3Z' }],
+    ],
+    // What a file is (freedom://files): a sheet of paper with its corner
+    // folded for a document, a frame for a picture or a film, a box, a grid.
+    file: [
+      ['path', { d: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z' }],
+      ['path', { d: 'M14 3v5h5' }],
+    ],
+    text: [
+      ['path', { d: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z' }],
+      ['path', { d: 'M14 3v5h5' }],
+      ['path', { d: 'M9 13h6M9 17h6' }],
+    ],
+    pdf: [
+      ['path', { d: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z' }],
+      ['path', { d: 'M14 3v5h5' }],
+      ['rect', { x: 8.5, y: 12, width: 7, height: 5, rx: 1 }],
+    ],
+    image: [
+      ['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }],
+      ['circle', { cx: 8.5, cy: 9.5, r: 1.5 }],
+      ['path', { d: 'm21 15-4.5-4.5L7 20' }],
+    ],
+    video: [
+      ['rect', { x: 3, y: 5, width: 18, height: 14, rx: 2 }],
+      ['path', { d: 'm10 9 5 3-5 3z' }],
+    ],
+    audio: [
+      ['path', { d: 'M9 18V6l10-2v12' }],
+      ['circle', { cx: 6.5, cy: 18, r: 2.5 }],
+      ['circle', { cx: 16.5, cy: 16, r: 2.5 }],
+    ],
+    archive: [
+      ['rect', { x: 3, y: 4, width: 18, height: 5, rx: 1 }],
+      ['path', { d: 'M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9' }],
+      ['path', { d: 'M10 13h4' }],
+    ],
+    code: [
+      ['path', { d: 'm8 8-4 4 4 4' }],
+      ['path', { d: 'm16 8 4 4-4 4' }],
+      ['path', { d: 'm13.5 6-3 12' }],
+    ],
+    sheet: [
+      ['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }],
+      ['path', { d: 'M3 9.5h18M3 14.5h18M9.5 4v16' }],
     ],
   };
   // The Safe's tag is the padlock; the Files tag is the folder.
@@ -254,6 +312,140 @@
     return mark;
   }
 
+  // What a file is (freedom://files), for its row's icon: a family, drawn
+  // with the family's icon in the family's tint. A folder is a repository.
+  const FILE_KINDS = {
+    folder: { icon: 'folder', label: 'Repository' },
+    image: { icon: 'image', label: 'Image' },
+    video: { icon: 'video', label: 'Video' },
+    audio: { icon: 'audio', label: 'Audio' },
+    pdf: { icon: 'pdf', label: 'PDF' },
+    archive: { icon: 'archive', label: 'Archive' },
+    code: { icon: 'code', label: 'Code' },
+    text: { icon: 'text', label: 'Document' },
+    sheet: { icon: 'sheet', label: 'Spreadsheet' },
+    file: { icon: 'file', label: 'File' },
+  };
+
+  const ARCHIVE_TYPES = new Set([
+    'application/zip',
+    'application/x-zip-compressed',
+    'application/x-tar',
+    'application/gzip',
+    'application/x-gzip',
+    'application/x-bzip',
+    'application/x-bzip2',
+    'application/x-xz',
+    'application/zstd',
+    'application/x-7z-compressed',
+    'application/x-rar-compressed',
+    'application/vnd.rar',
+    'application/java-archive',
+    'application/vnd.ipld.car',
+  ]);
+  const SHEET_TYPES = new Set([
+    'text/csv',
+    'application/csv',
+    'text/tab-separated-values',
+    'application/vnd.ms-excel',
+    'application/vnd.oasis.opendocument.spreadsheet',
+    'application/vnd.apple.numbers',
+  ]);
+  const TEXT_TYPES = new Set([
+    'text/markdown',
+    'text/x-markdown',
+    'text/rtf',
+    'application/rtf',
+    'application/msword',
+    'application/vnd.oasis.opendocument.text',
+  ]);
+  const CODE_TYPES = new Set([
+    'application/json',
+    'application/javascript',
+    'application/ecmascript',
+    'application/typescript',
+    'application/xml',
+    'application/wasm',
+    'application/x-sh',
+    'application/x-shellscript',
+    'application/x-httpd-php',
+    'application/yaml',
+    'application/x-yaml',
+    'application/toml',
+    'application/sql',
+    'text/javascript',
+    'text/ecmascript',
+    'text/html',
+    'text/css',
+    'text/xml',
+    'text/yaml',
+  ]);
+  const kindsByExtension = (kinds) => {
+    const map = new Map();
+    for (const [kind, list] of Object.entries(kinds))
+      for (const ext of list.split(' ')) map.set(ext, kind);
+    return map;
+  };
+  const KIND_BY_EXTENSION = kindsByExtension({
+    image: 'png jpg jpeg gif webp svg bmp ico avif heic heif tif tiff',
+    video: 'mp4 m4v mov webm mkv avi ogv mpg mpeg',
+    audio: 'mp3 wav ogg oga flac m4a aac opus mid midi weba',
+    pdf: 'pdf',
+    archive: 'zip tar gz tgz bz2 xz zst 7z rar jar car',
+    sheet: 'csv tsv xls xlsx ods numbers',
+    code: 'json jsonl js mjs cjs jsx ts tsx html htm css xml yaml yml toml sh py rb go rs c h cpp java sol sql php wasm ipynb',
+    text: 'txt text md markdown rtf doc docx odt log',
+  });
+  // What a name's ending may still say of a file whose type is plain text.
+  const TEXT_KINDS = new Set(['code', 'sheet', 'text']);
+
+  /** The family a media type names, or null when it names none of them. */
+  function kindOfType(mime) {
+    if (mime.startsWith('image/')) return 'image';
+    if (mime.startsWith('video/') || mime === 'application/mp4') return 'video';
+    if (mime.startsWith('audio/') || mime === 'application/ogg') return 'audio';
+    if (mime === 'application/pdf') return 'pdf';
+    if (ARCHIVE_TYPES.has(mime)) return 'archive';
+    if (SHEET_TYPES.has(mime) || mime.includes('spreadsheet')) return 'sheet';
+    if (TEXT_TYPES.has(mime) || mime.includes('wordprocessing')) return 'text';
+    if (CODE_TYPES.has(mime) || mime.endsWith('+json') || mime.endsWith('+xml')) return 'code';
+    // Source code travels as `text/x-<language>`.
+    if (mime.startsWith('text/x-')) return 'code';
+    return null;
+  }
+
+  /**
+   * What a file is, for its row's icon in freedom://files: one of FILE_KINDS
+   * but `folder`. The media type decides; where it says little (none, plain
+   * text, a type of no family here) the name's extension does, and plain text
+   * stays text whatever its name ends in unless that is a kind of text.
+   */
+  function fileKind(type, name) {
+    const mime = String(type || '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    const named = kindOfType(mime);
+    if (named) return named;
+    const base = String(name || '');
+    const dot = base.lastIndexOf('.');
+    const byName = (dot > 0 && KIND_BY_EXTENSION.get(base.slice(dot + 1).toLowerCase())) || null;
+    if (mime.startsWith('text/')) return byName && TEXT_KINDS.has(byName) ? byName : 'text';
+    return byName || 'file';
+  }
+
+  /** A row's first cell (freedom://files): the icon of what the row is, named for screen readers. */
+  function fileIcon(kind) {
+    const known = FILE_KINDS[kind] ? kind : 'file';
+    const mark = el('span', 'dp-ficon');
+    mark.dataset.kind = known;
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', FILE_KINDS[known].label);
+    mark.title = FILE_KINDS[known].label;
+    mark.appendChild(icon(FILE_KINDS[known].icon));
+    return mark;
+  }
+
   /** The Settings toggle. `onChange(on, input)` runs on a click; the caller repaints from main's answer. */
   function toggle({ checked = false, label, disabled = false, test, onChange }) {
     const wrap = el('label', 'dp-toggle');
@@ -269,7 +461,7 @@
     return wrap;
   }
 
-  /** A small checkbox with its word beside it (Auto-approve), or bare (a table's tick box). */
+  /** A small checkbox with its word beside it (Auto-approve), or bare. */
   function checkbox({ checked = false, text, label, disabled = false, test, onChange }) {
     const wrap = el('label', text ? 'dp-check labelled' : 'dp-check');
     const input = document.createElement('input');
@@ -399,8 +591,10 @@
    * Opens a menu under `trigger`, inside `root` (their shared, positioned
    * parent). `items`: [{ value, label, code?, dot?, icon?, provider?, tone?,
    * on?, disabled?, title?, test? }]; `code` is a word set as code after the
-   * label. `float` places the menu against the window instead of inside
-   * `root`, for a trigger whose ancestors would clip it (a table's row).
+   * label, `tone: 'danger'` sets an item in the danger colour, and
+   * `{ separator: true }` is a rule between two groups. `float` places the
+   * menu against the window instead of inside `root`, for a trigger whose
+   * ancestors would clip it (a table's row).
    */
   function showMenu(
     root,
@@ -418,6 +612,12 @@
     if (float) menu.classList.add('float');
     menu.setAttribute('role', 'menu');
     for (const it of items) {
+      if (it.separator) {
+        const rule = el('div', 'dp-menu-sep');
+        rule.setAttribute('role', 'separator');
+        menu.appendChild(rule);
+        continue;
+      }
       const b = el('button', it.on ? 'dp-menu-i on' : 'dp-menu-i');
       b.type = 'button';
       b.setAttribute('role', radio ? 'menuitemradio' : 'menuitem');
@@ -431,10 +631,10 @@
         dot.dataset.type = it.dot;
         b.appendChild(dot);
       }
+      if (it.tone) b.dataset.tone = it.tone;
       if (it.icon) {
         const svg = icon(it.icon);
         if (it.provider) b.dataset.provider = it.provider;
-        if (it.tone) b.dataset.tone = it.tone;
         b.appendChild(svg);
       }
       if (it.node) b.appendChild(it.node);
@@ -519,6 +719,7 @@
 
   const kit = {
     el,
+    ICONS,
     icon,
     fmtBytes,
     plural,
@@ -531,6 +732,9 @@
     providerTag,
     PLACES,
     placeIcon,
+    FILE_KINDS,
+    fileKind,
+    fileIcon,
     toggle,
     checkbox,
     button,
