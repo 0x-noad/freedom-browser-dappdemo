@@ -498,9 +498,10 @@ code,
 /* The head of the About tile, where the page names the dApp: the icon with
    its state dot, the name with its tags over the key, then Pause or Resume
    and Launch at equal width. */
+/* The name, key and tags sit low beside the icon: the tags' bottom edge is the icon's. */
 .dp-about-id {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 16px;
   min-width: 0;
 }
@@ -606,6 +607,11 @@ code,
   justify-content: space-between;
   gap: 12px;
 }
+/* A button that is its icon alone (its name is its label and title). */
+.dp-act.icon-only {
+  padding-left: 8px;
+  padding-right: 8px;
+}
 /* A tile's buttons, side by side at the right of its figure. */
 .dp-card-acts {
   display: flex;
@@ -626,8 +632,14 @@ code,
   font-weight: 400;
   color: var(--text-muted);
 }
-/* The Files figure: the number, "of" and the allowance field share one centre line. */
-.dp-v.mid,
+/* The Files figure on the left, "of" and the allowance field at the right
+   edge, both sitting the same distance above the usage bar. */
+.dp-v.mid {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
 .dp-v.mid small {
   display: flex;
   align-items: center;
@@ -776,8 +788,8 @@ code,
 /* The Safe's keys in columns: name, kind, size, then the line's actions. */
 .dp-tgrid {
   display: grid;
-  /* The name takes the room; kind and size follow it; the actions sit at the right edge. */
-  grid-template-columns: minmax(0, 1fr) repeat(3, max-content);
+  /* Name, kind and size together on the left; the actions at the right edge. */
+  grid-template-columns: minmax(0, max-content) max-content max-content minmax(max-content, 1fr);
   column-gap: 2ch;
 }
 .dp-trow {
@@ -811,37 +823,28 @@ code,
 .dp-tkeep {
   white-space: nowrap;
 }
-/* A publish: one line. The reference is as long as the line allows, cut in
-   its middle (its last four characters always show). */
+/* A publish: one line, the reference on the left, its size and actions at the right edge. */
 .dp-pline {
   display: flex;
   align-items: baseline;
-  gap: 1ch;
+  justify-content: space-between;
+  gap: 2ch;
   min-width: 0;
 }
 .dp-pline::before {
-  margin-right: -1ch;
+  margin-right: -2ch;
   flex-shrink: 0;
 }
-.dp-ref {
+.dp-pline-l {
   flex: 1;
   min-width: 0;
-  display: flex;
-  text-align: left;
 }
-.dp-ref-head {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.dp-ref-tail {
+.dp-pline-r {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2ch;
   flex-shrink: 0;
   white-space: nowrap;
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 /* A word of a terminal line that does something: underlined, in the line's font. */
 .dp-tlink {

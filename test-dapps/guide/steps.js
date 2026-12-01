@@ -745,7 +745,7 @@
           ],
           see: [
             'A **Safe** tile: the bytes used and the number of keys, with **Export** on the right.',
-            'Under them a terminal box, as the Activity log’s: one line per key in columns (name, kind, size, its date on the name’s hover), each a bullet, ending `[copy | delete]` at the box’s right edge, both words underlined. **Delete all** is a red button beside **Export**. No fold, and no value anywhere on the page.',
+            'Under them a terminal box, as the Activity log’s: one line per key in columns (name, kind, size, its date on the name’s hover), each a bullet, ending `[copy | delete]` at the box’s right edge, both words underlined. A red bin button beside **Export** deletes all (its name is on hover); it asks first. No fold, and no value anywhere on the page.',
             'No Safe entry in freedom://files.',
           ],
         },
@@ -1009,7 +1009,7 @@
           act: [{ label: 'Lock the identity', action: 'lock' }],
           do: ['Press the action and look. Press **Unlock** in the Safe tile.'],
           see: [
-            'Safe: usage, **Unlock** in place of Export, and **Delete all** beside it; the terminal box names no key and has no copy, only “The keys open when you unlock your identity.” Files (its meter included) and the Activity log are unaffected.',
+            'Safe: usage and **Unlock** in place of Export, with no delete-all button; the terminal box names no key and has no copy, only “Unlock to view your Safe.” Files (its meter included) and the Activity log are unaffected.',
           ],
         },
         {
@@ -1395,7 +1395,7 @@
           ],
           see: [
             'The tile has three rows: **Published** (the number of its files with a Swarm record, a link into freedom://files), **Postage used** (the bytes it published) and **Feed identity** with a copy button (“-” before the dApp has one).',
-            'Under them a terminal box, with no fold: a line per feed, “feed spec-check · index - · updated <time>”, the name underlined and opening its `bzz://` address in a new tab; then a line per publish, the shortened reference underlined (it opens `bzz://<reference>/` in a new tab), its size and its time, and its status when it did not complete.',
+            'Under them a terminal box, with no fold: a line per feed, “feed spec-check · index - · updated <time>”, the name underlined and opening its `bzz://` address in a new tab; then a bullet per publish: the shortened reference (whole on hover) on the left, and at the right edge its size in grey and `[copy | view]`, both words underlined: copy puts the reference on the clipboard, view opens `bzz://<reference>/` in a new tab. A publish that did not complete says so in red after its reference. The **Published** figure opens `freedom://publish`.',
             'The published file’s location is “Swarm”, and its name’s tooltip says “verified by Freedom”.',
           ],
         },

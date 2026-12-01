@@ -396,20 +396,21 @@
     } else if (sec.usage.count) {
       row.appendChild(act('Export', 'export', () => api().safeExport(d.key), { test: 'safe-export' }));
     }
-    // Deleting narrows (§6.11): it stays through a lock.
-    if (sec.usage.count) {
-      const ctl = el('div', 'dp-card-acts');
-      ctl.append(
-        ...[...row.querySelectorAll('button')],
-        act(
-          'Delete all',
-          'trash',
-          confirmThen(`Delete everything ${d.name} keeps in its safe? This cannot be undone.`, () =>
-            api().safeDeleteAll(d.key)
-          ),
-          { danger: true, test: 'safe-delete-all' }
-        )
+    // Delete all: the bin beside Export, while the keys can be seen.
+    if (sec.usage.count && !sec.locked) {
+      const all = act(
+        '',
+        'trash',
+        confirmThen(`Delete everything ${d.name} keeps in its safe? This cannot be undone.`, () =>
+          api().safeDeleteAll(d.key)
+        ),
+        { danger: true, test: 'safe-delete-all' }
       );
+      all.classList.add('icon-only');
+      all.setAttribute('aria-label', 'Delete all');
+      all.title = 'Delete all';
+      const ctl = el('div', 'dp-card-acts');
+      ctl.append(...[...row.querySelectorAll('button')], all);
       row.appendChild(ctl);
     }
     box.appendChild(row);
@@ -422,7 +423,7 @@
       for (const item of sec.items || []) grid.appendChild(safeKeyLine(d, item));
       if (grid.childElementCount) term.appendChild(grid);
       else if (sec.locked)
-        term.appendChild(el('div', 'dlog-dim', 'The keys open when you unlock your identity.'));
+        term.appendChild(el('div', 'dlog-dim', 'Unlock to view your Safe.'));
       if (term.childElementCount) box.appendChild(term);
     }
     // §8.7, §6.11: what a signing-key change or a change of identity left, the user's alone.
@@ -562,9 +563,7 @@
     box.appendChild(
       line(
         'Published',
-        newTabLink(String(sec.published || 0), `freedom://files/author/${encodeURIComponent(d.key)}`, {
-          test: 'swarm-published',
-        })
+        newTabLink(String(sec.published || 0), 'freedom://publish', { test: 'swarm-published' })
       )
     );
     box.appendChild(line('Postage used', fmtBytes(swarm.publishedBytes || 0), { test: 'swarm-postage' }));
@@ -603,21 +602,41 @@
       term.appendChild(row);
     }
     for (const e of history) {
-      // One line: the reference takes whatever width the size and the time
-      // leave, cut in its middle only as far as it must be.
+      // One line: the reference cut short on the left; its size and
+      // `[copy | view]` at the right edge. View opens it in a new tab.
       const row = el('div', 'dp-pline');
       row.dataset.test = 'swarm-publish';
+      const left = el('span', 'dp-pline-l');
       if (e.reference) {
-        const ref = String(e.reference);
-        const link = termLink('', { url: `bzz://${ref}/`, test: 'swarm-publish-link' });
-        link.classList.add('dp-ref');
-        link.setAttribute('aria-label', ref);
-        link.append(el('span', 'dp-ref-head', ref.slice(0, -4)), el('span', 'dp-ref-tail', ref.slice(-4)));
-        row.appendChild(link);
-      } else row.appendChild(el('span', 'dlog-dim dp-ref', 'reference unavailable'));
-      row.appendChild(el('span', 'dp-tkeep', Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '-'));
-      row.appendChild(el('span', 'dlog-dim dp-tkeep', `· ${fmtTime(e.completedAt || e.timestamp)}`));
-      if (e.status && e.status !== 'completed') row.appendChild(el('span', 'dlog-bad dp-tkeep', `· ${e.status}`));
+        const ref = el('span', 'dp-ref', shorten(e.reference, 8, 4));
+        ref.title = e.reference;
+        ref.dataset.test = 'swarm-publish-ref';
+        left.appendChild(ref);
+      } else left.appendChild(el('span', 'dlog-dim', 'reference unavailable'));
+      if (e.status && e.status !== 'completed') left.append(...termPart(e.status, 'dlog-bad'));
+      row.appendChild(left);
+      const right = el('span', 'dp-pline-r');
+      right.appendChild(el('span', 'dlog-dim dp-tkeep', Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '-'));
+      if (e.reference) {
+        const copy = termLink('copy', {
+          test: 'swarm-publish-copy',
+          label: 'Copy the reference',
+          onClick: async () => {
+            try {
+              await api().copyText(String(e.reference));
+              copy.textContent = 'copied';
+              setTimeout(() => {
+                copy.textContent = 'copy';
+              }, 1200);
+            } catch {
+              /* the clipboard refused: the reference is whole in the line's title */
+            }
+          },
+        });
+        const view = termLink('view', { url: `bzz://${e.reference}/`, test: 'swarm-publish-link' });
+        right.appendChild(termActions(copy, view));
+      }
+      row.appendChild(right);
       term.appendChild(row);
     }
     box.appendChild(term);
