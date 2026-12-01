@@ -877,7 +877,9 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   expect(await checked()).toEqual([[AUTHOR, true, 1]]);
   await expect(menu.locator('svg.dp-menu-check')).toHaveCount(1);
   await expect(choice('')).toHaveAttribute('aria-checked', 'false');
-  for (const value of ['', 'place:device', AUTHOR]) await expect(choiceIcon(value)).toHaveCount(0);
+  for (const value of ['', AUTHOR]) await expect(choiceIcon(value)).toHaveCount(0);
+  // Files (shared) carries the Files provider's icon, in its colour.
+  await expect(choiceIcon('place:device')).toHaveCSS('color', await tokenColour('--dapp-provider-files'));
   await expect(choiceIcon('place:private')).toHaveCSS('color', 'rgb(59, 130, 246)');
   // The same drawings as the column's and the provider tags', in the same colours.
   const lockShapes = await lock.locator('svg').evaluate((n) => n.innerHTML);

@@ -200,7 +200,14 @@
         tone: p.tone,
         on: id === placeFilter,
       })),
-      { value: 'place:device', label: 'Files (shared)', on: placeFilter === 'device' },
+      // Shared and nowhere but here: the Files provider's own icon and tint.
+      {
+        value: 'place:device',
+        label: 'Files (shared)',
+        icon: 'folder',
+        provider: 'files',
+        on: placeFilter === 'device',
+      },
     ];
   }
 
