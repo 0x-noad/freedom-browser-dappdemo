@@ -175,14 +175,6 @@ code,
 .dp-btn.danger:hover:not(:disabled) {
   background: var(--danger-bg);
 }
-/* Add: its word and icon in the positive green, on the other buttons' ground. */
-.dp-btn.ok {
-  color: var(--success);
-}
-/* Export: its word and icon in the accent blue the pages' other exports use. */
-.dp-btn.accent {
-  color: var(--accent);
-}
 .dp-btn.primary {
   color: var(--toggle-knob-on);
   background: var(--accent);

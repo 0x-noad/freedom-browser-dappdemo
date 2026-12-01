@@ -130,7 +130,7 @@
     'explorer.copy': 'Copy, in a row’s menu: the file itself on the clipboard',
     'explorer.export': 'Export: all the files, or the ones shown',
     'explorer.delete': 'Delete, last in a row’s menu, and its confirm',
-    'explorer.add': 'Add, in green',
+    'explorer.add': 'Add',
     'explorer.location': 'Location in icons: a blue padlock, Swarm, Radicle, or none',
     'explorer.folders': 'the repositories dApps seeded, as folders: Open, Copy, Delete',
     'explorer.dev': 'the DEV tag after a development row’s name, “(DEV)” in a dev author’s tooltip, and the development pool’s usage on the pool’s line',
@@ -906,7 +906,7 @@
           open: [{ label: 'freedom://files', url: 'freedom://files' }],
           do: ['Press **Add** and pick a text file and a picture of yours.'],
           see: [
-            '**Add**’s word and icon are green, in both themes; its border and ground are the other toolbar buttons’.',
+            '**Add** and **Export** are plain toolbar buttons, drawn alike.',
             'They are listed with a person icon and the word “User” under Author (plain: no link, no arrow), shared, each with the icon of its type, and count in the pool’s usage line.',
           ],
         },

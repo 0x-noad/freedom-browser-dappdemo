@@ -779,8 +779,9 @@ stage 3 section above, this is what the page does now.
   own (see "No tick boxes" below for what the first round of this pass still
   had there). **Make private** and **Make shared** are gone from the page
   (`dapps:files-set-visibility-many` stays: a row's menu calls it with the
-  one file). **Add**'s word and icon are the positive green (`.dp-btn.ok`,
-  `--success`, both themes); its border and ground are the other buttons'.
+  one file). **Add** and **Export** are plain toolbar buttons (Add was
+  green and Export accent blue for a while; both went back to the buttons'
+  own ink).
 - **Location takes over Visibility.** No Visibility column. The Location
   cell is icons (`kit.placeIcon`, `.dp-place[data-place]`, `placesOf` in
   `files.js`): the Swarm icon in `--dapp-provider-swarm` for a Swarm

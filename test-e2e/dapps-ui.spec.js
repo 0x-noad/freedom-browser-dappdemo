@@ -1265,8 +1265,7 @@ test('files: Add is green; a row’s Copy puts the file on the clipboard; Publis
       return colour;
     }, name);
 
-  // Add: its word and its icon in the positive green, in both themes; its
-  // border and ground are the other toolbar buttons'.
+  // Add and Export: plain toolbar buttons, drawn alike in both themes.
   const add = filesPage.locator('[data-test="files-add"]');
   const exportBtn = filesPage.locator('[data-test="files-export"]');
   const paint = (button) =>
@@ -1285,11 +1284,12 @@ test('files: Add is green; a row’s Copy puts the file on the clipboard; Publis
     await filesPage.evaluate((t) => {
       document.documentElement.dataset.theme = t;
     }, theme);
+    // Add and Export are drawn alike, in the toolbar buttons' own ink: no green, no accent.
     const green = await tokenColour(filesPage, '--success');
     const [a, e] = [await paint(add), await paint(exportBtn)];
-    expect([theme, a.ink, a.icon]).toEqual([theme, green, green]);
+    expect([theme, a.ink, a.icon]).toEqual([theme, e.ink, e.icon]);
     expect([theme, a.border, a.ground]).toEqual([theme, e.border, e.ground]);
-    expect(e.ink).not.toBe(green);
+    expect(a.ink).not.toBe(green);
     greens.push(green);
   }
   expect(greens[0]).not.toBe(greens[1]);
