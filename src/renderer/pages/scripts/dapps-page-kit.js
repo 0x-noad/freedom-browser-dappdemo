@@ -37,6 +37,43 @@
     folder: [
       ['path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }],
     ],
+    // A private file: the Files folder in the Files colour, and in front of it,
+    // lower right and a little smaller, the padlock in the icon's own colour.
+    // The folder is cut away around the padlock (a mask, so the gap shows
+    // whatever ground the icon sits on).
+    'files-private': [
+      [
+        'mask',
+        { id: 'dp-files-private-cut', maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: 24, height: 24 },
+        [
+          ['rect', { x: 0, y: 0, width: 24, height: 24, fill: '#fff', stroke: 'none' }],
+          [
+            'g',
+            { transform: 'translate(11.5 10.5) scale(0.56)', fill: '#000', stroke: '#000', 'stroke-width': 8 },
+            [
+              ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
+              ['path', { d: 'M8 11V7a4 4 0 0 1 8 0v4', fill: 'none' }],
+            ],
+          ],
+        ],
+      ],
+      [
+        'path',
+        {
+          d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+          mask: 'url(#dp-files-private-cut)',
+          style: 'stroke: var(--dapp-provider-files)',
+        },
+      ],
+      [
+        'g',
+        { transform: 'translate(11.5 10.5) scale(0.56)', 'stroke-width': 3 },
+        [
+          ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
+          ['path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' }],
+        ],
+      ],
+    ],
     copy: [
       ['rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }],
       ['path', { d: 'M5 15V6a2 2 0 0 1 2-2h9' }],
@@ -190,11 +227,16 @@
     svg.setAttribute('stroke-linejoin', 'round');
     svg.setAttribute('aria-hidden', 'true');
     if (cls) svg.setAttribute('class', cls);
-    for (const [tag, attrs] of ICONS[name] || []) {
-      const shape = document.createElementNS(SVG_NS, tag);
-      for (const [k, v] of Object.entries(attrs)) shape.setAttribute(k, String(v));
-      svg.appendChild(shape);
-    }
+    // A shape is [tag, attributes] or, for a group or a mask, [tag, attributes, shapes].
+    const draw = (parent, shapes) => {
+      for (const [tag, attrs, inner] of shapes) {
+        const shape = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) shape.setAttribute(k, String(v));
+        if (inner) draw(shape, inner);
+        parent.appendChild(shape);
+      }
+    };
+    draw(svg, ICONS[name] || []);
     return svg;
   }
 
@@ -296,7 +338,7 @@
   // Where a file is (freedom://files): the place's icon in the place's
   // colour. The Location column and the Location filter draw the same ones.
   const PLACES = {
-    private: { icon: 'lock', label: 'Private', tone: 'private' },
+    private: { icon: 'files-private', label: 'Private', tone: 'private' },
     swarm: { icon: 'swarm', label: 'Swarm', provider: 'swarm' },
     radicle: { icon: 'radicle', label: 'Radicle', provider: 'radicle' },
   };

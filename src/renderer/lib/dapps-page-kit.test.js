@@ -97,7 +97,7 @@ describe('a row’s menu, placed against the window (freedom://files)', () => {
 
   test('the places of the Location column and filter: one icon each, private in its own tone', () => {
     expect(Object.keys(kit.PLACES)).toEqual(['private', 'swarm', 'radicle']);
-    expect(kit.PLACES.private).toEqual({ icon: 'lock', label: 'Private', tone: 'private' });
+    expect(kit.PLACES.private).toEqual({ icon: 'files-private', label: 'Private', tone: 'private' });
     expect(kit.PLACES.swarm).toEqual({ icon: 'swarm', label: 'Swarm', provider: 'swarm' });
     expect(kit.PLACES.radicle).toEqual({ icon: 'radicle', label: 'Radicle', provider: 'radicle' });
   });
