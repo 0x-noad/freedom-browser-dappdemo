@@ -262,7 +262,7 @@
     );
     tr.appendChild(pick);
     for (const [id, label] of COLUMNS) {
-      const th = el('th', id === 'size' ? 'num' : '');
+      const th = el('th', id === 'size' ? 'num' : id === 'location' ? 'where' : '');
       const b = el('button', 'dp-th', label);
       b.type = 'button';
       b.dataset.sort = id;

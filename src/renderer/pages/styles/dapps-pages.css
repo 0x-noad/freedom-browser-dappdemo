@@ -168,6 +168,10 @@ code,
 .dp-btn.ok {
   color: var(--success);
 }
+/* Export: its word and icon in the accent blue the pages' other exports use. */
+.dp-btn.accent {
+  color: var(--accent);
+}
 .dp-btn.primary {
   color: var(--toggle-knob-on);
   background: var(--accent);
@@ -1577,6 +1581,15 @@ code,
   height: 100%;
   display: block;
   object-fit: cover;
+}
+/* The Location column, heading and icons, is centred. */
+.dp-table th.where,
+.dp-table td.where {
+  text-align: center;
+}
+.dp-table th.where .dp-th {
+  justify-content: center;
+  margin: 0 auto;
 }
 /* Where a file is: an icon for each place, in the place's colour. */
 .dp-places {
