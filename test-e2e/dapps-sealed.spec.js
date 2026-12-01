@@ -384,8 +384,10 @@ const logColumns = (row) =>
       actorFits: actor.scrollWidth <= actor.clientWidth,
     };
   });
-// `13:58  User      Session: …`: the actor two characters after the time, the label ten after that.
+// On the pages, `13:58  User      Session: …`: the actor two characters after the time, the label ten after that.
 const LOG_GRID = { actor: 7, message: 17, actorFits: true };
+// In the pane the columns are as tight as they go: one space after the time, two after "Browser".
+const PANE_LOG_GRID = { actor: 6, message: 15, actorFits: true };
 
 /** The inks of a row's parts as its page computes them, and that of the colour token `token`. */
 const logInks = (row, token) =>
@@ -405,13 +407,13 @@ const logInks = (row, token) =>
       token: wanted,
     };
   }, token);
-/** The first column is muted, the label takes its kind's colour, the action is in the line's own ink. */
+/** The time is muted, the actor and the action are in the line's own ink, the label takes its kind's colour. */
 const expectInks = (inks) => {
-  expect(inks.actor).toBe(inks.time);
+  expect(inks.actor).toBe(inks.text);
+  expect(inks.actor).not.toBe(inks.time);
   expect(inks.label).toBe(inks.token);
   expect(inks.text).toBe(inks.line);
   expect(inks.label).not.toBe(inks.text);
-  expect(inks.actor).not.toBe(inks.text);
   expect(inks.label).not.toBe(inks.actor);
 };
 
@@ -457,7 +459,7 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   await expect(added.locator('.dlog-dev')).toHaveCSS('color', 'rgb(234, 179, 8)');
   await expect(log.locator('.dapps-dev-tag')).toHaveCount(0);
   // The first column is of a fixed width, so every label starts at the same place.
-  expect(await logColumns(added)).toEqual(LOG_GRID);
+  expect(await logColumns(added)).toEqual(PANE_LOG_GRID);
   // A dApp's own row: the user was using it, and its name is the label, in the dApp's purple.
   const visit = log.locator('[data-test="dlog-row"][data-type="dapp"]');
   await expect(visit).toHaveCount(1);
@@ -465,7 +467,7 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   await expect(visit).toHaveAttribute('data-actor', 'user');
   await expect(visit.locator('.dlog-label')).toHaveText('Files check');
   expectInks(await logInks(visit, '--dapp-connected'));
-  expect(await logColumns(visit)).toEqual(LOG_GRID);
+  expect(await logColumns(visit)).toEqual(PANE_LOG_GRID);
   await expect(visit.locator('.dlog-what')).toHaveText(/^▸ Files check \(DEV\): 3 calls, \d\d:\d\d to now$/);
   await visit.locator('button').click();
   await expect(visit.locator('.dlog-what')).toHaveText(/^▾ Files check \(DEV\): 3 calls, \d\d:\d\d to now$/);
@@ -967,7 +969,7 @@ test('the log page is one window: the latest session open at the bottom, earlier
   // Session is the grey it was, which on this page is the muted ink; the action is still the line's own.
   const sessionInks = await logInks(opened.nth(1), '--text-muted');
   expect(sessionInks.label).toBe(sessionInks.token);
-  expect(sessionInks.actor).toBe(sessionInks.time);
+  expect(sessionInks.actor).toBe(sessionInks.text);
   expect(sessionInks.text).toBe(sessionInks.line);
   expect(sessionInks.text).not.toBe(sessionInks.label);
   // In place: still the first of the three, above the others, which did not change.
