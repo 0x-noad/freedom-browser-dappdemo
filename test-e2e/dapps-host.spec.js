@@ -101,6 +101,9 @@ test('the same fixture on two ports is two dapps; Wipe dev data removes the dev 
   await expect(rows.first()).toContainText('keep.txt');
   // A production dApp's file: its author's icon is not named "(DEV)".
   await expect(rows.first()).toHaveAttribute('data-realm', 'web');
+  // Nor does a DEV tag follow its name.
+  await expect(rows.first().locator('[data-test="files-row-dev"]')).toHaveCount(0);
+  await expect(rows.first().locator('td.name')).toHaveText('keep.txt');
   await expect(rows.first().locator('[data-test="files-author-link"]')).toHaveAttribute('title', /\S/);
   await expect(rows.first().locator('[data-test="files-author-link"]')).not.toHaveAttribute('title', /DEV/);
   await expect(filesPage.locator('[data-test="files-dev-usage"]')).toBeHidden();

@@ -1,11 +1,15 @@
 // freedom://files: the files explorer (SPEC.md §10.5, providers/files.md
 // §9.3; board R2-19C): one table across the page, of every file of every
 // author and either mark, and of the Radicle repositories dApps seeded, each
-// a folder. A row starts with the icon of what it is; who it is from is an
+// a folder. A row starts with the icon of what it is; its name is followed
+// by the DEV tag when it is of the development realm; who it is from is an
 // icon and one word (User, Agent, dApp); where it is (its mark and its
 // publications) is the Location column's icons; its own actions (its mark,
-// Publish to Swarm, Copy, Delete) are in its "⋯" menu. freedomAPI is exposed by webview-preload.js;
-// the store lives in src/main/dapps. The parts are dapps-page-kit.js's.
+// Publish to Swarm, Copy, Delete) are in its "⋯" menu. The toolbar's one
+// Filter narrows the list by an author and by a place; folders come first
+// until a heading is chosen to sort by. freedomAPI is exposed by
+// webview-preload.js; the store lives in src/main/dapps. The parts are
+// dapps-page-kit.js's.
 
 (function () {
   'use strict';
@@ -39,21 +43,21 @@
   // The row whose file was just copied: its menu button shows a check for a moment.
   let copiedKey = null;
   let copiedTimer = null;
-  // The list reads newest first until a column is chosen.
-  let sortBy = 'date';
-  let sortDir = -1;
-  let sortChosen = false;
-  let filters = null;
+  // The heading chosen to sort by, `{ by, dir }`; while none is, the list
+  // reads folders first, then the files newest first.
+  let sort = null;
+  let filter = null;
 
   // The providers' display names (SPEC §10.5 slot 1; providers/swarm.md §9.4).
   const PROVIDERS = { swarm: 'Swarm', radicle: 'Radicle' };
   const providerName = (id) => PROVIDERS[id] || id;
 
   /**
-   * Where a file is, as the Location column draws it and the Location filter
-   * reads it: each provider that holds a publication record (Swarm first,
-   * then Radicle, then any other), then `private` for a private file. A
-   * shared file with no record is on this device only: an empty list.
+   * Where a file is, as the Location column draws it and the Filter's
+   * Location choices read it: each provider that holds a publication record
+   * (Swarm first, then Radicle, then any other), then `private` for a
+   * private file. A shared file with no record is on this device only: an
+   * empty list.
    */
   function placesOf(f) {
     const pubs = f.publications || {};
@@ -86,7 +90,7 @@
   const isPublished = (f) => Boolean(f.folder) || Object.keys(f.publications || {}).length > 0;
   /** The Location heading's order: private first, then published, then on this device only. */
   const placeRank = (f) => (f.visibility === 'private' ? 0 : isPublished(f) ? 1 : 2);
-  /** The Location filter: a place's rows, or the shared files that are nowhere but here. */
+  /** The Filter's Location choices: a place's rows, or the shared files that are nowhere but here. */
   const inPlace = (f, place) => {
     if (!place) return true;
     if (f.folder) return place === 'radicle';
@@ -147,7 +151,7 @@
   const keyOf = (f) => `${f.folder ? 'folder' : f.realm}\u0000${f.author}\u0000${f.folder ? f.rid : f.name}`;
   const targetOf = (f) => ({ realm: f.realm, author: f.author, name: f.name });
 
-  /** An author as the Author filter names it: You, Freedom Agent, or the dApp's name (its key once it is removed). */
+  /** An author as the Filter names it: You, Freedom Agent, or the dApp's name (its key once it is removed). */
   function authorOf(key) {
     if (key === 'user') return { name: 'You', icon: null, letter: 'Y' };
     if (key === 'agent') return { name: 'Freedom Agent', icon: null, letter: 'A' };
@@ -159,7 +163,7 @@
   const authorWord = (key) => (key === 'user' ? 'User' : key === 'agent' ? 'Agent' : 'dApp');
 
   // `freedom://files/author/<encodedKey>` (the details page's link, the
-  // pane's Files button) opens the explorer filtered to that author.
+  // pane's Files button) opens the explorer with that author on in the Filter.
   function readHashFilter() {
     const [kind, encoded] = location.hash.replace(/^#/, '').split('/');
     authorFilter = '';
@@ -171,72 +175,99 @@
     }
   }
 
+  /** The Filter's authors: each one with a file or a folder here, and the one that is on, by name. */
   function authorOptions() {
     const authors = [...new Set([...items, ...folders].map((f) => f.author))];
     if (authorFilter && !authors.includes(authorFilter)) authors.push(authorFilter);
-    return [
-      { value: '', label: 'All' },
-      ...authors
-        .map((a) => ({ value: a, label: authorOf(a).name }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    ];
+    return authors
+      .map((a) => ({ value: `author:${a}`, label: authorOf(a).name, on: a === authorFilter }))
+      .sort((a, b) => a.label.localeCompare(b.label));
   }
 
-  /** The Location filter's choices: All, each place with the column's own icon, then This device. */
+  /** The Filter's places: each with the column's own icon, then This device. */
   function placeOptions() {
     const { PLACES } = kit();
     return [
-      { value: '', label: 'All' },
-      ...Object.entries(PLACES).map(([value, p]) => ({
-        value,
+      ...Object.entries(PLACES).map(([id, p]) => ({
+        value: `place:${id}`,
         label: p.label,
         icon: p.icon,
         provider: p.provider,
         tone: p.tone,
+        on: id === placeFilter,
       })),
-      { value: 'device', label: 'This device' },
+      { value: 'place:device', label: 'This device', on: placeFilter === 'device' },
     ];
   }
 
-  function ensureFilters() {
-    if (filters) return filters;
-    const { dropdown } = kit();
-    const author = dropdown({
-      key: 'Author',
-      options: authorOptions,
-      value: authorFilter,
-      test: 'files-author',
-      onChange: (v) => {
-        authorFilter = v;
-        render();
-      },
-    });
-    const place = dropdown({
-      key: 'Location',
-      options: placeOptions,
-      test: 'files-location',
-      onChange: (v) => {
-        placeFilter = v;
-        render();
-      },
-    });
-    $('author-slot').replaceWith(author.root);
-    $('place-slot').replaceWith(place.root);
-    filters = { author, place };
-    return filters;
+  /**
+   * The Filter's menu: All, then the authors under their heading, then the
+   * places under theirs. One author and one place can be on together.
+   */
+  function filterOptions() {
+    const authors = authorOptions();
+    return [
+      { value: '', label: 'All', on: !authorFilter && !placeFilter },
+      ...(authors.length ? [{ heading: 'Author' }, ...authors] : []),
+      { heading: 'Location' },
+      ...placeOptions(),
+    ];
   }
 
+  /** What the Filter's button reads: All, or the choices that are on. */
+  function filterSummary() {
+    const on = filterOptions().filter((o) => o.on && o.value);
+    return on.length ? on.map((o) => o.label).join(' · ') : 'All';
+  }
+
+  /** The Filter's button carries what is on, as the list reads it. */
+  function paintFilter() {
+    if (!filter) return;
+    filter.refresh();
+    filter.trigger.dataset.author = authorFilter;
+    filter.trigger.dataset.place = placeFilter;
+  }
+
+  function ensureFilter() {
+    if (filter) return filter;
+    const { dropdown, pickFilter } = kit();
+    filter = dropdown({
+      key: 'Filter',
+      options: filterOptions,
+      summary: filterSummary,
+      test: 'files-filter',
+      onChange: (picked) => {
+        ({ author: authorFilter, place: placeFilter } = pickFilter(
+          { author: authorFilter, place: placeFilter },
+          picked
+        ));
+        paintFilter();
+        render();
+      },
+    });
+    $('filter-slot').replaceWith(filter.root);
+    return filter;
+  }
+
+  const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const ORDERS = {
+    name: (a, b) => compare(a.name, b.name),
+    author: (a, b) => compare(authorOf(a.author).name, authorOf(b.author).name) || compare(a.name, b.name),
+    location: (a, b) => compare(placeRank(a), placeRank(b)) || compare(a.name, b.name),
+    date: (a, b) => compare(a.ctime || 0, b.ctime || 0) || compare(b.name, a.name),
+    // A folder has no size: it sorts before the smallest file.
+    size: (a, b) => compare(a.folder ? -1 : a.size, b.folder ? -1 : b.size) || compare(a.name, b.name),
+  };
+
+  /**
+   * The rows in the order shown. A chosen heading orders folders and files
+   * together; while none is chosen the folders come first, then the files,
+   * each group newest first (a folder has no date: by name).
+   */
   function sortItems(list) {
-    const c = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    const by = {
-      name: (a, b) => c(a.name, b.name),
-      author: (a, b) => c(authorOf(a.author).name, authorOf(b.author).name) || c(a.name, b.name),
-      location: (a, b) => c(placeRank(a), placeRank(b)) || c(a.name, b.name),
-      date: (a, b) => c(a.ctime || 0, b.ctime || 0) || c(b.name, a.name),
-      // A folder has no size: it sorts before the smallest file.
-      size: (a, b) => c(a.folder ? -1 : a.size, b.folder ? -1 : b.size) || c(a.name, b.name),
-    }[sortBy];
-    return list.slice().sort((a, b) => by(a, b) * sortDir);
+    const { by, dir } = sort || { by: 'date', dir: -1 };
+    const sorted = list.slice().sort((a, b) => ORDERS[by](a, b) * dir);
+    return sort ? sorted : kit().foldersFirst(sorted);
   }
 
   const COLUMNS = [
@@ -277,14 +308,13 @@
       b.type = 'button';
       b.dataset.sort = id;
       // §10.5: sortable by author, date added and location (which carries the mark).
-      if (sortChosen && sortBy === id) {
-        b.appendChild(el('span', 'dp-sort', sortDir === 1 ? ' ↑' : ' ↓'));
-        th.setAttribute('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
+      if (sort && sort.by === id) {
+        b.appendChild(el('span', 'dp-sort', sort.dir === 1 ? ' ↑' : ' ↓'));
+        th.setAttribute('aria-sort', sort.dir === 1 ? 'ascending' : 'descending');
       }
+      // Ascending, then descending, then the list's own order again.
       b.addEventListener('click', () => {
-        sortDir = sortChosen && sortBy === id ? -sortDir : 1;
-        sortBy = id;
-        sortChosen = true;
+        sort = kit().nextSort(sort, id);
         render();
       });
       th.appendChild(b);
@@ -433,6 +463,27 @@
     return td;
   }
 
+  /**
+   * The Name cell: the name, then the yellow DEV tag on a row of the
+   * development realm (§10.8): a file in the development pool, whoever added
+   * it, or a folder a `dev:` dApp seeded. A name too long for the column is
+   * cut short before the tag, which keeps its place.
+   */
+  function nameCell(f, name) {
+    const { el, devTag } = kit();
+    const td = el('td', 'name');
+    const line = el('span', 'dp-name');
+    name.classList.add('dp-name-text');
+    line.appendChild(name);
+    if (f.realm === 'dev') {
+      const tag = devTag();
+      tag.dataset.test = 'files-row-dev';
+      line.appendChild(tag);
+    }
+    td.appendChild(line);
+    return td;
+  }
+
   /** The cell of a row's menu button. */
   function moreCell(f) {
     const more = kit().el('td', 'more');
@@ -452,10 +503,9 @@
     tr.dataset.test = 'files-row';
     const kind = el('td', 'kind');
     kind.appendChild(fileIcon(fileKind(f.type, f.name)));
-    const name = el('td');
     const nameText = el('span', 'mono', f.name);
     nameText.title = factsTitle(f);
-    name.appendChild(nameText);
+    const name = nameCell(f, nameText);
     // Where the file is, in icons; a shared file that is only here has none.
     const where = el('td', 'where');
     where.dataset.test = 'files-location-cell';
@@ -488,7 +538,6 @@
     tr.title = f.rid;
     const kind = el('td', 'kind');
     kind.appendChild(fileIcon('folder'));
-    const name = el('td');
     const link = el('a', 'mono dp-namelink', f.name);
     link.href = '#';
     link.dataset.test = 'files-folder-open';
@@ -496,7 +545,7 @@
       e.preventDefault();
       openRepository(f);
     });
-    name.appendChild(link);
+    const name = nameCell(f, link);
     const where = el('td', 'where');
     where.dataset.test = 'files-location-cell';
     const marks = el('span', 'dp-places');
@@ -584,9 +633,8 @@
         devTag(),
         el('span', 'dp-dev-figures', `${plural(dev.poolCount, 'file')} · ${fmtBytes(dev.poolUsed)}`)
       );
-    const f = ensureFilters();
-    f.author.set(authorFilter);
-    authorFilter = f.author.value;
+    ensureFilter();
+    paintFilter();
     render();
   }
 

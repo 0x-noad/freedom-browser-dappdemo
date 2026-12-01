@@ -4,9 +4,10 @@
 // Settings toggle, the small checkbox, a copy button, a terminal line's link,
 // a dropdown filter and a row's menu, the mark of where a file is, the icon of
 // what a file is (chosen from its type and its name), with the two sums a
-// tile needs (a usage bar's width, the allowance's next steps). A classic
-// script: each page loads it and reads `window.DappsPageKit`. It decides
-// nothing: the pages hand it what main sent.
+// tile needs (a usage bar's width, the allowance's next steps) and the three
+// the files list needs (a heading's next sort, folders first, a pick in its
+// Filter). A classic script: each page loads it and reads
+// `window.DappsPageKit`. It decides nothing: the pages hand it what main sent.
 
 (function () {
   'use strict';
@@ -446,6 +447,39 @@
     return mark;
   }
 
+  /**
+   * What a click on a column heading leaves (freedom://files): `current` is
+   * the chosen sort, `{ by, dir }`, or null while none is. A heading starts
+   * ascending, its second click turns it, its third clears the sort; a click
+   * on another heading starts that one ascending.
+   */
+  function nextSort(current, by) {
+    if (!current || current.by !== by) return { by, dir: 1 };
+    return current.dir === 1 ? { by, dir: -1 } : null;
+  }
+
+  /** The list's order while no heading is chosen: the folders, then the files, each as they came. */
+  const foldersFirst = (rows) => [
+    ...rows.filter((r) => r.folder),
+    ...rows.filter((r) => !r.folder),
+  ];
+
+  /**
+   * What a pick in the Filter menu leaves (freedom://files): `picked` is an
+   * item's value, "" (All), `author:<key>` or `place:<id>`. All clears both
+   * groups; an item sets its own group and leaves the other; the item that
+   * is already on clears its group.
+   */
+  function pickFilter({ author = '', place = '' }, picked) {
+    const cut = String(picked).indexOf(':');
+    if (cut < 0) return { author: '', place: '' };
+    const group = picked.slice(0, cut);
+    const id = picked.slice(cut + 1);
+    if (group === 'author') return { author: author === id ? '' : id, place };
+    if (group === 'place') return { author, place: place === id ? '' : id };
+    return { author, place };
+  }
+
   /** The Settings toggle. `onChange(on, input)` runs on a click; the caller repaints from main's answer. */
   function toggle({ checked = false, label, disabled = false, test, onChange }) {
     const wrap = el('label', 'dp-toggle');
@@ -591,10 +625,12 @@
    * Opens a menu under `trigger`, inside `root` (their shared, positioned
    * parent). `items`: [{ value, label, code?, dot?, icon?, provider?, tone?,
    * on?, disabled?, title?, test? }]; `code` is a word set as code after the
-   * label, `tone: 'danger'` sets an item in the danger colour, and
-   * `{ separator: true }` is a rule between two groups. `float` places the
-   * menu against the window instead of inside `root`, for a trigger whose
-   * ancestors would clip it (a table's row).
+   * label, `tone: 'danger'` sets an item in the danger colour,
+   * `{ separator: true }` is a rule between two groups, and
+   * `{ heading: 'Author' }` is a small heading that is no item: the items
+   * after it, up to the next heading or rule, are a group it names. `float`
+   * places the menu against the window instead of inside `root`, for a
+   * trigger whose ancestors would clip it (a table's row).
    */
   function showMenu(
     root,
@@ -611,11 +647,24 @@
     const menu = el('div', align === 'right' ? 'dp-menu end' : 'dp-menu');
     if (float) menu.classList.add('float');
     menu.setAttribute('role', 'menu');
+    // Where the next item goes: the menu, or the group under the last heading.
+    let into = menu;
     for (const it of items) {
       if (it.separator) {
         const rule = el('div', 'dp-menu-sep');
         rule.setAttribute('role', 'separator');
         menu.appendChild(rule);
+        into = menu;
+        continue;
+      }
+      if (it.heading) {
+        into = el('div', 'dp-menu-group');
+        into.setAttribute('role', 'group');
+        into.setAttribute('aria-label', it.heading);
+        const head = el('div', 'dp-menu-h', it.heading);
+        head.setAttribute('aria-hidden', 'true');
+        into.appendChild(head);
+        menu.appendChild(into);
         continue;
       }
       const b = el('button', it.on ? 'dp-menu-i on' : 'dp-menu-i');
@@ -645,7 +694,7 @@
         closeMenu();
         onPick(it.value);
       });
-      menu.appendChild(b);
+      into.appendChild(b);
     }
     root.appendChild(menu);
     if (float) {
@@ -669,9 +718,13 @@
   /**
    * A dropdown filter: a button reading "Key Value ⌄" that opens a menu of
    * radio items. `options()` is asked on every open, so it follows the data.
-   * Returns { root, set(value) }.
+   * Returns { root, trigger, set(value) }. With `summary` the choice is the
+   * caller's to keep (a menu of more than one group): `options()` answers
+   * the items as the menu takes them, each with its own `on`, headings
+   * among them; the button reads `summary()`, painted again after
+   * `onChange(picked)` and on `refresh()`.
    */
-  function dropdown({ key, options, value = '', test, onChange }) {
+  function dropdown({ key, options, value = '', test, onChange, summary }) {
     const root = el('span', 'dp-dd');
     const trigger = el('button', 'dp-select');
     trigger.type = 'button';
@@ -684,6 +737,10 @@
     root.appendChild(trigger);
     let current = value;
     const paint = () => {
+      if (summary) {
+        v.textContent = summary();
+        return;
+      }
       const list = options();
       const hit = list.find((o) => o.value === current) || list[0];
       current = hit ? hit.value : '';
@@ -695,8 +752,13 @@
       showMenu(
         root,
         trigger,
-        options().map((o) => ({ ...o, on: o.value === current })),
+        summary ? options() : options().map((o) => ({ ...o, on: o.value === current })),
         (picked) => {
+          if (summary) {
+            onChange(picked);
+            paint();
+            return;
+          }
           current = picked;
           paint();
           onChange(picked);
@@ -706,6 +768,7 @@
     paint();
     return {
       root,
+      trigger,
       get value() {
         return current;
       },
@@ -735,6 +798,9 @@
     FILE_KINDS,
     fileKind,
     fileIcon,
+    nextSort,
+    foldersFirst,
+    pickFilter,
     toggle,
     checkbox,
     button,

@@ -1420,6 +1420,23 @@ code,
   cursor: default;
   background: none;
 }
+/* A small heading over a group of a menu's items (the Filter's Author and
+   Location): the page's small uppercase header, and no item. */
+.dp-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dp-menu-h {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: default;
+}
 /* The private padlock, blue here as in the Location column. */
 .dp-menu-i[data-tone='private'] svg:not(.dp-menu-check) {
   color: var(--dapp-state-blue);
@@ -1542,9 +1559,29 @@ code,
   text-align: right;
 }
 /* The board's proportions, the Author column narrowed to its icon and word
-   and the room given to Name; a long name still takes the room it needs. */
+   and the room given to Name. */
 #files-table th:nth-child(2) {
   width: 44%;
+}
+/* The Name cell: the name, then the DEV tag on a development row. The cell
+   keeps to its column, so a name too long for it is cut short before the
+   tag, which keeps its place. */
+#files-table td.name {
+  max-width: 0;
+}
+.dp-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.dp-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dp-name .dapps-dev-tag {
+  flex-shrink: 0;
 }
 #files-table th:nth-child(3) {
   width: 12%;

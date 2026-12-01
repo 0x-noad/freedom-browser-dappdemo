@@ -424,6 +424,7 @@ test.describe('window.dapp in the development realm', () => {
     await expect(fileRow).toContainText('hello.txt');
     await expect(fileRow).toHaveAttribute('data-author', `dev:core:${port}`);
     await expect(fileRow).toHaveAttribute('data-realm', 'dev');
+    await expect(fileRow.locator('td.name [data-test="files-row-dev"]')).toHaveText('DEV');
     const fileAuthor = fileRow.locator('[data-test="files-author-cell"]');
     await expect(fileAuthor.locator('.dp-who-word')).toHaveText('dApp');
     await expect(fileAuthor).not.toContainText('Core check');
@@ -643,6 +644,9 @@ test.describe('window.dapp in the development realm', () => {
       const movedAuthor = moved.locator('[data-test="files-author-cell"]');
       await expect(movedAuthor).toHaveText('User');
       await expect(movedAuthor).toHaveAttribute('data-who', 'user');
+      // A user's file in the development pool: the DEV tag follows its name.
+      await expect(moved).toHaveAttribute('data-realm', 'dev');
+      await expect(moved.locator('td.name [data-test="files-row-dev"]')).toHaveText('DEV');
       await expect(movedAuthor.locator('.dp-mini svg')).toBeVisible();
       await expect(movedAuthor.locator('a')).toHaveCount(0);
       await expect(moved).toHaveAttribute('data-realm', 'dev');

@@ -936,10 +936,45 @@ stage 3 section above, this is what the page does now.
   dropdown is unchanged ("You", "Freedom Agent", each dApp by name); the
   search matches a dApp's name and the cell's word. The Author column gave
   most of its width to Name.
+- **One Filter, a sort that clears, folders first, DEV after the name**
+  (2026-12-01; this replaces what the items above say of the Author and
+  Location dropdowns, of the sort's clicks and of the DEV tag).
+  - The toolbar has one dropdown, **Filter** (`files-filter`), where
+    **Author** and **Location** were. Its menu: **All** (`data-value=""`,
+    on while neither group is set); a heading **Author**, then each author
+    with a row here, by name, as the Author dropdown listed them
+    (`author:<key>`); a heading **Location**, then **Private**, **Swarm**,
+    **Radicle** with the column's icons and tints and **This device**
+    (`place:private|swarm|radicle|device`). One author and one place can be
+    on together, each group single-choice; the item that is on clears its
+    group; All clears both (`kit.pickFilter`, pure). The button reads
+    "All", or what is on joined by " · " ("Files check · Private"), and
+    carries `data-author` and `data-place` (empty while none). The Author
+    heading is left out while no author has a row. `freedom://files/author/
+    <key>` sets the author as before. The kit's menu gained
+    `{ heading: 'Author' }`: `.dp-menu-h`, the small uppercase header of
+    `.dp-sh`, no item (`aria-hidden`), inside a `role="group"`
+    (`.dp-menu-group`) it names, which holds the items up to the next
+    heading or rule. `kit.dropdown` gained `summary`: the choice is the
+    caller's, `options()` answers the menu's items with their own `on`, and
+    the button reads `summary()`; it answers its `trigger` too.
+  - A heading has three states (`kit.nextSort`, pure): ascending,
+    descending, then none: no arrow, no `aria-sort`, the list's own order.
+    Another heading starts ascending.
+  - The list's own order is folders first (`kit.foldersFirst`), then the
+    files, newest first; folders, having no date, are by name. A chosen
+    heading orders folders and files together, as before.
+  - A row of the development realm (`data-realm="dev"`: a file in the
+    development pool, whoever added it, or a folder a `dev:` dApp seeded)
+    has the yellow DEV tag (`kit.devTag()`, `files-row-dev`) right after
+    its name (`nameCell`, `td.name`, `.dp-name`, `.dp-name-text`). The Name
+    cell keeps to its column now (`max-width: 0` on the cell), so a name
+    too long for it is cut short with an ellipsis before the tag, which
+    does not shrink; it no longer widens the column. The Author cell is
+    unchanged. This is the tag SPEC §10.8 asks for on a `dev:` file, which
+    the list did not show before.
 - **Where this differs from the specification:** SPEC §10.5 has Export write
-  the selected files and gives each `dev:` file the DEV tag (§10.8): there is
-  no selection, and the tag is in a dApp author's tooltip only (a user's file
-  in the development pool shows none). §10.5's author column names the
+  the selected files: there is no selection. §10.5's author column names the
   author; a dApp's cell reads "dApp" and names it on hover. §10.5 lets a provider onto the page
   through its four slots alone and providers/radicle.md §9.3 says Radicle
   has none: the folders are rows, with verbs, that neither describes.

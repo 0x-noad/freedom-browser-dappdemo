@@ -349,7 +349,7 @@ test.describe('with an identity vault', () => {
     await expect(page.locator('[data-test="files-page-unlock"] h2')).toHaveText('Locked');
     await expect(page.locator('[data-test="files-page-unlock"]')).toContainText('Unlock your identity to use dApps');
     await expect(page.locator('h1:visible')).toHaveCount(0);
-    for (const id of ['[data-test="files-list"]', '#add-files', '#files-search', '[data-test="files-author"]', '[data-test="files-usage"]'])
+    for (const id of ['[data-test="files-list"]', '#add-files', '#files-search', '[data-test="files-filter"]', '[data-test="files-usage"]'])
       await expect(page.locator(id)).toBeHidden();
     await electronApp.evaluate(() => {
       const req = process.mainModule.require;
@@ -359,6 +359,10 @@ test.describe('with an identity vault', () => {
     await expect(page.locator('#add-files')).toBeVisible();
     await expect(page.locator('[data-test="files-row"]')).toHaveCount(1);
     await expect(page.locator('[data-test="files-row"]')).toHaveAttribute('data-realm', 'dev');
+    // A development file: the DEV tag follows its name; the Filter is back with the list.
+    await expect(page.locator('[data-test="files-row"] td.name [data-test="files-row-dev"]')).toHaveText('DEV');
+    await expect(page.locator('[data-test="files-filter"]')).toBeVisible();
+    await expect(page.locator('[data-test="files-filter"]')).toHaveText('FilterAll');
     await expect(page.locator('[data-test="files-row"] [data-test="files-author-link"]')).toHaveAttribute(
       'title',
       /\(DEV\)$/

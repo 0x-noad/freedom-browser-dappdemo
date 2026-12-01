@@ -1,7 +1,9 @@
 // The sums of the dApps pages' kit (pages/scripts/dapps-page-kit.js): the
 // width of a usage bar, where the allowance's two arrows lead, where a
-// row's menu goes and which icon a file gets. The kit is a classic script
-// the pages load; these parts are pure, so they run here without a document.
+// row's menu goes, which icon a file gets, and the files list's order and
+// Filter (a heading's three states, folders first, a pick in the menu). The
+// kit is a classic script the pages load; these parts are pure, so they run
+// here without a document.
 
 const kit = require('../pages/scripts/dapps-page-kit.js');
 
@@ -264,6 +266,109 @@ describe('the icon of a file, from its type and its name (freedom://files)', () 
       expect(label).toMatch(/\S/);
     }
     expect(drawn.size).toBe(kinds.size);
+  });
+});
+
+describe('a click on a column heading (freedom://files)', () => {
+  test('ascending, then descending, then no sort at all', () => {
+    const first = kit.nextSort(null, 'name');
+    expect(first).toEqual({ by: 'name', dir: 1 });
+    const second = kit.nextSort(first, 'name');
+    expect(second).toEqual({ by: 'name', dir: -1 });
+    expect(kit.nextSort(second, 'name')).toBeNull();
+  });
+
+  test('a fourth click starts over', () => {
+    let sort = null;
+    const seen = [];
+    for (let i = 0; i < 7; i++) {
+      sort = kit.nextSort(sort, 'size');
+      seen.push(sort ? sort.dir : 0);
+    }
+    expect(seen).toEqual([1, -1, 0, 1, -1, 0, 1]);
+  });
+
+  test('another heading starts ascending, whatever the first one was at', () => {
+    expect(kit.nextSort({ by: 'name', dir: 1 }, 'date')).toEqual({ by: 'date', dir: 1 });
+    expect(kit.nextSort({ by: 'name', dir: -1 }, 'date')).toEqual({ by: 'date', dir: 1 });
+  });
+
+  test('the sort it is given is left as it was', () => {
+    const current = Object.freeze({ by: 'name', dir: 1 });
+    expect(kit.nextSort(current, 'name')).not.toBe(current);
+    expect(current).toEqual({ by: 'name', dir: 1 });
+  });
+});
+
+describe('the list while no heading is chosen: folders first (freedom://files)', () => {
+  const names = (rows) => rows.map((r) => r.name);
+
+  test('every folder comes before every file, each group in the order it came in', () => {
+    const rows = [
+      { name: 'new.txt' },
+      { name: 'b-repo', folder: true },
+      { name: 'old.txt' },
+      { name: 'a-repo', folder: true },
+    ];
+    expect(names(kit.foldersFirst(rows))).toEqual(['b-repo', 'a-repo', 'new.txt', 'old.txt']);
+    // A new list: the one given is not reordered.
+    expect(names(rows)).toEqual(['new.txt', 'b-repo', 'old.txt', 'a-repo']);
+  });
+
+  test('files alone, folders alone and nothing at all stay as they are', () => {
+    expect(names(kit.foldersFirst([{ name: 'a' }, { name: 'b' }]))).toEqual(['a', 'b']);
+    expect(
+      names(
+        kit.foldersFirst([
+          { name: 'y', folder: true },
+          { name: 'x', folder: true },
+        ])
+      )
+    ).toEqual(['y', 'x']);
+    expect(kit.foldersFirst([])).toEqual([]);
+  });
+});
+
+describe('a pick in the Filter menu (freedom://files)', () => {
+  const none = { author: '', place: '' };
+
+  test('an author and a place are set apart, and can be on together', () => {
+    const byAuthor = kit.pickFilter(none, 'author:user');
+    expect(byAuthor).toEqual({ author: 'user', place: '' });
+    expect(kit.pickFilter(byAuthor, 'place:private')).toEqual({ author: 'user', place: 'private' });
+    expect(kit.pickFilter(none, 'place:device')).toEqual({ author: '', place: 'device' });
+  });
+
+  test('each group is single-choice: another item of a group takes the first one’s place', () => {
+    const both = { author: 'user', place: 'private' };
+    expect(kit.pickFilter(both, 'author:agent')).toEqual({ author: 'agent', place: 'private' });
+    expect(kit.pickFilter(both, 'place:swarm')).toEqual({ author: 'user', place: 'swarm' });
+  });
+
+  test('the item that is already on clears its own group and leaves the other', () => {
+    const both = { author: 'user', place: 'private' };
+    expect(kit.pickFilter(both, 'author:user')).toEqual({ author: '', place: 'private' });
+    expect(kit.pickFilter(both, 'place:private')).toEqual({ author: 'user', place: '' });
+  });
+
+  test('All clears both', () => {
+    expect(kit.pickFilter({ author: 'user', place: 'private' }, '')).toEqual(none);
+    expect(kit.pickFilter(none, '')).toEqual(none);
+  });
+
+  test('a dApp’s key keeps its own colons', () => {
+    expect(kit.pickFilter(none, 'author:dev:files:4173').author).toBe('dev:files:4173');
+    expect(kit.pickFilter(none, 'author:ipfs://bafy').author).toBe('ipfs://bafy');
+    expect(
+      kit.pickFilter({ author: 'dev:files:4173', place: '' }, 'author:dev:files:4173').author
+    ).toBe('');
+  });
+
+  test('a value of neither group changes nothing', () => {
+    expect(kit.pickFilter({ author: 'user', place: 'swarm' }, 'kind:image')).toEqual({
+      author: 'user',
+      place: 'swarm',
+    });
   });
 });
 
