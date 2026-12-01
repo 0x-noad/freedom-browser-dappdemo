@@ -586,9 +586,10 @@ code,
   display: grid;
   /* The tiles' column: 408 px where the window has room, never more than
      45% of the page, never under 340 px. The lists beside it are never
-     narrower than the tiles at their widest, 408 px; a narrower window
-     scrolls sideways. */
-  grid-template-columns: minmax(340px, min(408px, 45%)) minmax(408px, 1fr);
+     narrower than 540 px, the width at which the longest permission line
+     still fits on one line with its (i), Auto-approve under it; a narrower
+     window scrolls sideways. */
+  grid-template-columns: minmax(340px, min(408px, 45%)) minmax(540px, 1fr);
   gap: 24px;
   align-items: start;
   padding: 16px 48px 28px;
@@ -1026,8 +1027,12 @@ code,
   color: var(--text-muted);
 }
 /* Narrow rows: Auto-approve drops under the permission's text, and the tag
-   and the switch stay centred beside the two lines. */
-@container dp-right (max-width: 600px) {
+   and the switch stay centred beside the two lines. Below 680 px the longest
+   line no longer fits beside Auto-approve; a permission's text never wraps. */
+.dp-perms td.t {
+  white-space: nowrap;
+}
+@container dp-right (max-width: 680px) {
   .dp-perms,
   .dp-perms tbody {
     display: block;
