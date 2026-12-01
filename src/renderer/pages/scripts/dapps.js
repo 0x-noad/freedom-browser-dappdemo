@@ -248,9 +248,15 @@
     });
     launch.id = 'd-launch';
     acts.append(pause, launch);
-    // The icon stands beside all four rows, as tall as they are together.
+    // The icon stands beside all four rows: a square as tall as they are
+    // together, sized from their measured height (and again if it changes).
     id.append(text, acts);
     head.append(iconSlot, id);
+    const fit = () => {
+      const side = Math.round(id.getBoundingClientRect().height);
+      if (side > 0) iconSlot.style.width = iconSlot.style.height = `${side}px`;
+    };
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fit).observe(id);
     return head;
   }
 

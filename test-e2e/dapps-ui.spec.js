@@ -269,6 +269,16 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
     .locator('button.dp-btn')
     .evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().width)));
   expect(actWidths[0]).toBe(actWidths[1]);
+  // The icon is a square, as tall as the four rows beside it together.
+  await expect
+    .poll(() =>
+      head.evaluate((h) => {
+        const icon = h.querySelector('#d-icon .dp-icon').getBoundingClientRect();
+        const rows = h.querySelector('.dp-about-id').getBoundingClientRect();
+        return [Math.round(icon.width) === Math.round(icon.height), Math.abs(icon.height - rows.height) <= 1];
+      })
+    )
+    .toEqual([true, true]);
   // The head comes before the About lines, and the way back stays at the top of the page.
   expect(
     await dappsPage

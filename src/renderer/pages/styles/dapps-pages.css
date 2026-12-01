@@ -502,7 +502,7 @@ code,
    name, the key, the tags, and Pause with Launch. */
 .dp-about-head {
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 16px;
   margin-bottom: 10px;
 }
@@ -512,11 +512,12 @@ code,
   display: flex;
   flex-direction: column;
 }
+/* A square; the page sets its side to the height of the rows beside it. */
 .dp-about-icon {
   display: flex;
-  flex-shrink: 0;
-  align-self: stretch;
-  aspect-ratio: 1;
+  flex: none;
+  width: 112px;
+  height: 112px;
 }
 .dp-about-icon .dp-icon-wrap.head,
 .dp-about-icon .dp-icon-wrap.head .dp-icon {
