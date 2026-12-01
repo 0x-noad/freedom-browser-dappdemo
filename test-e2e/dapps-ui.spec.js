@@ -694,8 +694,10 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   // Visibility column, and no word in the cell.
   const whereOf = (row) => row.locator('[data-test="files-location-cell"]');
   await expect(whereOf(sharedRow)).toHaveText('');
-  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveCount(0);
-  await expect(whereOf(sharedRow)).toHaveAttribute('aria-label', 'On this device');
+  // Shared and nowhere but here: the Files icon, named as the Filter names it.
+  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveCount(1);
+  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveAttribute('data-place', 'files');
+  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveAttribute('aria-label', 'Files (shared)');
   await expect(sharedRow).toHaveAttribute('data-location', 'device');
   await expect(whereOf(privateRow)).toHaveText('');
   const lock = whereOf(privateRow).locator('.dp-place');
@@ -1077,8 +1079,10 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(menuItems.first()).toHaveText('Mark shared');
   await markItem.click();
   await expect(sharedRow).toHaveAttribute('data-visibility', 'shared');
-  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveCount(0);
-  await expect(whereOf(sharedRow)).toHaveAttribute('aria-label', 'On this device');
+  // Shared and nowhere but here: the Files icon, named as the Filter names it.
+  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveCount(1);
+  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveAttribute('data-place', 'files');
+  await expect(whereOf(sharedRow).locator('.dp-place')).toHaveAttribute('aria-label', 'Files (shared)');
   await expect
     .poll(() => evalInGuest(window, url, 'window.__ev'))
     .toBe('visibility shared-check.json shared');
@@ -1512,7 +1516,7 @@ test('files: Add is green; a row’s Copy puts the file on the clipboard; Publis
   await expect(rows).toContainText('p.txt');
   await pick('place:device');
   await expect(rows).toHaveCount(2);
-  await expect(rows.locator('.dp-place')).toHaveCount(0);
+  await expect(rows.locator('.dp-place:not([data-place="files"])')).toHaveCount(0);
   // With an author too: the user's one file is on this device, and the
   // dApp's shared one; neither of the user's is private.
   await pick('author:user');

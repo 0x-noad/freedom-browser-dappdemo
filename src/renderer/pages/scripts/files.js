@@ -524,7 +524,18 @@
       const marks = el('span', 'dp-places');
       marks.append(...places.map((p) => placeIcon(p.place, p.title)));
       where.appendChild(marks);
-    } else where.setAttribute('aria-label', 'On this device');
+    } else {
+      // Shared and nowhere but here: the Files icon, as the Filter's Files (shared).
+      const mark = el('span', 'dp-place');
+      mark.dataset.place = 'files';
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', 'Files (shared)');
+      mark.title = 'Files (shared)';
+      mark.appendChild(kit().icon('folder'));
+      const marks = el('span', 'dp-places');
+      marks.appendChild(mark);
+      where.appendChild(marks);
+    }
     const size = el('td', 'dim num', fmtBytes(f.size));
     const added = el('td', 'dim', fmtDay(f.ctime));
     added.title = fmtTime(f.ctime);

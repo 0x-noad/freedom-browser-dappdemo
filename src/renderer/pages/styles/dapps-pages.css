@@ -1755,6 +1755,9 @@ td[data-who='agent'] .dp-mini.glyph {
 .dp-place[data-place='private'] {
   color: var(--dapp-state-blue);
 }
+.dp-place[data-place='files'] {
+  color: var(--dapp-provider-files);
+}
 .dp-place[data-place='swarm'] {
   color: var(--dapp-provider-swarm);
 }
