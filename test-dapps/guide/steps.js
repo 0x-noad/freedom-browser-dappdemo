@@ -765,7 +765,7 @@
           ],
           see: [
             'The folder holds one file per key and an `index.json`.',
-            'copy reads “copied” for a second. What is pasted is the value: compact JSON for a JSON value (a JSON string as its bare text), base64 for bytes. Nothing of the value appears on the page.',
+            'copy reads “copied” for a second. What is pasted is the value: compact JSON for a JSON value (a JSON string as its bare text), base64 for bytes. Nothing of the value appears on the page. Each copy is a change line in the session log, “a safe value copied to the clipboard” with its size and never the key’s name.',
             'delete removes that key at once; delete all asks first.',
           ],
         },

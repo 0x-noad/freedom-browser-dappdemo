@@ -3614,6 +3614,10 @@ function registerDappsIpc(deps = {}) {
       const item = safeService.get({ key }, { key: name });
       if (!item) return { ok: false, missing: true };
       await clipboard.writeText(safeValueText(item));
+      // A value that left the safe by the user's hand is in the log, as a
+      // deletion is: its kind and size, never its key (providers/safe.md §9.5).
+      logChange('safe-copied', key, { detail: { kind: item.kind, size: item.size } });
+      broadcastChanged(key);
       return { ok: true, kind: item.kind, size: item.size };
     } catch (err) {
       return { ok: false, error: toWire(err) };

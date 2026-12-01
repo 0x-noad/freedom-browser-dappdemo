@@ -247,6 +247,8 @@
         return `total dApp storage ${fmtBytes(d.from)} → ${fmtBytes(d.to)}`;
       case 'safe-deleted':
         return SAFE_DELETED[d.what] || 'safe data deleted';
+      case 'safe-copied':
+        return `a safe value copied to the clipboard${Number.isFinite(d.size) ? ` (${fmtBytes(d.size)})` : ''}`;
       case 'data-exported':
         return EXPORTED[d.what] || 'data exported';
       case 'files-deleted':

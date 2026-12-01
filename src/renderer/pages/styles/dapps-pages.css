@@ -585,8 +585,9 @@ code,
 .dp-cols {
   display: grid;
   /* The tiles' column: 408 px where the window has room, never more than
-     45% of the page, never under 340 px. */
-  grid-template-columns: minmax(340px, min(408px, 45%)) minmax(0, 1fr);
+     45% of the page, never under 340 px. The lists beside it keep at least
+     that 340 px too; a narrower window scrolls sideways. */
+  grid-template-columns: minmax(340px, min(408px, 45%)) minmax(340px, 1fr);
   gap: 24px;
   align-items: start;
   padding: 16px 48px 28px;
@@ -613,6 +614,10 @@ code,
 }
 .dp-card-h {
   margin-bottom: 8px;
+}
+/* About opens with the dApp's head: more room under its tag. */
+.dp-card[data-test='dapp-section-about'] .dp-card-h {
+  margin-bottom: 16px;
 }
 .dp-card-h .dp-ptag {
   font-size: 11px;
@@ -1026,10 +1031,22 @@ code,
   .dp-perms tbody {
     display: block;
   }
+  /* The rule under a row is the row's own, one unbroken line: its cells are
+     of different heights here and would each end theirs somewhere else. */
   .dp-perms tr {
     display: grid;
     grid-template-columns: 100px minmax(0, 1fr) auto;
     align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+  .dp-perms td,
+  .dp-perms tr:has(td.mid:not(:empty)) td.t {
+    border-bottom: 0;
+  }
+  .dp-perms tr:last-child,
+  .dp-perms tr:has(+ tr.note:not([hidden])),
+  .dp-perms tr:has(+ tr.note[hidden]:last-child) {
+    border-bottom: 0;
   }
   .dp-perms tr[hidden] {
     display: none;
@@ -1058,7 +1075,6 @@ code,
   }
   .dp-perms tr:has(td.mid:not(:empty)) td.t {
     padding-bottom: 4px;
-    border-bottom: 0;
   }
   .dp-perms td.c {
     grid-column: 3;

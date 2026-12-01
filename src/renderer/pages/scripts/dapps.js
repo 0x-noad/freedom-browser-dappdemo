@@ -78,7 +78,12 @@
     text.appendChild(name);
     text.appendChild(el('span', 'dp-tile-key', d.key));
     const meta = el('span', 'dp-tile-meta');
-    if (d.version) meta.appendChild(el('span', null, `v${d.version}`));
+    // The version as the tag the details page gives it.
+    if (d.version) {
+      const version = el('span', 'dp-tag', `v${d.version}`);
+      version.dataset.test = 'dapp-tile-version';
+      meta.appendChild(version);
+    }
     // §10.8: a `dev:` dApp sits among the rest and carries the DEV tag.
     if (d.realm === 'dev') meta.appendChild(devTag());
     text.appendChild(meta);

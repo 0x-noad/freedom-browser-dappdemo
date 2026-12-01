@@ -104,5 +104,8 @@ describe('the session log page’s filters', () => {
     expect(view.changeText({ event: 'data-exported', detail: { what: 'log' } })).toBe(
       'session log exported'
     );
+    expect(view.changeText({ event: 'safe-copied', detail: { kind: 'json', size: 41 } })).toBe(
+      'a safe value copied to the clipboard (41 B)'
+    );
   });
 });

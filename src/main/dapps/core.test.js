@@ -3363,9 +3363,16 @@ describe('the details page after the hands-on pass (2026-11-30)', () => {
       expect(await copy('a/token')).toEqual({ ok: true, kind: 'json', size: 9 });
       expect(await copy('raw')).toEqual({ ok: true, kind: 'bytes', size: 4 });
       expect(copied()).toEqual(['{"title":"Day 3","tags":["a","b"]}', 'hunter2', 'AQID+g==']);
-      // Nothing of a value rides on the page's own data, and a copy is not a change.
+      // Nothing of a value rides on the page's own data. Each copy is in the
+      // session log with its kind and size, and never the Safe key's name.
       expect(JSON.stringify(await details())).not.toContain('hunter2');
-      expect(rowsOf('change').map((r) => r.event)).toEqual(['dapp-added']);
+      const copies = rowsOf('change').filter((r) => r.event === 'safe-copied');
+      expect(copies.map((r) => r.detail)).toEqual([
+        { kind: 'json', size: 41 },
+        { kind: 'json', size: 9 },
+        { kind: 'bytes', size: 4 },
+      ]);
+      expect(JSON.stringify(copies)).not.toMatch(/note|a\/token|raw|hunter2/);
       expect(promptsSent()).toEqual([]);
     });
 
