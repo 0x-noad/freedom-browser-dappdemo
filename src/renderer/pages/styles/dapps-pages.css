@@ -1866,11 +1866,12 @@ button.dlog-row-head {
 button.dlog-row-head:hover .dlog-what {
   text-decoration: underline;
 }
-.dlog-time,
-.dlog-actor {
+.dlog-time {
   color: var(--text-muted);
 }
+/* Who did it, in the text's own ink. */
 .dlog-actor {
+  color: var(--text);
   white-space: nowrap;
 }
 .dlog-what {

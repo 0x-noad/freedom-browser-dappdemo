@@ -1848,10 +1848,12 @@ button.dapps-tile:hover {
 /* The first column is the time and who acted, of a fixed width: the actor's
    track holds the longest word ("Browser") and a space more, so every label
    starts at the same place, three characters clear of it. */
+/* In the narrow pane the columns sit as close as they can: one space after
+   the time, and two after the longest actor ("Browser"). */
 .dlog-row-head {
   display: grid;
-  grid-template-columns: 5ch 8ch minmax(0, 1fr);
-  column-gap: 2ch;
+  grid-template-columns: 6ch 9ch minmax(0, 1fr);
+  column-gap: 0;
   width: 100%;
   padding: 0;
   border: 0;
@@ -1869,12 +1871,13 @@ button.dlog-row-head:hover .dlog-what {
   text-decoration: underline;
 }
 
-.dlog-time,
-.dlog-actor {
+.dlog-time {
   color: var(--muted);
 }
 
+/* Who did it, in the text's own ink. */
 .dlog-actor {
+  color: var(--text);
   white-space: nowrap;
 }
 
@@ -1903,7 +1906,7 @@ button.dlog-row-head:hover .dlog-what {
 
 /* A visit's or an Agent row's opened lines, indented under the second column. */
 .dlog-detail {
-  margin: 0 0 2px 16ch;
+  margin: 0 0 2px 14ch;
   padding-left: 1ch;
   border-left: 1px solid color-mix(in srgb, var(--dlog-c) 45%, transparent);
 }
