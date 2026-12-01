@@ -1089,6 +1089,19 @@ const AUTO_APPROVE_WORDS = {
  * off by default. Allow with it on sets always-allow for that capability of
  * this dApp (main does; the details page shows and clears it).
  */
+// A long hex value among a call's facts (an identifier, a reference, a
+// recipient) is cut hard, whole on hover, with a copy button beside it.
+const LONG_HEX = /^(0x)?[0-9a-f]{40,}$/i;
+function factValue(fact) {
+  if (!fact.mono || !LONG_HEX.test(fact.value)) return fact.value;
+  const wrap = el('span', 'dapps-copyv');
+  const text = el('span', 'dapps-mono', `${fact.value.slice(0, 6)}…${fact.value.slice(-4)}`);
+  text.title = fact.value;
+  wrap.dataset.test = 'dapp-percall-short';
+  wrap.append(text, copyButton(fact.value, `Copy the ${String(fact.label).toLowerCase()}`));
+  return wrap;
+}
+
 function showPerCall(prompt) {
   const { model } = prompt;
   const call = model.perCall;
@@ -1117,7 +1130,7 @@ function showPerCall(prompt) {
         infoOn: 'value',
         infoLabel: 'About this action',
       },
-      ...(call.facts || []).map((f) => ({ label: f.label, value: f.value, mono: f.mono })),
+      ...(call.facts || []).map((f) => ({ label: f.label, value: factValue(f), mono: f.mono })),
       auto
         ? {
             label: 'Auto-approve',
