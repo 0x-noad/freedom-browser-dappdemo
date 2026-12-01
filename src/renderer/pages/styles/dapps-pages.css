@@ -838,6 +838,7 @@ code,
 .dp-pline-l {
   flex: 1;
   min-width: 0;
+  white-space: pre-wrap;
 }
 .dp-pline-r {
   display: inline-flex;

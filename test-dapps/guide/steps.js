@@ -1395,7 +1395,7 @@
           ],
           see: [
             'The tile has three rows: **Published** (the number of its files with a Swarm record, a link into freedom://files), **Postage used** (the bytes it published) and **Feed identity** with a copy button (“-” before the dApp has one).',
-            'Under them a terminal box, with no fold: a line per feed, “feed spec-check · index - · updated <time>”, the name underlined and opening its `bzz://` address in a new tab; then a bullet per publish: the shortened reference (whole on hover) on the left, and at the right edge its size in grey and `[copy | view]`, both words underlined: copy puts the reference on the clipboard, view opens `bzz://<reference>/` in a new tab. A publish that did not complete says so in red after its reference. The **Published** figure opens `freedom://publish`.',
+            'Under them a terminal box, with no fold: a line per feed, “feed spec-check · index - · updated <time>”, the name underlined and opening its `bzz://` address in a new tab; then a bullet per publish: the shortened reference (whole on hover) and its size in grey on the left, and at the right edge `[copy | view]`, both words underlined: copy puts the reference on the clipboard, view opens `bzz://<reference>/` in a new tab. A publish that did not complete says so in red after its reference. The **Published** figure opens `freedom://publish`.',
             'The published file’s location is “Swarm”, and its name’s tooltip says “verified by Freedom”.',
           ],
         },

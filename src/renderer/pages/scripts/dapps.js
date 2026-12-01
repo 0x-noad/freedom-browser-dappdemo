@@ -602,8 +602,8 @@
       term.appendChild(row);
     }
     for (const e of history) {
-      // One line: the reference cut short on the left; its size and
-      // `[copy | view]` at the right edge. View opens it in a new tab.
+      // One line, as a key of the Safe: the reference cut short and its size
+      // on the left, `[copy | view]` at the right edge. View opens it in a new tab.
       const row = el('div', 'dp-pline');
       row.dataset.test = 'swarm-publish';
       const left = el('span', 'dp-pline-l');
@@ -613,10 +613,13 @@
         ref.dataset.test = 'swarm-publish-ref';
         left.appendChild(ref);
       } else left.appendChild(el('span', 'dlog-dim', 'reference unavailable'));
+      left.append(
+        document.createTextNode('  '),
+        el('span', 'dlog-dim dp-tkeep', Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '-')
+      );
       if (e.status && e.status !== 'completed') left.append(...termPart(e.status, 'dlog-bad'));
       row.appendChild(left);
       const right = el('span', 'dp-pline-r');
-      right.appendChild(el('span', 'dlog-dim dp-tkeep', Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '-'));
       if (e.reference) {
         const copy = termLink('copy', {
           test: 'swarm-publish-copy',
