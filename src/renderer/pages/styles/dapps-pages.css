@@ -1509,6 +1509,10 @@ code,
 .dp-ficon[data-kind='folder'] {
   color: var(--dapp-file-folder);
 }
+/* A folder is drawn solid, as a file manager's is. */
+.dp-ficon[data-kind='folder'] svg {
+  fill: currentColor;
+}
 .dp-ficon[data-kind='image'] {
   color: var(--dapp-file-image);
 }
