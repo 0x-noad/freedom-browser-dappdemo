@@ -498,15 +498,30 @@ code,
 /* The head of the About tile, where the page names the dApp: the icon with
    its state dot, the name with its tags over the key, then Pause or Resume
    and Launch at equal width. */
-/* The name, key and tags sit low beside the icon: the tags' bottom edge is the icon's. */
-.dp-about-id {
+/* The icon on the left, as tall as the four rows beside it together: the
+   name, the key, the tags, and Pause with Launch. */
+.dp-about-head {
   display: flex;
-  align-items: flex-end;
+  align-items: stretch;
   gap: 16px;
+  margin-bottom: 10px;
+}
+.dp-about-id {
+  flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .dp-about-icon {
-  display: inline-flex;
+  display: flex;
+  flex-shrink: 0;
+  align-self: stretch;
+  aspect-ratio: 1;
+}
+.dp-about-icon .dp-icon-wrap.head,
+.dp-about-icon .dp-icon-wrap.head .dp-icon {
+  width: 100%;
+  height: 100%;
 }
 .dp-about-text {
   flex: 1;
@@ -558,7 +573,7 @@ code,
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin: 12px 0 4px;
+  margin: 10px 0 0;
 }
 .dp-about-acts .dp-btn {
   justify-content: center;

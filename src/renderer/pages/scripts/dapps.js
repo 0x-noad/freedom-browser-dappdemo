@@ -222,7 +222,6 @@
     copy.appendChild(copyButton(d.key, 'Copy the key'));
     keyRow.append(key, copy);
     text.append(title, keyRow, tags);
-    id.append(iconSlot, text);
 
     const acts = el('div', 'dp-about-acts');
     // §6.9: the whole-dApp pause. Paused, its calls reject until it is resumed; nothing is deleted.
@@ -249,7 +248,9 @@
     });
     launch.id = 'd-launch';
     acts.append(pause, launch);
-    head.append(id, acts);
+    // The icon stands beside all four rows, as tall as they are together.
+    id.append(text, acts);
+    head.append(iconSlot, id);
     return head;
   }
 
@@ -399,14 +400,13 @@
     // Delete all: the bin beside Export, while the keys can be seen.
     if (sec.usage.count && !sec.locked) {
       const all = act(
-        '',
+        'Delete',
         'trash',
         confirmThen(`Delete everything ${d.name} keeps in its safe? This cannot be undone.`, () =>
           api().safeDeleteAll(d.key)
         ),
         { danger: true, test: 'safe-delete-all' }
       );
-      all.classList.add('icon-only');
       all.setAttribute('aria-label', 'Delete all');
       all.title = 'Delete all';
       const ctl = el('div', 'dp-card-acts');

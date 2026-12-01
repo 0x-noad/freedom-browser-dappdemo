@@ -159,7 +159,7 @@ test('the details page: keys without values, copy, delete, Export, delete all, t
   // Delete all is a button beside Export, not a line of the terminal.
   const all = section.locator('[data-test="safe-delete-all"]');
   await expect(term.locator('[data-test="safe-delete-all"]')).toHaveCount(0);
-  await expect(all).toHaveText('');
+  await expect(all).toHaveText('Delete');
   await expect(all).toHaveAttribute('aria-label', 'Delete all');
   expect(
     await section.evaluate((sec) => {
