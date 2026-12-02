@@ -1,0 +1,49 @@
+{
+  "schema": "freedom-manifest/2",
+  "name": "Surfaces",
+  "description": "Raises every sheet, notice, prompt and banner state of the dApps pane on itself, a button each.",
+  "icon": "./icon.png",
+  "version": "1.0.0",
+  "capabilities": {
+    "safe": {
+      "store": {
+        "why": "Keeps one value, so the Safe prompts can be shown."
+      }
+    },
+    "files": {
+      "own": {
+        "why": "Writes a few files, so their prompts can be shown."
+      }
+    },
+    "swarm": {
+      "publish": {
+        "why": "Publishes a few bytes to the local node."
+      },
+      "feeds": {
+        "why": "Creates a test feed."
+      },
+      "signing": {
+        "why": "Signs a chunk."
+      },
+      "messaging": {
+        "why": "Sends one message."
+      }
+    },
+    "radicle": {
+      "node": {
+        "why": "Seeds the test repository."
+      },
+      "signing": {
+        "why": "Opens an issue in the test repository."
+      }
+    }
+  },
+  "homepage": "https://example.invalid/surfaces",
+  "source": "https://example.invalid/surfaces/source",
+  "author": {
+    "name": "FreedomBrowserDappSpec",
+    "url": "https://example.invalid/author"
+  },
+  "publicKey": "zEy2TekSsGgXsydTPgqp169Y3apPCgrvAZXucTD7RAqka",
+  "signature": "zyqib9wvCC93KUUvfDyjhhKsKV2DpEd7Lo4LBJMdSi2wLcqC8w7m9vtKXsLFstVwTHbCfFk4VbrbgVnmVSE6UrdQ"
+}

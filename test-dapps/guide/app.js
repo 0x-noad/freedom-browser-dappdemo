@@ -7,6 +7,8 @@
   const { SECTIONS } = window.guideSteps;
   const $ = (id) => document.getElementById(id);
   const port = location.port || '80';
+  // The Surfaces dApp is another origin of the same server.
+  $('surfaces-link').href = `http://surfaces.localhost:${port}/`;
   const steps = SECTIONS.flatMap((s) => s.steps);
   const LOCAL = 'guide-progress';
   let session = null; // the launcher's state, or null without it

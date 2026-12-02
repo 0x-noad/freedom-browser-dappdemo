@@ -1208,10 +1208,10 @@ mainnet web3 case. A missing prerequisite skips its stage with the reason;
 the summary lands in `test-results/dapps-suite.md`.
 
 By hand, `npm run guide:dapps` opens the test guide (`test-dapps/README.md`).
-Its **All surfaces** page (`test-dapps/guide/surfaces.html`) lists every
-screen, prompt and state of this UI as one line each, with the link or the
-few buttons that show it; a unit test keeps it in step with the guide's
-inventory and with the banner's thirteen states.
+Its **Surfaces** dApp (`test-dapps/surfaces/`, `npm run guide:dapps -- --surfaces`)
+is one page that raises every sheet, notice, prompt and banner state of the
+pane on itself, a button each, without leaving its tab; a unit test keeps it
+in step with the guide's inventory and with the banner's thirteen states.
 
 ## Not done yet
 

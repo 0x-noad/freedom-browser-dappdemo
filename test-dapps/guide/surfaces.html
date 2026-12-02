@@ -7,18 +7,10 @@
   <link rel="icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
 </head>
-<body class="surfaces">
-  <aside>
-    <header><img src="./icon.png" alt="" width="28" height="28"><h1>All surfaces</h1></header>
-    <p class="muted">Every screen, prompt and state of the dApps UI, a line each. <a href="./">The test guide</a> has the steps in full.</p>
-    <nav id="nav"></nav>
-    <p id="now" class="muted"></p>
-  </aside>
+<body>
   <main>
-    <p id="alone" class="notice" hidden>Started without <code>npm run guide:dapps</code>: the links to the test dapps work, but the dashed buttons, Freedom’s own pages and the local networks do not.</p>
-    <p class="muted">A link to one of Freedom’s pages opens a new tab. The links to the test dapps all lead into one tab, loaded afresh each time, so a sheet left waiting there goes when you take the next line; a link named after a button presses that button by itself once the page has loaded. A dashed button asks the launcher for one thing and says beside itself what became of it. Numbered steps go in their order; the muted line is what should appear, and <b>guide</b> opens the same surface in the test guide, with everything to do and to see. A sheet asked from one of Freedom’s own pages (Remove dApp) stays until it is answered: cancel it before the next line.</p>
-    <div id="list"></div>
+    <p>This list is superseded by the <a id="surfaces-link" href="http://surfaces.localhost:8768/">Surfaces</a> dApp: one page that raises every sheet, notice, prompt and banner state on itself, a button each.</p>
   </main>
-  <script src="./surfaces.js"></script>
+  <script>document.getElementById('surfaces-link').href = `http://surfaces.localhost:${location.port || '80'}/`;</script>
 </body>
 </html>

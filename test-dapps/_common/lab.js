@@ -8,8 +8,8 @@
 // `delay: 5` starts the call five seconds after the press, so there is time
 // to switch to another tab.
 //
-// The address can press for the person, so a list of surfaces (the guide's
-// surfaces.html) opens a fixture on the call that raises one:
+// The address can press for the person, so a link can open a fixture on the
+// call that raises a prompt:
 //   #run=<id>[,<id>…]   presses those buttons once the page has loaded, each
 //                       after the one before it has its answer
 //   #mark=<id>          outlines a button and scrolls to it, for a call the

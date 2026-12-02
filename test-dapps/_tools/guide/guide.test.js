@@ -2,7 +2,8 @@
 // every link leads to a fixture that exists and every fixture is linked,
 // every action exists, the served manifests are what their names say, the
 // scripted model answers with the call it was asked for, and the control
-// endpoint answers the guide alone.
+// endpoint answers the guide (and the Surfaces dApp for itself:
+// surfaces.test.js) and no other origin.
 
 const fs = require('fs');
 const os = require('os');
@@ -67,7 +68,9 @@ describe('the steps', () => {
         expect(known).toContain(label);
     }
     const linked = new Set(links.map((l) => l.dapp || (l.ipfs && 'ipfs')).filter(Boolean));
-    expect(known.filter((f) => f !== 'guide' && !linked.has(f))).toEqual([]);
+    // Surfaces is opened from the guide's first line, and is no step's fixture:
+    // it shows everything on itself (surfaces.test.js).
+    expect(known.filter((f) => !['guide', 'surfaces'].includes(f) && !linked.has(f))).toEqual([]);
   });
 
   test('actions exist, with variants that exist', () => {
@@ -201,7 +204,7 @@ describe('the control endpoint', () => {
       body: JSON.stringify(body),
     });
 
-  test('answers the guide alone, keeps progress and writes the report', async () => {
+  test('answers the guide, no other fixture, keeps progress and writes the report', async () => {
     const h = harness();
     const { server, port } = await start(0, { control: h.control.handle });
     // The server routes on the Host header, which fetch does not set.

@@ -5,6 +5,9 @@
 //
 //   npm run guide:dapps                 start, or go on where you stopped
 //   npm run guide:dapps -- --fresh      start over with an empty profile
+//   npm run guide:dapps -- --surfaces   open on the Surfaces dApp instead:
+//                                       every sheet, notice, prompt and state
+//                                       of the pane, a button each, one page
 //
 // Options: --no-swarm, --no-ipfs, --no-radicle leave a network out;
 // --port <n> serves the dapps elsewhere (default 8768); --home <dir> keeps the
@@ -147,6 +150,7 @@ async function main() {
   const { server } = await serve(port, {
     manifestFor: (label) => variants.manifestFor(label),
     control: control.handle,
+    controlFor: control.callers,
   });
 
   let stopping = false;
@@ -168,8 +172,9 @@ async function main() {
   freedom.onExit = () => {
     if (!control.restarting) shutdown();
   };
-  await freedom.start(url('guide'));
-  say(`Freedom is open on ${url('guide')}`);
+  const first = url(flag('--surfaces') ? 'surfaces' : 'guide');
+  await freedom.start(first);
+  say(`Freedom is open on ${first}`);
   say('quit Freedom or press Ctrl-C here to end the session');
 }
 

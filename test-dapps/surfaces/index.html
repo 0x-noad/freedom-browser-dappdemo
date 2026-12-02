@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Surfaces</title>
+  <link rel="icon" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <div class="head">
+      <img src="./icon.png" alt="" width="24" height="24">
+      <h1>Surfaces</h1>
+      <nav id="nav"></nav>
+    </div>
+    <p class="muted">Open the sidebar on its <b>dApps</b> tab and go down the list. Every button acts on this dApp itself, and what it raises shows in the pane of this tab; the page never leaves this address. The muted line beside a button is what should appear.</p>
+    <p id="now" class="now" aria-live="polite">Checking for <code>window.dapp</code>…</p>
+    <label class="fresh"><input type="checkbox" id="fresh" checked> After a refusal, reload this page, so the next press asks again <span class="muted">(Freedom remembers a Decline, a Reject and a dismissed unlock for the document)</span></label>
+    <p id="alone" class="notice" hidden></p>
+  </header>
+  <main id="sections"></main>
+  <section id="none">
+    <h2>Not on this page</h2>
+    <ul id="no-button"></ul>
+  </section>
+  <footer>
+    <div class="last"><b>What the dApp was told</b> <button id="clear" class="quiet">Clear</button></div>
+    <div id="log" role="log"></div>
+  </footer>
+  <script src="./buttons.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

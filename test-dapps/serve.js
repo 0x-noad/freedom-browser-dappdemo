@@ -16,7 +16,8 @@
 // The manual guide (_tools/guide.js) passes two hooks: `manifestFor(label)`
 // answers a fixture's /freedom-manifest.json in place of the file
 // ({ status, body }, or null for the file), and `control(req, res, pathname)`
-// answers /_ctl/ requests on the guide's own origin.
+// answers /_ctl/ requests on the guide's own origin, and on the origin of
+// each other fixture `controlFor` names (the Surfaces dApp).
 
 'use strict';
 
@@ -55,7 +56,7 @@ function send(res, status, body, type) {
   res.end(body);
 }
 
-function createServer(port, { manifestFor = null, control = null } = {}) {
+function createServer(port, { manifestFor = null, control = null, controlFor = ['guide'] } = {}) {
   return http.createServer((req, res) => {
     const PORT = req.socket.localPort || port;
     const host = String(req.headers.host || '')
@@ -83,7 +84,7 @@ function createServer(port, { manifestFor = null, control = null } = {}) {
       return;
     }
     let pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    if (control && label === 'guide' && pathname.startsWith('/_ctl/')) {
+    if (control && controlFor.includes(label) && pathname.startsWith('/_ctl/')) {
       control(req, res, pathname.slice('/_ctl/'.length));
       return;
     }

@@ -1,0 +1,37 @@
+:root { color-scheme: light dark; font: 13.5px/1.4 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 60rem; padding: .6rem 1rem 9.5rem; }
+header .head { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+h1 { margin: 0; font-size: 1.25rem; }
+h2 { margin: 1.1rem 0 .15rem; font-size: 1rem; scroll-margin-top: .5rem; }
+p { margin: .3rem 0; }
+.muted, .see { opacity: .72; }
+code { font-size: .92em; }
+nav { display: flex; gap: .7rem; flex-wrap: wrap; margin-left: auto; }
+nav a { color: inherit; opacity: .8; }
+.now { font: 12.5px/1.5 ui-monospace, monospace; padding: .3rem .5rem; border-radius: .35rem; background: color-mix(in srgb, currentColor 7%, transparent); }
+.fresh { display: block; margin: .3rem 0; }
+.notice { padding: .45rem .6rem; border-radius: .35rem; border: 1px solid #f97316; }
+.rows { margin: 0; padding: 0; list-style: none; }
+.rows li { display: flex; gap: .7rem; align-items: baseline; padding: .22rem 0; border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.rows li:first-child { border-top: 0; }
+.rows button { flex: 0 0 14.5rem; text-align: left; }
+.rows .see { flex: 1 1 14rem; min-width: 0; }
+.rows .tag { font-size: .8em; padding: 0 .35em; border-radius: .3em; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); margin-right: .35em; white-space: nowrap; }
+button { font: inherit; padding: .22rem .6rem; border-radius: .35rem; border: 1px solid color-mix(in srgb, currentColor 32%, transparent); background: transparent; color: inherit; cursor: pointer; }
+button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
+button:disabled { opacity: .45; cursor: default; }
+button.busy { border-color: #8b5cf6; box-shadow: inset 3px 0 0 #8b5cf6; }
+button.quiet { border: 0; padding: 0 .3rem; opacity: .7; text-decoration: underline; }
+#none ul { margin: .2rem 0; padding-left: 1.1rem; }
+#none li { margin: .15rem 0; }
+footer { position: fixed; left: 0; right: 0; bottom: 0; padding: .4rem 1rem .5rem; background: Canvas; border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+footer .last { max-width: 58rem; margin: 0 auto; }
+#log { max-width: 58rem; margin: .2rem auto 0; height: 5.8rem; overflow: auto; font: 12.5px/1.5 ui-monospace, monospace; }
+#log p { margin: 0; word-break: break-word; }
+#log p:first-child { font-weight: 600; }
+#log .pass { color: #2e8b57; } #log .fail { color: #c0392b; } #log .wait { opacity: .7; }
+@media (max-width: 34rem) {
+  .rows li { flex-wrap: wrap; gap: .1rem .7rem; }
+  .rows button { flex-basis: 100%; }
+}

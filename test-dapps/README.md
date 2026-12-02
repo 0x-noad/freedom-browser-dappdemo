@@ -98,22 +98,36 @@ Ctrl-C to end. A first Swarm run downloads Bee (`_tools/fetch-bee.js`).
   and state; `_tools/guide/guide.test.js` fails when one has no step, when a
   fixture is linked from none, or when the chrome gains a prompt kind.
 
-- **All surfaces** (`guide/surfaces.html`, linked from the top of the guide,
-  or `http://guide.localhost:8768/surfaces.html`) is the same ground as one
-  list for looking, without the steps: a line per screen, prompt and state,
-  with the fewest presses that show it and one sentence of what should
-  appear. A page is one link. A prompt or a sheet is a link that opens its
-  fixture on the call that raises it (`#run=<id>` below); these links all
-  lead into one tab, loaded afresh each time, so a sheet left waiting goes
-  with its page instead of holding back the next one. What needs
-  preparing first (the identity locked, an allowance of 1 KB, another
-  manifest, the Agent holding the tab) is numbered buttons in order, each one
-  call of the launcher, with its error beside it when it fails; **Reset** at
-  the end undoes them. `guide/surfaces.js` is the list as data, and
-  `_tools/guide/surfaces.test.js` fails when a `UI_INVENTORY` key has neither
-  a line nor a stated reason for having none, when one of the banner's
-  thirteen states has no line, or when a line names a button or an action
-  that does not exist.
+- **Surfaces** (`surfaces/`, `http://surfaces.localhost:8768/`, linked from
+  the top of the guide; `npm run guide:dapps -- --surfaces` opens Freedom on
+  it instead of the guide) is the same ground as one dApp of one page, for
+  looking: open the sidebar on its dApps tab and go down the buttons. Every
+  button acts on this dApp itself and what it raises shows in the pane of the
+  same tab; the page never goes to another address, and only the five links
+  to Freedom's own pages open a tab. Its sections are Freedom's pages, Sheets
+  (Add dApp, Permissions update, the unsigned, signed, needs-a-newer-Freedom
+  and unknown-provider edges, Remove dApp), Notices (the updates, Error
+  reading, Signing key changed), Prompts (storage, unlock, the Agent's, one
+  per Swarm and Radicle call), Banner states (the thirteen) and Reset. A
+  button first has the launcher put the dApp where it starts from (added
+  with everything by what the sheet's Add runs, or not added; its own
+  manifest; no hold, no budget spent), so they can be pressed in any order.
+  A notice swaps the dApp's own manifest on the server (`surfaces` in
+  `_tools/guide/variants.js`) and reloads the page in place; Locked and
+  Identity needed restart Freedom, which comes back on this page. The line
+  at the bottom says what the dApp was told, with the code of a refusal;
+  after a refusal the page reloads itself, since Freedom remembers a Decline
+  for the document (untick the box to see that). Provider unavailable is a
+  stand-in: the launcher tells the running app that Radicle is disabled for
+  the profile, which no setting does without taking the sidebar away.
+  `surfaces/buttons.js` is the page as data, and
+  `_tools/guide/surfaces.test.js` fails when a pane case of `UI_INVENTORY`
+  (indicator, banner, pane, prompt, notice) has neither a button nor a line
+  in its `NO_BUTTON`, when one of the banner's thirteen states has no button,
+  or when a button names an action, a manifest or a call that does not exist.
+  The control endpoint answers this dApp on its own origin, for itself only.
+  (`guide/surfaces.html`, the earlier list of links into other fixtures, is
+  superseded and points here.)
 
 Fixtures that exist for the guide: `prompts/` (one button per prompt, delayed
 ones for background tabs, no icon, the longest texts, a provider Freedom

@@ -1,3 +1,7 @@
+// SUPERSEDED: no page loads this any more. The Surfaces dApp (test-dapps/surfaces/)
+// shows every surface on itself, on one page; surfaces.html points there.
+// Kept as it was, for reference.
+//
 // All surfaces: every screen, prompt and state of the dApps UI as one line
 // each, with the fewest presses that show it. The guide (steps.js) is the
 // test; this page is for looking. Read by surfaces.html as a script, and by

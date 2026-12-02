@@ -2,9 +2,10 @@
 // browser shows is the test; the log below says what the dapp was told.
 //
 // Every button has an id, and `#run=<id>` in the address presses it once the
-// page has loaded (`#run=<id>,<id>` one after the other; _common/lab.js), so
-// the guide's surfaces.html can open the lab on the call that raises a prompt.
-// The ids are named there and in _tools/guide/surfaces.test.js: keep them.
+// page has loaded (`#run=<id>,<id>` one after the other; _common/lab.js).
+// _tools/guide/surfaces.test.js names some of the ids: keep them. The same
+// calls, raised on one page with the rest of the pane's surfaces, are the
+// Surfaces dApp's (test-dapps/surfaces/).
 (function () {
   const dapp = window.dapp;
   const { group, line } = window.lab;
