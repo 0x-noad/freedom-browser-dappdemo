@@ -473,6 +473,7 @@ function reconcile(desc, rec, result) {
           shipped.projectAlwaysAllow(key, c.id, false);
         }
       }
+      clearAgentAutoApprove(key);
     }
   }
   // §6.12: an update notice raised, a manifest found missing or invalid, a
@@ -847,7 +848,7 @@ function consentRowFor(id, manifestRow, scope, held) {
     disclosure: other
       ? `The installed version of Freedom does not support the \`${provider || id}\` provider. As a result, this dApp may not work as intended.`
       : cap.mandatoryDisclosure || null,
-    alwaysAllowEligible: autoApproveEligible(id),
+    alwaysAllowEligible: registry.alwaysAllowEligible(id),
     held: Boolean(held),
     alwaysAllow: Boolean(held?.alwaysAllow),
     ungrantable: other,
@@ -2027,31 +2028,66 @@ async function custodySafeRead(guest, desc) {
   refuseDeclinedSafeRead(guest);
 }
 
-// The one consent capability Auto-approve reaches, and the writes it covers:
-// a dapp's own file writes on a tab Freedom Agent holds. The user's call,
-// against §9.2 (every write on such a tab is shown); kept on the grant row
-// as always-allow is, so whatever withdraws that withdraws this.
-const AGENT_WRITE_AUTO = 'files:own';
-const AGENT_AUTO_WRITES = new Set(['write', 'writeJson']);
+// Auto-approve for the Agent's file writes (the user's call, against §9.2:
+// every write on a tab Freedom Agent holds is shown). Two settings, kept
+// with the dapp's record beside Agent control: adding files (write,
+// writeJson) and copying files. Each holds only for the files:own grant it
+// was set under, so a grant withdrawn and given again starts with both off.
+const AGENT_AUTO_OF = { write: 'add', writeJson: 'add', copy: 'copy' };
+const AGENT_AUTO_KINDS = ['add', 'copy'];
 
-/** Whether Auto-approve can be set for a capability: the registry's eligible rows, and the Agent's file writes. */
-function autoApproveEligible(id) {
-  return registry.alwaysAllowEligible(id) || id === AGENT_WRITE_AUTO;
+/** `{ add, copy }`: which of the Agent's file writes run unasked for this dapp. */
+function agentAutoApprove(key) {
+  const a = dappsStore.get(key)?.agentAuto;
+  const row = grants.heldRow(key, 'files:own');
+  const live =
+    Boolean(a) && Boolean(row) && a.grantedAt === row.grantedAt && agentControlAllowed(key);
+  return { add: live && a.add === true, copy: live && a.copy === true };
+}
+
+/** Sets one of the two; returns whether it is now on. */
+function setAgentAutoApprove(key, kind, on, { prompt = false } = {}) {
+  if (!AGENT_AUTO_KINDS.includes(kind)) return false;
+  const row = grants.heldRow(key, 'files:own');
+  if (!dappsStore.get(key) || (on && !row)) return false;
+  const now = agentAutoApprove(key);
+  if (now[kind] !== Boolean(on)) {
+    dappsStore.upsert(key, {
+      agentAuto: { ...now, [kind]: Boolean(on), grantedAt: row?.grantedAt ?? null },
+    });
+    logChange('agent-auto-approve', key, {
+      detail: { what: kind, on: Boolean(on), ...(prompt ? { prompt: true } : {}) },
+    });
+  }
+  broadcastChanged(key);
+  return agentAutoApprove(key)[kind];
+}
+
+/** Both off, said once in the log for each that was on (§5.6, Agent control switched off). */
+function clearAgentAutoApprove(key) {
+  const now = agentAutoApprove(key);
+  for (const kind of AGENT_AUTO_KINDS) if (now[kind]) setAgentAutoApprove(key, kind, false);
 }
 
 /**
- * Turns Auto-approve on for a capability a prompt was allowed with it
- * switched on. It widens (§6.11): the unlock prompt follows when the vault is
- * locked; dismissed, the call still runs this once and the setting stays off.
+ * Turning Auto-approve on from a prompt widens (§6.11): the unlock prompt
+ * follows when the vault is locked. False when it was dismissed: the call
+ * still runs this once and the setting stays off.
  */
-async function autoApproveFromPrompt(guest, desc, id) {
-  const { key } = desc;
+async function unlockedForAutoApprove(guest, desc) {
   try {
     await requireUnlock(guest, desc);
+    return true;
   } catch (err) {
     if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
     return false;
   }
+}
+
+/** Turns Auto-approve on for a capability a prompt was allowed with it switched on. */
+async function autoApproveFromPrompt(guest, desc, id) {
+  const { key } = desc;
+  if (!(await unlockedForAutoApprove(guest, desc))) return false;
   const row = grants.heldRow(key, id);
   if (!row) return false;
   const was = Boolean(row.alwaysAllow);
@@ -2065,25 +2101,24 @@ async function autoApproveFromPrompt(guest, desc, id) {
 
 /**
  * A write on a tab Freedom Agent holds: shown, and Allow runs that one. A
- * file write offers **Auto-approve**, off by default; once it is on for the
- * dapp, its file writes on such a tab run unasked. Resolves `{ auto: true }`
- * for a write Auto-approve answered.
+ * file write and a file copy each offer **Auto-approve**, off by default;
+ * once it is on for the dapp, those run unasked on such a tab. Resolves
+ * `{ auto: true }` for a write Auto-approve answered.
  */
 async function custodyWrite(guest, desc, write) {
   if (!isAgentPage(guest)) return {};
-  const off = agentControlRefusal(guest, desc.key);
+  const { key } = desc;
+  const off = agentControlRefusal(guest, key);
   if (off) throw off;
-  const row =
-    write.provider === 'files' && AGENT_AUTO_WRITES.has(write.action)
-      ? grants.heldRow(desc.key, AGENT_WRITE_AUTO)
-      : null;
-  if (row?.alwaysAllow) return { auto: true };
+  const kind = write.provider === 'files' ? AGENT_AUTO_OF[write.action] || null : null;
+  if (kind && agentAutoApprove(key)[kind]) return { auto: true };
   const model = custodyModel(guest, desc, {
-    write: row ? { ...write, autoApprove: true } : write,
+    write: kind ? { ...write, autoApprove: kind } : write,
   });
   const answer = await promptInTurn(guest, 'custody-write', model);
   if (answer?.outcome !== 'allow') throw E.unauthorized('agent_custody');
-  if (row && answer.autoApprove === true) await autoApproveFromPrompt(guest, desc, AGENT_WRITE_AUTO);
+  if (kind && answer.autoApprove === true && (await unlockedForAutoApprove(guest, desc)))
+    setAgentAutoApprove(key, kind, true, { prompt: true });
   return {};
 }
 
@@ -3050,6 +3085,8 @@ function detailsFor(key) {
     permissions: permissionRows(rec, grant),
     // On unless the user switched it off for this dapp (§9.2).
     agentControl: agentControlAllowed(key),
+    // The two Auto-approve boxes under it: the Agent's file adds and copies.
+    agentAutoApprove: agentAutoApprove(key),
     wallet: shipped.walletConnection(key),
     seeds: seedsOf(key),
     // §10.4: the dapp's entries since it was last added or its list last
@@ -3575,7 +3612,7 @@ function registerDappsIpc(deps = {}) {
     return grants.getGrant(key);
   });
   surface('dapps:set-always-allow', async (event, { key, id, on } = {}) => {
-    if (!autoApproveEligible(id)) return grants.getGrant(key);
+    if (!registry.alwaysAllowEligible(id)) return grants.getGrant(key);
     if (on) {
       const gate = await gateWidening(event.sender, 'Turn on Auto-approve');
       if (gate) return refused(key, grants.getGrant(key), gate);
@@ -3646,20 +3683,36 @@ function registerDappsIpc(deps = {}) {
   });
   // The details page's **Allow Freedom Agent control**, kept with the dapp's
   // record. Turning it back on lets the Agent's tabs prompt again: it widens.
-  surface('dapps:set-agent-control', async (event, { key, on } = {}) => {
+  // `auto` names one of the two Auto-approve boxes under it instead ('add'
+  // or 'copy'); turning one on widens too. Switching control off clears both.
+  surface('dapps:set-agent-control', async (event, { key, on, auto } = {}) => {
     const rec = dappsStore.get(key);
     if (!rec) return { ok: false };
+    const state = () => ({
+      agentControl: agentControlAllowed(key),
+      agentAutoApprove: agentAutoApprove(key),
+    });
+    if (auto !== undefined && auto !== null) {
+      if (!AGENT_AUTO_KINDS.includes(auto) || !agentControlAllowed(key)) return { ok: false, ...state() };
+      if (on) {
+        const gate = await gateWidening(event.sender, 'Turn on Auto-approve');
+        if (gate) return refused(key, { ok: false, ...state() }, gate);
+      }
+      setAgentAutoApprove(key, auto, Boolean(on));
+      return { ok: true, ...state() };
+    }
     const was = agentControlAllowed(key);
     if (on && !was) {
       const gate = await gateWidening(event.sender, 'Allow Freedom Agent control');
-      if (gate) return refused(key, { ok: false, agentControl: was }, gate);
+      if (gate) return refused(key, { ok: false, ...state() }, gate);
     }
     if (was !== Boolean(on)) {
+      if (!on) clearAgentAutoApprove(key);
       dappsStore.upsert(key, { agentControl: Boolean(on) });
       logChange('agent-control', key, { detail: { on: Boolean(on) } });
     }
     broadcastChanged(key);
-    return { ok: true, agentControl: agentControlAllowed(key) };
+    return { ok: true, ...state() };
   });
   surface('dapps:remove', (event, { key, removeShared, unseed } = {}) =>
     removeDappWithAnswers(key, { removeShared: Boolean(removeShared), unseed: Boolean(unseed) })
@@ -4345,6 +4398,7 @@ module.exports = {
   detailsFor,
   // for tests
   _internals: {
+    agentAutoApprove,
     handleRequest,
     checkSite,
     reconcile,

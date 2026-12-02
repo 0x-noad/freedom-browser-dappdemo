@@ -5173,14 +5173,14 @@
                    (lib/dapps-sheet.js); the two buttons take each sheet's own verbs. -->
               <div class="subscreen-content dapps-sheet-content">
                 <div class="dapps-who" id="dapp-sheet-who">
+                  <div class="dapps-who-id">
                   <span class="dapps-icon" id="dapp-sheet-icon" aria-hidden="true"></span>
                   <div class="dapps-who-text">
                     <span class="dapps-who-name">
                       <span id="dapp-sheet-name" data-test="dapp-sheet-name" title="The dApp's own words"></span>
-                      <span class="dapps-tag" id="dapp-sheet-name-version" data-kind="version" hidden></span>
+                      <span class="dapps-tags" id="dapp-sheet-tags" data-test="dapp-sheet-tags"></span>
                       <span class="dapps-dev-tag" id="dapp-sheet-dev" data-test="dapp-sheet-dev" hidden>DEV</span>
                     </span>
-                    <span class="dapps-who-sub" id="dapp-sheet-sub" data-test="dapp-sheet-sub" hidden></span>
                     <span class="dapps-who-key">
                       <span id="dapp-sheet-key" data-test="dapp-sheet-key"></span>
                       <button type="button" class="dapps-iconbtn" id="dapp-sheet-copy" data-test="dapp-sheet-copy" aria-label="Copy key" title="Copy the full key">
@@ -5190,8 +5190,9 @@
                         </svg>
                       </button>
                     </span>
-                    <div class="dapps-tags" id="dapp-sheet-tags" data-test="dapp-sheet-tags"></div>
                   </div>
+                  </div>
+                  <span class="dapps-who-sub" id="dapp-sheet-sub" data-test="dapp-sheet-sub" hidden></span>
                 </div>
                 <div class="dapps-sheet-body" id="dapp-sheet-body" data-test="dapp-sheet-body"></div>
                 <div class="dapps-sheet-actions">

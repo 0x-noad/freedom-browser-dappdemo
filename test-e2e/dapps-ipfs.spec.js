@@ -300,7 +300,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await window.locator('#dapp-indicator').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Error reading this dApp');
-    await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('can’t be read');
+    await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('can’t be read…');
     await expect(window.locator('[data-test="dapp-notice-error"]')).toHaveText(
       'Its new build has no manifest. Nothing runs until a valid build arrives.'
     );

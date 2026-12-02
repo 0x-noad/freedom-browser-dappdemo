@@ -76,7 +76,7 @@ test('a write over the allowance prompts; Allow at a figure lets it through; Rej
   const sheet = window.locator('#sidebar-dapp-sheet');
   await expect(sheet).toBeVisible({ timeout: 10000 });
   await expect(window.locator('#dapp-sheet-title')).toHaveText('More storage');
-  await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('needs more storage');
+  await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('needs more storage…');
   // The table starts with the provider and the action, then the write and what is used.
   await expect(window.locator('[data-test="dapp-storage-facts"] .dapps-kv-row')).toHaveText([
     'ProviderFiles',

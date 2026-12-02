@@ -835,12 +835,19 @@ button.dapps-tile:hover {
   padding: 16px 14px;
 }
 
-/* The header: icon left, then name, what the sheet is about, key and tags. */
+/* The header: the icon centred beside the name (with its tags) and the key;
+   under them, on its own row, what the sheet is about. */
 .dapps-who {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.dapps-who-id {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 20px;
 }
 
 .dapps-who[hidden] {
@@ -864,7 +871,9 @@ button.dapps-tile:hover {
 
 .dapps-who-name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  row-gap: 4px;
   min-width: 0;
   font-size: 15px;
   font-weight: 600;
@@ -873,40 +882,19 @@ button.dapps-tile:hover {
 
 .dapps-who-name > span:first-child {
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dapps-who-name .dapps-dev-tag,
-.dapps-who-name .dapps-tag {
+.dapps-who-name .dapps-dev-tag {
   flex: none;
-}
-
-.dapps-who-name .dapps-tag {
-  margin-left: 6px;
-}
-
-.dapps-who-name .dapps-tag[hidden] {
-  display: none;
-}
-
-/* A prompt's header: name with its version and DEV tags, then the key, then
-   what the dApp wants. */
-.dapps-who[data-layout='prompt'] .dapps-who-key {
-  order: 1;
-}
-
-.dapps-who[data-layout='prompt'] .dapps-who-sub {
-  order: 2;
-}
-
-.dapps-who[data-layout='prompt'] .dapps-tags {
-  order: 3;
 }
 
 .dapps-who-sub {
   font-size: 12px;
+  font-style: italic;
   color: var(--muted);
 }
 
@@ -932,10 +920,13 @@ button.dapps-tile:hover {
   white-space: nowrap;
 }
 
+/* The header's tags, on the name's line. */
 .dapps-tags {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
+  flex: none;
   gap: 4px;
+  margin-left: 6px;
+  font-weight: 400;
 }
 
 /* A small icon-only button (copy) in muted ink. */
@@ -1254,29 +1245,35 @@ button.dapps-tile:hover {
   font-size: 13px;
 }
 
-/* Only a row with a line under its value wraps: a long label and value
-   still share one line. */
-.dapps-kv-row:has(> .dapps-kv-sub),
+/* Only a row with an open note wraps, the note under it: a long label and
+   value still share one line. */
 .dapps-kv-row:has(> .dapps-note) {
   flex-wrap: wrap;
 }
 
-/* The Action row, set apart from the facts under it. */
-.dapps-kv-row.action {
-  font-weight: 600;
-}
-
+/* The Action row's value, set apart from the facts under it. */
 .dapps-kv-row.action .dapps-kv-value {
+  font-weight: 600;
   color: var(--dapp-text-strong);
 }
 
-/* A muted line in italics under a row's value ("*with Freedom Agent in
-   control"), and the note its (i) opens: both take the row's whole width. */
+/* A value over a muted line in italics ("*with Freedom Agent in control"):
+   one block on the right, so the label centres against both lines. */
+.dapps-kv-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dapps-kv-stack .dapps-kv-value {
+  max-width: none;
+}
+
 .dapps-kv-sub {
-  flex: 0 0 100%;
   font-size: 11px;
   font-style: italic;
-  font-weight: 400;
   color: var(--muted);
   text-align: right;
 }

@@ -1837,29 +1837,42 @@ describe('Agent custody (SPEC.md §9.2)', () => {
     expect(promptsSent()).toEqual([]);
   });
 
-  test('a file write offers Auto-approve; Allow with it on keeps it for the dapp, and its file writes then run unasked', async () => {
+  test('a file write and a file copy each offer Auto-approve; Allow with it on keeps it for the dapp, and those then run unasked', async () => {
     const guest = await add();
+    const auto = () => core._internals.agentAutoApprove(KEY);
     const write = (name) => request(guest, 'files_write', { name, data: 'hello', type: 'text/plain' });
+    const copy = (to) => request(guest, 'files_copy', { from: { name: 'a.txt' }, to: { name: to } });
     let pending = write('a.txt');
     // Off by default: Allow alone runs that one write and sets nothing.
     const first = await answerPrompt({ outcome: 'allow' });
-    expect(first.model.write).toMatchObject({ action: 'write', autoApprove: true });
+    expect(first.model.write).toMatchObject({ action: 'write', autoApprove: 'add' });
     expect((await pending).error).toBeUndefined();
-    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(false);
+    expect(auto()).toEqual({ add: false, copy: false });
     pending = write('b.txt');
     await answerPrompt({ outcome: 'allow', autoApprove: true });
     expect((await pending).error).toBeUndefined();
-    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(true);
+    expect(auto()).toEqual({ add: true, copy: false });
     expect(rowsOf('change').at(-1)).toMatchObject({
-      event: 'always-allow',
-      detail: { id: 'files:own', on: true, prompt: true },
+      event: 'agent-auto-approve',
+      detail: { what: 'add', on: true, prompt: true },
     });
+    // The dapp is told nothing of it: its grant reads as before.
+    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(false);
     // From here its file writes are not asked, and the log says who answered.
     chromeSent.length = 0;
     expect((await write('c.txt')).error).toBeUndefined();
     expect((await request(guest, 'files_writeJson', { name: 'j.json', value: { a: 1 } })).error).toBeUndefined();
     expect(promptsSent()).toEqual([]);
     expect(logOf(KEY)[0]).toMatchObject({ action: 'files_writeJson', via: 'always-allow' });
+    // A copy is its own setting: asked until its own Auto-approve is on.
+    pending = copy('a2.txt');
+    const cp = await answerPrompt({ outcome: 'allow', autoApprove: true });
+    expect(cp.model.write).toMatchObject({ action: 'copy', autoApprove: 'copy' });
+    expect((await pending).error).toBeUndefined();
+    expect(auto()).toEqual({ add: true, copy: true });
+    chromeSent.length = 0;
+    expect((await copy('a3.txt')).error).toBeUndefined();
+    expect(promptsSent()).toEqual([]);
     // Every other change to a file still asks, with no Auto-approve to offer.
     pending = request(guest, 'files_delete', { name: 'c.txt' });
     const del = await answerPrompt({ outcome: 'allow' });
@@ -3291,12 +3304,10 @@ describe('the details page after the agreed mocks (stage 3)', () => {
   });
 
   test('Auto-approve is set and cleared from the page, for an eligible capability only', async () => {
-    await addCore(guest, [{ id: 'files:own' }, { id: 'files:read' }, { id: 'swarm:publish' }]);
+    await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
     const auto = (id, on) => handlers['dapps:set-always-allow']({ sender: win }, { key: KEY, id, on });
     expect(await permission('swarm:publish')).toMatchObject({ alwaysAllowEligible: true, alwaysAllow: false });
-    // The Agent's file writes are the one consent capability with it.
-    expect(await permission('files:own')).toMatchObject({ alwaysAllowEligible: true });
-    expect(await permission('files:read')).toMatchObject({ alwaysAllowEligible: false });
+    expect(await permission('files:own')).toMatchObject({ alwaysAllowEligible: false });
     await auto('swarm:publish', true);
     expect(await permission('swarm:publish')).toMatchObject({ alwaysAllow: true, on: true });
     expect(shipped.projectAlwaysAllow).toHaveBeenLastCalledWith(KEY, 'swarm:publish', true);
@@ -3313,11 +3324,9 @@ describe('the details page after the agreed mocks (stage 3)', () => {
       event: 'always-allow',
       detail: { id: 'swarm:publish', on: false },
     });
-    // Any other consent-tier capability has none to set.
-    await auto('files:read', true);
-    expect(grants.heldRow(KEY, 'files:read').alwaysAllow).toBe(false);
+    // A consent-tier capability has none to set.
     await auto('files:own', true);
-    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(true);
+    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(false);
     // Switched off, the row's Auto-approve goes with the grant and stays off when it is granted again.
     await auto('swarm:publish', true);
     await handlers['dapps:set-capability']({ sender: win }, { key: KEY, id: 'swarm:publish', on: false });
@@ -3349,7 +3358,7 @@ describe('the details page after the agreed mocks (stage 3)', () => {
       ]);
       await request(guest, 'safe_set', { key: 'k', json: '1' });
       await request(guest, 'files_write', { name: 'a.txt', data: 'a', type: 'text/plain' });
-      expect(await setControl(false)).toEqual({ ok: true, agentControl: false });
+      expect(await setControl(false)).toMatchObject({ ok: true, agentControl: false });
       expect((await details()).agentControl).toBe(false);
       expect(dappsStore.get(KEY).agentControl).toBe(false);
       expect(rowsOf('change').at(-1)).toMatchObject({ event: 'agent-control', detail: { on: false } });
@@ -3402,6 +3411,36 @@ describe('the details page after the agreed mocks (stage 3)', () => {
       expect(promptsSent()).toEqual([]);
     });
 
+    test('the two Auto-approve boxes under it: set from the page, cleared with Agent control, held for one grant only', async () => {
+      await addCore(guest, [{ id: 'files:own' }]);
+      const set = (on, auto) => handlers['dapps:set-agent-control']({ sender: win }, { key: KEY, on, auto });
+      expect((await details()).agentAutoApprove).toEqual({ add: false, copy: false });
+      expect(await set(true, 'add')).toMatchObject({ ok: true, agentAutoApprove: { add: true, copy: false } });
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'agent-auto-approve',
+        detail: { what: 'add', on: true },
+      });
+      expect(await set(true, 'copy')).toMatchObject({ ok: true, agentAutoApprove: { add: true, copy: true } });
+      expect(await set(false, 'copy')).toMatchObject({ ok: true, agentAutoApprove: { add: true, copy: false } });
+      // There are only the two.
+      expect(await set(true, 'rename')).toMatchObject({ ok: false, agentAutoApprove: { add: true, copy: false } });
+      // On a tab the Agent holds, a write now runs unasked; a copy still asks.
+      agentHolds = true;
+      chromeSent.length = 0;
+      expect((await request(guest, 'files_write', { name: 'a.txt', data: 'x', type: 'text/plain' })).error).toBeUndefined();
+      expect(promptsSent()).toEqual([]);
+      agentHolds = false;
+      // Agent control switched off clears both, and they stay off when it is back on.
+      expect(await setControl(false)).toMatchObject({ agentControl: false, agentAutoApprove: { add: false, copy: false } });
+      expect(await set(true, 'add')).toMatchObject({ ok: false });
+      expect(await setControl(true)).toMatchObject({ agentControl: true, agentAutoApprove: { add: false, copy: false } });
+      // Held only for the grant it was set under: given up and granted again, it is off.
+      expect(await set(true, 'add')).toMatchObject({ ok: true, agentAutoApprove: { add: true, copy: false } });
+      grants.revoke(KEY, ['files:own']);
+      expect((await details()).agentAutoApprove).toEqual({ add: false, copy: false });
+      expect(await set(true, 'copy')).toMatchObject({ ok: true, agentAutoApprove: { add: false, copy: false } });
+    });
+
     test('off refuses before the unlock prompt; back on needs the vault open and prompts again', async () => {
       await addCore(guest, [{ id: 'safe:store' }]);
       await setControl(false);
@@ -3416,7 +3455,7 @@ describe('the details page after the agreed mocks (stage 3)', () => {
       expect(await pending).toMatchObject({ refused: 'locked', agentControl: false });
       expect((await details()).agentControl).toBe(false);
       identityKeys._setForTests(OPEN_IDENTITY);
-      expect(await setControl(true)).toEqual({ ok: true, agentControl: true });
+      expect(await setControl(true)).toMatchObject({ ok: true, agentControl: true });
       expect(rowsOf('change').at(-1)).toMatchObject({ event: 'agent-control', detail: { on: true } });
       chromeSent.length = 0;
       const write = request(guest, 'safe_set', { key: 'k', json: '1' });

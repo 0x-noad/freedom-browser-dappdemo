@@ -364,8 +364,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(section).toHaveAttribute('data-active', 'true');
   await expect(section).not.toHaveClass(/idle/);
   // Two permission rows, each tagged Files with its consent string, its (i) and
-  // its switch, on. Only the dApp's own files carry Auto-approve (for its
-  // writes on a tab Freedom Agent holds), off.
+  // its switch, on; a Files row has no Auto-approve.
   const permissions = dappsPage.locator('[data-test="dapp-permissions"]');
   await expect(permissions.locator('tr[data-test^="cap-row-"]')).toHaveCount(2);
   for (const id of ['files:own', 'files:read']) {
@@ -373,8 +372,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
     await expect(row.locator('.dp-ptag')).toHaveText('Files');
     await expect(row.locator('td.t')).toContainText(cap(id).consentString);
     await expect(row.locator('[data-test="cap-switch"]')).toBeChecked();
-    await expect(row.locator('[data-test="cap-auto"]')).toHaveCount(id === 'files:own' ? 1 : 0);
-    if (id === 'files:own') await expect(row.locator('[data-test="cap-auto"]')).not.toBeChecked();
+    await expect(row.locator('[data-test="cap-auto"]')).toHaveCount(0);
     await expect(row.locator('button', { hasText: 'Revoke' })).toHaveCount(0);
   }
   // The (i) opens the registry's line under its row.
@@ -421,10 +419,27 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   ]);
   const agentControl = settings.locator('[data-test="dapp-agent-control"]');
   await expect(agentControl).toBeChecked();
+  // Under it, two hooked bullets: what the Agent's tabs do with its files unasked. Off.
+  await expect(settings.locator('[data-test="dapp-agent-auto"] .dp-subcheck')).toHaveText([
+    '⌙Auto-approve adding files',
+    '⌙Auto-approve copying files',
+  ]);
+  const autoAdd = settings.locator('[data-test="dapp-agent-auto-add"]');
+  const autoCopy = settings.locator('[data-test="dapp-agent-auto-copy"]');
+  await expect(autoAdd).not.toBeChecked();
+  await expect(autoCopy).not.toBeChecked();
+  await autoAdd.check({ force: true });
+  await expect(autoAdd).toBeChecked();
+  await expect(autoCopy).not.toBeChecked();
+  // Agent control off: both are cleared and inert, and stay off when it is back on.
   await agentControl.uncheck({ force: true });
   await expect(agentControl).not.toBeChecked();
+  await expect(autoAdd).not.toBeChecked();
+  await expect(autoAdd).toBeDisabled();
   await agentControl.check({ force: true });
   await expect(agentControl).toBeChecked();
+  await expect(autoAdd).toBeEnabled();
+  await expect(autoAdd).not.toBeChecked();
   // providers/files.md §8.8: the allowance is the figure after "of", in a
   // small field with two arrows that step through the presets (1, 2, 4, 8 GB),
   // never above the cap. At 1 GB there is nothing below.

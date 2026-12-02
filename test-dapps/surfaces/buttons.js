@@ -93,6 +93,29 @@
     'safe-get': (e) => e.dapp.safe.get({ key: 'note' }).then((r) => r?.value ?? 'nothing there'),
     'file-shared': write('hello.txt', 'Hello from Surfaces.\n', 'shared'),
     'file-private': write('diary.txt', 'Only for this dApp.\n', 'private'),
+    // What the Agent's other file prompts act on: hello.txt, written just before.
+    'file-copy': async (e) => {
+      const f = await e.dapp.files.copy({
+        from: { name: 'hello.txt' },
+        to: { name: `hello-copy-${Date.now() % 100000}.txt` },
+      });
+      return `copied to ${f.name}`;
+    },
+    'file-rename': async (e) => {
+      const f = await e.dapp.files.rename({
+        from: 'hello.txt',
+        to: `hello-${Date.now() % 100000}.txt`,
+      });
+      return `renamed to ${f.name}`;
+    },
+    'file-delete': async (e) => {
+      await e.dapp.files.delete({ name: 'hello.txt' });
+      return 'hello.txt deleted';
+    },
+    'file-visibility': async (e) => {
+      const f = await e.dapp.files.setVisibility({ name: 'hello.txt', visibility: 'private' });
+      return `${f.name} is ${f.visibility}`;
+    },
     'file-big': async (e) => {
       const data = new Uint8Array(64 * 1024);
       const f = await e.dapp.files.write({
@@ -201,13 +224,15 @@
     steps: [ADDED, { call }],
   });
   /** A call on this tab while Freedom Agent holds it; the hold is lifted once it is answered. */
-  const agent = (id, label, call, see, covers, needs) => ({
+  // `before` is a call made first, while the tab is still the user's: the
+  // file the Agent's prompt then acts on.
+  const agent = (id, label, call, see, covers, needs, before) => ({
     id,
     label,
     see,
     covers,
     ...(needs ? { needs } : {}),
-    steps: [ADDED, HOLD, { call }, RELEASE],
+    steps: [ADDED, ...(before ? [{ call: before }] : []), HOLD, { call }, RELEASE],
   });
 
   const SECTIONS = [
@@ -427,17 +452,53 @@
           ['prompt.custody-write']
         ),
         agent(
+          'prompt-agent-copy',
+          'Agent: copy a file',
+          'file-copy',
+          '“Copy a file”: From, File, Size, Visibility and Auto-approve (off), its own setting: Allow with it on and the next copy is not asked.',
+          ['prompt.custody-write'],
+          null,
+          'file-shared'
+        ),
+        agent(
+          'prompt-agent-rename',
+          'Agent: rename a file',
+          'file-rename',
+          '“Rename a file”: From and File, no Auto-approve row.',
+          ['prompt.custody-write'],
+          null,
+          'file-shared'
+        ),
+        agent(
+          'prompt-agent-visibility',
+          'Agent: change who can read a file',
+          'file-visibility',
+          '“Change visibility”: Action “Change who can read a file”, File and Visibility `private`, no Auto-approve row.',
+          ['prompt.custody-write'],
+          null,
+          'file-shared'
+        ),
+        agent(
+          'prompt-agent-delete',
+          'Agent: delete a file',
+          'file-delete',
+          '“Delete a file”: File, Size and Visibility, no Auto-approve row.',
+          ['prompt.custody-write'],
+          null,
+          'file-shared'
+        ),
+        agent(
           'prompt-agent-safe-write',
           'Agent: write to the Safe',
           'safe-set',
-          '“Safe write” with the Agent tag: Provider, Action “Write a value” and Size, never the key or the value.',
+          '“Safe write”: Provider, Action “Write a value” with “*with Freedom Agent in control” under it, and Size, never the key or the value.',
           ['prompt.custody-write']
         ),
         agent(
           'prompt-agent-safe-read',
           'Agent: read the Safe',
           'safe-get',
-          '“Safe read” with the Agent tag and the amber box of two sentences; Reject is 4100 agent_custody.',
+          '“Safe read”, “*with Freedom Agent in control” under its Action, and the amber box of two sentences; Reject is 4100 agent_custody.',
           ['prompt.custody-safe-read']
         ),
         agent(

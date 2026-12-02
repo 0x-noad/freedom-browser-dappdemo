@@ -192,13 +192,16 @@ describe('the buttons', () => {
     expect(storage.gesture).toBe(true);
     expect(storage.steps.some((s) => s.manifest || 'restart' in s)).toBe(false);
     const agent = all.filter((b) => b.id.startsWith('prompt-agent-'));
-    expect(agent.length).toBe(4);
+    expect(agent.length).toBe(8);
     for (const b of agent) {
       const at = (test) => b.steps.findIndex(test);
       const held = at((s) => s.ctl === 'custody' && s.args.held);
-      const called = at((s) => s.call);
+      // The Agent's own call is the last one: a file it acts on is written first, unheld.
+      const called = b.steps.findLastIndex((s) => s.call);
       const released = at((s) => s.ctl === 'custody' && !s.args.held);
       expect([b.id, held >= 0 && held < called && called < released]).toEqual([b.id, true]);
+      const before = at((s) => s.call);
+      if (before !== called) expect([b.id, before < held]).toEqual([b.id, true]);
     }
   });
 });

@@ -413,6 +413,11 @@
         return ['Wiped development data'];
       case 'agent-control':
         return [`Freedom Agent control turned ${d.on ? 'on' : 'off'} for `, DAPP];
+      case 'agent-auto-approve':
+        return [
+          `Auto-approve ${d.what === 'copy' ? 'copying' : 'adding'} files under Freedom Agent turned ${d.on ? 'on' : 'off'} for `,
+          DAPP,
+        ];
       case 'activity-cleared':
         return ['Cleared the activity list of ', DAPP];
       case 'log-cleared':

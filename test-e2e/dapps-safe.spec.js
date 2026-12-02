@@ -319,7 +319,7 @@ test('on a tab Freedom Agent holds: safe reads ask once, safe writes show no key
   await expect(sheet).toBeVisible({ timeout: 10000 });
   await expect(window.locator('#dapp-sheet-name')).toHaveText('Safe check');
   await expect(window.locator('#dapp-sheet-title')).toHaveText('Safe read');
-  await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('wants to read its Safe');
+  await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('wants to read its Safe…');
   await expect(window.locator('[data-test="dapp-agent-line"]')).toHaveText(
     '*with Freedom Agent in control'
   );

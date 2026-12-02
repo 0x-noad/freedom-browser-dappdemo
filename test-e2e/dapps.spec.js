@@ -329,7 +329,7 @@ test.describe('window.dapp in the development realm', () => {
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Update');
-      await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('was updated');
+      await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('was updated…');
       await expect(window.locator('[data-test="dapp-notice-version"]')).toContainText(
         '1.0.0 → 1.1.0'
       );
@@ -524,7 +524,7 @@ test.describe('window.dapp in the development realm', () => {
       // The tag says signed; the Signing row says the key rotated.
       await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('signed');
       await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText(
-        'New key, endorsed by the previous'
+        'New key, signed'
       );
       await window.locator('#dapp-sheet-approve').click();
       await expect
@@ -704,7 +704,7 @@ test.describe('window.dapp in the development realm', () => {
     await evalInGuest(window, url, publishOnce);
     await expect(sheet).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Confirm publish');
-    await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('wants to publish');
+    await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('wants to publish…');
     await expect(window.locator('#sidebar-swarm-publish-approve')).toBeHidden();
     const facts = window.locator('[data-test="dapp-percall-facts"] .dapps-kv-row');
     await expect(facts).toHaveText([
@@ -786,7 +786,7 @@ test.describe('window.dapp in the development realm', () => {
     // A later sheet: what it still holds apart from what it asks for.
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Permissions update');
     await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText(
-      'is requesting additional permissions'
+      'is requesting additional permissions…'
     );
     const existing = window.locator('[data-test="dapp-sheet-list-existing"] .dapps-perm');
     await expect(existing).toHaveCount(1);

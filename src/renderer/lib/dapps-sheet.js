@@ -269,8 +269,8 @@ export function readToggles(container) {
  * `{ label, value, mono, sub, info, infoLabel, infoOn, test }`: `value` a
  * string or a node; `sub` a muted line in italics under the value; `info`
  * the text its (i) opens, inside the row it explains; `infoOn` says which
- * side carries the (i) (`label`, the default, or `value`). The Action row is
- * set in bold, apart from the facts under it.
+ * side carries the (i) (`label`, the default, or `value`). The Action row's
+ * value is set in bold, apart from the facts under it.
  */
 export function kvTable(rows, { test } = {}) {
   const table = el('div', 'dapps-kv');
@@ -290,12 +290,14 @@ export function kvTable(rows, { test } = {}) {
       ? infoPair(row.info, row.infoLabel || `About ${String(row.label).toLowerCase()}`)
       : null;
     if (pair) (row.infoOn === 'value' ? value : label).appendChild(pair.button);
-    line.append(label, value);
     if (row.sub) {
+      // The value over its line, as one block the label centres against.
       const sub = el('span', 'dapps-kv-sub', row.sub);
       if (row.subTest) sub.dataset.test = row.subTest;
-      line.appendChild(sub);
-    }
+      const stack = el('span', 'dapps-kv-stack');
+      stack.append(value, sub);
+      line.append(label, stack);
+    } else line.append(label, value);
     if (pair) line.appendChild(pair.note);
     table.appendChild(line);
   }

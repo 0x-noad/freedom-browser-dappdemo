@@ -336,6 +336,10 @@ class Freedom {
             did.push(`${c.id} switched on`);
           }
         }
+        if (store.get(a.key)?.agentAuto) {
+          store.upsert(a.key, { agentAuto: null });
+          did.push('Auto-approve off for the Agent’s file writes');
+        }
         if (grants.getGrant(a.key).enabled === false) {
           grants.setEnabled(a.key, true);
           did.push('resumed');

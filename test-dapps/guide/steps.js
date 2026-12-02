@@ -1305,7 +1305,7 @@
           ],
           do: ['Reload, **Review**, **OK**.'],
           see: [
-            'An ordinary notice whose Signing row reads “New key, endorsed by the previous”; the tag says “signed”.',
+            'An ordinary notice whose Signing row reads “New key, signed” with a green check; the tag says “signed”.',
           ],
         },
         {

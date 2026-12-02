@@ -1435,8 +1435,8 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   dappsSetCapability: guardDappsPage('dappsSetCapability', (key, id, on) =>
     ipcRenderer.invoke('dapps:set-capability', { key, id, on })
   ),
-  dappsSetAgentControl: guardDappsPage('dappsSetAgentControl', (key, on) =>
-    ipcRenderer.invoke('dapps:set-agent-control', { key, on })
+  dappsSetAgentControl: guardDappsPage('dappsSetAgentControl', (key, on, auto) =>
+    ipcRenderer.invoke('dapps:set-agent-control', { key, on, ...(auto ? { auto } : {}) })
   ),
   dappsRevoke: guardDappsPage('dappsRevoke', (key, ids) =>
     ipcRenderer.invoke('dapps:revoke', { key, ids })

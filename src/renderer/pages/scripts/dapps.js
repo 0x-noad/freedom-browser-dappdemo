@@ -757,22 +757,19 @@
     tag.appendChild(providerTag(row.provider, row.providerName));
     const text = el('td', 't', row.label);
     const mid = el('td', 'mid');
-    if (row.alwaysAllowEligible) {
-      const auto = checkbox({
-        checked: row.on && row.alwaysAllow,
-        text: 'Auto-approve',
-        disabled: !row.on,
-        test: 'cap-auto',
-        onChange: async (on) => {
-          await api().dappsSetAlwaysAllow(d.key, row.id, on);
-          loadDetails();
-        },
-      });
-      // Files are written unasked anyway, except on a tab Freedom Agent holds.
-      if (row.id === 'files:own')
-        auto.title = 'File writes run without asking while Freedom Agent is in control';
-      mid.appendChild(auto);
-    }
+    if (row.alwaysAllowEligible)
+      mid.appendChild(
+        checkbox({
+          checked: row.on && row.alwaysAllow,
+          text: 'Auto-approve',
+          disabled: !row.on,
+          test: 'cap-auto',
+          onChange: async (on) => {
+            await api().dappsSetAlwaysAllow(d.key, row.id, on);
+            loadDetails();
+          },
+        })
+      );
     const sw = el('td', 'c');
     sw.appendChild(
       toggle({
@@ -861,7 +858,7 @@
   }
 
   async function loadDetails({ openRemove = false } = {}) {
-    const { toggle } = kit();
+    const { el, checkbox, toggle } = kit();
     const key = currentKey;
     details = await api().dappsGet(key);
     if (key !== currentKey) return;
@@ -923,6 +920,31 @@
           loadDetails();
         },
       })
+    );
+    // Under it, what the Agent's tabs do with this dApp's files without asking:
+    // inert while Agent control is off, and only for a dApp that stores files.
+    const agentOn = d.agentControl !== false;
+    const storesFiles = (d.permissions || []).some((r) => r.id === 'files:own' && r.on);
+    const autoLine = (kind, text) => {
+      const line = el('div', 'dp-subcheck');
+      line.append(
+        el('span', 'dp-subcheck-mark', '⌙'),
+        checkbox({
+          checked: agentOn && d.agentAutoApprove?.[kind] === true,
+          text,
+          disabled: !agentOn || !storesFiles,
+          test: `dapp-agent-auto-${kind}`,
+          onChange: async (on) => {
+            await api().dappsSetAgentControl(d.key, on, kind);
+            loadDetails();
+          },
+        })
+      );
+      return line;
+    };
+    $('d-agent-auto').replaceChildren(
+      autoLine('add', 'Auto-approve adding files'),
+      autoLine('copy', 'Auto-approve copying files')
     );
     $('d-export-cell').replaceChildren(
       act('Export', 'export', () => api().dappsExport(d.key), { test: 'dapp-export' })

@@ -1124,6 +1124,23 @@ code,
   font-size: 12px;
   color: var(--text-muted);
 }
+/* Under a setting's help line: a hooked bullet and a muted checkbox each. */
+.dp-subchecks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.dp-subcheck {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dp-subcheck-mark {
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text-muted);
+}
 .dp-none {
   margin: 0;
   font-size: 13px;

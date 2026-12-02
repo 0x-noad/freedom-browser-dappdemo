@@ -595,27 +595,20 @@ function headerTag(kind, model) {
 }
 
 /**
- * The sheet's header: the dApp's icon, its name (the DEV tag beside it for a
- * `dev:` dApp), one line saying what this sheet is about, its key with a copy
- * button, and its tags. A prompt (`prompt: true`) reads name with its version
- * and DEV tags, then the key, then what the dApp wants, with no row of tags.
+ * The sheet's header: the dApp's icon beside two rows, its name with its tags
+ * (the DEV tag last, for a `dev:` dApp) and its key with a copy button; then,
+ * on a row of its own, one line in italics saying what this sheet is about,
+ * trailing off into the sheet ("wants to write a file…").
  */
-function fillHeader(model, { title, sub = null, tags = [], prompt = false }) {
+function fillHeader(model, { title, sub = null, tags = [] }) {
   approveBlocked = false;
   els.title.textContent = title;
   els.sheet.dataset.kind = 'sheet';
   els.who.hidden = false;
-  els.who.dataset.layout = prompt ? 'prompt' : 'sheet';
   renderIcon(els.icon, model.icon, model.name);
   els.name.textContent = model.name || '';
-  const inlineVersion = prompt && Boolean(model.version);
-  els.nameVersion.hidden = !inlineVersion;
-  els.nameVersion.textContent = inlineVersion ? `v${model.version}` : '';
-  // One version tag at a time carries the test's name.
-  if (inlineVersion) els.nameVersion.dataset.test = 'dapp-sheet-version';
-  else delete els.nameVersion.dataset.test;
   els.devTag.hidden = model.realm !== 'dev';
-  els.sub.textContent = sub || '';
+  els.sub.textContent = sub ? `${sub}…` : '';
   els.sub.hidden = !sub;
   fillKey(model.key);
   els.tags.replaceChildren(...tags.map((t) => headerTag(t, model)).filter(Boolean));
@@ -717,7 +710,7 @@ function showConsentSheet(prompt) {
  */
 function showStoragePrompt(prompt) {
   const { model } = prompt;
-  fillHeader(model, { title: 'More storage', sub: 'needs more storage', prompt: true });
+  fillHeader(model, { title: 'More storage', sub: 'needs more storage', tags: ['version'] });
   const total = infoPair(
     `Total dApp storage is ${compactBytes(model.cap)}. Raise it in the dApps pane, under Settings.`,
     'About total storage'
@@ -987,7 +980,8 @@ const custodyActions = () => ({
 /**
  * SPEC §9.2: a write on a tab Freedom Agent holds. The prompt shows the
  * write's content; for the Safe the action and the size, never the key. A
- * file write also offers **Auto-approve** (main says when), off by default.
+ * file write and a file copy also offer **Auto-approve** (main says when),
+ * off by default.
  */
 function showCustodyWrite(prompt) {
   const { model } = prompt;
@@ -998,8 +992,9 @@ function showCustodyWrite(prompt) {
     sub: 'wants to make a change',
     action: write.action,
   };
-  fillHeader(model, { title: words.title, sub: words.sub, prompt: true });
-  // A file write offers Auto-approve, off; Allow with it on keeps it for the dApp.
+  fillHeader(model, { title: words.title, sub: words.sub, tags: ['version'] });
+  // A file write and a file copy offer Auto-approve, off; Allow with it on
+  // keeps it for the dApp (main says which of the two this prompt sets).
   const auto = write.autoApprove
     ? toggle({ on: false, label: 'Auto-approve', test: 'dapp-custody-auto' })
     : null;
@@ -1035,7 +1030,7 @@ function showCustodyWrite(prompt) {
         ? {
             label: 'Auto-approve',
             value: auto.wrap,
-            info: `${model.name} writes files without asking while Freedom Agent is in control. Turn it off in its settings.`,
+            info: `${model.name} ${write.autoApprove === 'copy' ? 'copies' : 'adds'} files without asking while Freedom Agent is in control. Turn it off in its settings.`,
             infoLabel: 'About auto-approve',
             test: 'dapp-custody-auto-row',
           }
@@ -1064,7 +1059,7 @@ function showCustodyWrite(prompt) {
 /** SPEC §9.2: the first safe read of a document on a tab Freedom Agent holds. */
 function showCustodySafeRead(prompt) {
   const { model } = prompt;
-  fillHeader(model, { title: 'Safe read', sub: 'wants to read its Safe', prompt: true });
+  fillHeader(model, { title: 'Safe read', sub: 'wants to read its Safe', tags: ['version'] });
   const strong = el('b', null, 'while the tab is under Freedom Agent control');
   setBody([
     ...kvTable(
@@ -1129,7 +1124,11 @@ function factValue(fact) {
 function showPerCall(prompt) {
   const { model } = prompt;
   const call = model.perCall;
-  fillHeader(model, { title: call.title || 'Confirm', sub: call.wants || null, prompt: true });
+  fillHeader(model, {
+    title: call.title || 'Confirm',
+    sub: call.wants || null,
+    tags: ['version'],
+  });
   const auto = call.autoApprove
     ? toggle({ on: false, label: 'Auto-approve', test: 'dapp-percall-auto' })
     : null;
@@ -1272,9 +1271,9 @@ function showUpdateNotice(key, model) {
   fillHeader(model, { title: 'Update', sub: 'was updated', tags: ['signing'] });
   const signing = el('span', 'dapps-kv-ok');
   if (!model.signing.to) signing.textContent = 'Not signed';
-  else if (model.signing.rotated) signing.textContent = 'New key, endorsed by the previous';
   else {
-    signing.textContent = 'Same key';
+    // A rotated key was endorsed by the previous one: signed, like the same key.
+    signing.textContent = model.signing.rotated ? 'New key, signed' : 'Same key';
     signing.appendChild(icon(ICONS.check, { strokeWidth: 1.5 }));
   }
   const build = el('span', 'dapps-copyv');
@@ -1523,7 +1522,6 @@ export function initDappsUi() {
     tags: document.getElementById('dapp-sheet-tags'),
     icon: document.getElementById('dapp-sheet-icon'),
     name: document.getElementById('dapp-sheet-name'),
-    nameVersion: document.getElementById('dapp-sheet-name-version'),
     devTag: document.getElementById('dapp-sheet-dev'),
     sub: document.getElementById('dapp-sheet-sub'),
     body: document.getElementById('dapp-sheet-body'),
