@@ -1207,6 +1207,12 @@ Kubo, and the wallet connection with a seeded vault. `--network` adds the
 mainnet web3 case. A missing prerequisite skips its stage with the reason;
 the summary lands in `test-results/dapps-suite.md`.
 
+By hand, `npm run guide:dapps` opens the test guide (`test-dapps/README.md`).
+Its **All surfaces** page (`test-dapps/guide/surfaces.html`) lists every
+screen, prompt and state of this UI as one line each, with the link or the
+few buttons that show it; a unit test keeps it in step with the guide's
+inventory and with the banner's thirteen states.
+
 ## Not done yet
 
 - Live origin checks all pass: `ipfs://`, `ipns://` and the ipns update

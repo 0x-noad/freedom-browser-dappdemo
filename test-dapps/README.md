@@ -98,12 +98,33 @@ Ctrl-C to end. A first Swarm run downloads Bee (`_tools/fetch-bee.js`).
   and state; `_tools/guide/guide.test.js` fails when one has no step, when a
   fixture is linked from none, or when the chrome gains a prompt kind.
 
+- **All surfaces** (`guide/surfaces.html`, linked from the top of the guide,
+  or `http://guide.localhost:8768/surfaces.html`) is the same ground as one
+  list for looking, without the steps: a line per screen, prompt and state,
+  with the fewest presses that show it and one sentence of what should
+  appear. A page is one link. A prompt or a sheet is a link that opens its
+  fixture on the call that raises it (`#run=<id>` below); these links all
+  lead into one tab, loaded afresh each time, so a sheet left waiting goes
+  with its page instead of holding back the next one. What needs
+  preparing first (the identity locked, an allowance of 1 KB, another
+  manifest, the Agent holding the tab) is numbered buttons in order, each one
+  call of the launcher, with its error beside it when it fails; **Reset** at
+  the end undoes them. `guide/surfaces.js` is the list as data, and
+  `_tools/guide/surfaces.test.js` fails when a `UI_INVENTORY` key has neither
+  a line nor a stated reason for having none, when one of the banner's
+  thirteen states has no line, or when a line names a button or an action
+  that does not exist.
+
 Fixtures that exist for the guide: `prompts/` (one button per prompt, delayed
 ones for background tabs, no icon, the longest texts, a provider Freedom
 lacks; also published to the local Swarm), `reader/` (a second dapp holding
 `files:read`), `changing/` and `signed/` (manifests the guide switches),
 `wallet/` (the wallet beside the specification). `_common/lab.js` is the
-button harness they share.
+button harness they share. A button with an id can be pressed from the
+address: `http://prompts.localhost:8768/#run=req-all` presses **Request
+everything** once the page has loaded, `#run=<id>,<id>` several in order,
+each after the one before it has its answer, and `#mark=<id>` only outlines
+one, for the storage prompt, which follows a press of the person's own.
 
 Not reachable by hand in this revision: the wider-scope row (no capability
 carries a scope), the "experimental" tag (no provider is), a damaged store,

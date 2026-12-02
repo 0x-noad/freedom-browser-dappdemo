@@ -12,6 +12,7 @@
   if (d && window.lab) {
     window.lab.group('Access', [
       { label: 'Request', id: 'req', run: () => d.requestCapabilities({ capabilities: [{ id: 'safe:store' }, { id: 'files:own' }] }).then((g) => g.capabilities.map((c) => c.id).join(', ')) },
+      { label: 'Request one more', id: 'req-more', hint: 'Gives files:own up first, so a sheet shows whatever it holds', run: () => window.lab.again(d, ['safe:store', 'files:own']).then((g) => g.capabilities.map((c) => c.id).join(', ')) },
     ]);
     window.lab.group('Data to hold over a signing-key change', [
       { label: 'Store a value and two files', id: 'store', run: async () => {

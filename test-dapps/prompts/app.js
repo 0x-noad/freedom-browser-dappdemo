@@ -1,5 +1,10 @@
 // Prompt lab: every prompt SPEC.md §10.2 names, one button each. What the
 // browser shows is the test; the log below says what the dapp was told.
+//
+// Every button has an id, and `#run=<id>` in the address presses it once the
+// page has loaded (`#run=<id>,<id>` one after the other; _common/lab.js), so
+// the guide's surfaces.html can open the lab on the call that raises a prompt.
+// The ids are named there and in _tools/guide/surfaces.test.js: keep them.
 (function () {
   const dapp = window.dapp;
   const { group, line } = window.lab;
@@ -36,6 +41,7 @@
     },
     {
       label: 'Request files and safe',
+      id: 'req-files-safe',
       run: () => dapp.requestCapabilities(ids(['files:own', 'safe:store'])).then(held),
     },
     {
@@ -44,13 +50,21 @@
       run: () => dapp.requestCapabilities(ids(ALL)).then(held),
     },
     {
+      label: 'Request one more',
+      id: 'req-more',
+      hint: 'Gives its last permission up first, so a sheet shows whatever it holds',
+      run: () => window.lab.again(dapp, ALL).then(held),
+    },
+    {
       label: 'Request in 5 s',
+      id: 'req-later',
       delay: 5,
       hint: 'Press, then switch to another tab',
       run: () => dapp.requestCapabilities(ids(['files:own', 'files:read'])).then(held),
     },
     {
       label: 'Request twice at once',
+      id: 'req-twice',
       hint: 'The second is refused while the first sheet is open',
       run: async () => {
         const first = dapp.requestCapabilities(ids(['files:own', 'files:read']));
@@ -64,14 +78,16 @@
     },
     {
       label: 'Request something not in the manifest',
+      id: 'req-unknown',
       run: () => dapp.requestCapabilities(ids(['files:delete-everything'])).then(held),
     },
     {
       label: 'Give everything up',
+      id: 'relinquish',
       hint: 'dapp_relinquish',
       run: () => dapp.relinquish().then(() => 'relinquished'),
     },
-    { label: 'What do I hold?', run: () => dapp.getCapabilities().then(held) },
+    { label: 'What do I hold?', id: 'held', run: () => dapp.getCapabilities().then(held) },
   ]);
 
   group('Safe', [
@@ -83,6 +99,7 @@
     },
     {
       label: 'Set bytes',
+      id: 'safe-bytes',
       run: () => dapp.safe.set({ key: 'keys/secret', value: new Uint8Array([1, 2, 3, 4]) }),
     },
     {
@@ -92,12 +109,13 @@
     },
     {
       label: 'Read in 5 s',
+      id: 'safe-get-later',
       delay: 5,
       hint: 'Lock the identity, press, then switch tabs',
       run: () => dapp.safe.get({ key: 'note' }).then((r) => r?.value ?? 'nothing there'),
     },
-    { label: 'Delete the value', run: () => dapp.safe.delete({ key: 'note' }) },
-    { label: 'Usage', run: () => dapp.safe.getQuota() },
+    { label: 'Delete the value', id: 'safe-delete', run: () => dapp.safe.delete({ key: 'note' }) },
+    { label: 'Usage', id: 'safe-usage', run: () => dapp.safe.getQuota() },
   ]);
 
   const S = window.dappSeed;
@@ -114,32 +132,46 @@
     },
     {
       label: 'Write a private text',
+      id: 'file-private',
       run: write('diary.txt', S.text('Only for this dapp.\n', 'text/plain'), 'private'),
     },
-    { label: 'Write a picture', run: write('picture.png', S.png(800, 450, 210, 'lab'), 'shared') },
+    {
+      label: 'Write a picture',
+      id: 'file-picture',
+      run: write('picture.png', S.png(800, 450, 210, 'lab'), 'shared'),
+    },
     {
       label: 'Rename hello.txt',
+      id: 'file-rename',
       run: () => dapp.files.rename({ from: 'hello.txt', to: 'hello-again.txt' }),
     },
     {
       label: 'Copy the diary',
+      id: 'file-copy',
       run: () => dapp.files.copy({ from: { name: 'diary.txt' }, to: { name: 'diary-copy.txt' } }),
     },
     {
       label: 'Share the diary',
+      id: 'file-share',
       run: () => dapp.files.setVisibility({ name: 'diary.txt', visibility: 'shared' }),
     },
     {
       label: 'Make the diary private',
+      id: 'file-unshare',
       run: () => dapp.files.setVisibility({ name: 'diary.txt', visibility: 'private' }),
     },
     {
       label: 'Record a publication',
+      id: 'file-publication',
       hint: 'A dapp-reported Swarm reference on picture.png',
       run: () =>
         dapp.files.setPublication({ name: 'picture.png', provider: 'swarm', ref: 'ab'.repeat(32) }),
     },
-    { label: 'Delete the diary', run: () => dapp.files.delete({ name: 'diary.txt' }) },
+    {
+      label: 'Delete the diary',
+      id: 'file-delete',
+      run: () => dapp.files.delete({ name: 'diary.txt' }),
+    },
     {
       label: 'Write over the allowance',
       id: 'file-big',
@@ -148,6 +180,7 @@
     },
     {
       label: 'Write over it in 5 s',
+      id: 'file-big-later',
       delay: 5,
       run: write('big-later.bin', S.bin(64 * 1024), 'private'),
     },
@@ -156,20 +189,44 @@
   const swarm = window.swarm;
   if (swarm) {
     group('Swarm', [
-      { label: 'Connect', run: () => swarm.requestAccess() },
+      { label: 'Connect', id: 'swarm-connect', run: () => swarm.requestAccess() },
       {
         label: 'Publish',
         id: 'swarm-publish',
         run: () =>
           swarm.publishData({ data: `prompt lab ${Date.now()}`, contentType: 'text/plain' }),
       },
-      { label: 'Create a feed', run: () => swarm.createFeed({ name: 'prompt-lab' }) },
+      {
+        label: 'Publish files',
+        id: 'swarm-files',
+        run: () => {
+          const enc = new TextEncoder();
+          return swarm.publishFiles({
+            files: [
+              {
+                path: 'index.html',
+                bytes: enc.encode(`<!doctype html><title>Prompt lab</title><p>${Date.now()}</p>`),
+                contentType: 'text/html',
+              },
+              { path: 'notes/a.txt', bytes: enc.encode('a'), contentType: 'text/plain' },
+            ],
+            indexDocument: 'index.html',
+          });
+        },
+      },
+      {
+        label: 'Create a feed',
+        id: 'swarm-feed-create',
+        run: () => swarm.createFeed({ name: 'prompt-lab' }),
+      },
       {
         label: 'Write to the feed',
+        id: 'swarm-feed-write',
         run: () => swarm.writeFeedEntry({ name: 'prompt-lab', data: `entry ${Date.now()}` }),
       },
       {
         label: 'Sign a chunk',
+        id: 'swarm-chunk',
         run: () =>
           swarm.writeSingleOwnerChunk({
             identifier: [...crypto.getRandomValues(new Uint8Array(32))]
@@ -180,6 +237,7 @@
       },
       {
         label: 'Send a message',
+        id: 'swarm-message',
         run: () => swarm.sendGsoc({ topic: 'prompt-lab/messages', data: 'ping' }),
       },
     ]);
@@ -187,11 +245,20 @@
   const radicle = window.radicle;
   if (radicle) {
     group('Radicle', [
-      { label: 'Connect', run: () => radicle.requestAccess() },
-      { label: 'Seed the test repository', run: async () => radicle.seed({ rid: await rid }) },
-      { label: 'Stop seeding it', run: async () => radicle.unseed({ rid: await rid }) },
+      { label: 'Connect', id: 'radicle-connect', run: () => radicle.requestAccess() },
+      {
+        label: 'Seed the test repository',
+        id: 'radicle-seed',
+        run: async () => radicle.seed({ rid: await rid }),
+      },
+      {
+        label: 'Stop seeding it',
+        id: 'radicle-unseed',
+        run: async () => radicle.unseed({ rid: await rid }),
+      },
       {
         label: 'Open an issue',
+        id: 'radicle-issue',
         run: async () =>
           radicle.createIssue({
             rid: await rid,

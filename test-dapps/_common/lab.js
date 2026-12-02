@@ -7,7 +7,17 @@
 //
 // `delay: 5` starts the call five seconds after the press, so there is time
 // to switch to another tab.
+//
+// The address can press for the person, so a list of surfaces (the guide's
+// surfaces.html) opens a fixture on the call that raises one:
+//   #run=<id>[,<id>…]   presses those buttons once the page has loaded, each
+//                       after the one before it has its answer
+//   #mark=<id>          outlines a button and scrolls to it, for a call the
+//                       browser only asks about after a press of the person's
+//                       own (the storage prompt, providers/files.md §8.8)
+// Only a button given an `id` can be named.
 (function () {
+  const byId = new Map();
   const line = (text, cls) => {
     const log = document.querySelector('#log');
     const p = document.createElement('p');
@@ -52,7 +62,10 @@
       const b = document.createElement('button');
       b.textContent = action.label;
       if (action.hint) b.title = action.hint;
-      if (action.id) b.id = action.id;
+      if (action.id) {
+        b.id = action.id;
+        byId.set(action.id, action);
+      }
       b.onclick = () => run(action);
       row.appendChild(b);
     }
@@ -60,5 +73,42 @@
     document.querySelector('#groups').appendChild(box);
   }
 
-  window.lab = { group, line, show, error };
+  /**
+   * Asks for `ids` so that a sheet shows whatever is held: a request for
+   * exactly what is held is answered without one, so the last of them is
+   * given up first.
+   */
+  async function again(dapp, ids) {
+    const last = ids[ids.length - 1];
+    const now = await dapp.getCapabilities();
+    if (now.capabilities.some((c) => c.id === last))
+      await dapp.relinquish({ capabilities: [last] });
+    return dapp.requestCapabilities({ capabilities: ids.map((id) => ({ id })) });
+  }
+
+  const named = (name) =>
+    (new URLSearchParams(location.hash.slice(1)).get(name) || '').split(',').filter(Boolean);
+
+  async function fromAddress() {
+    for (const id of named('mark')) {
+      const b = byId.has(id) && document.getElementById(id);
+      if (!b) {
+        line(`#mark=${id}: no such button here`, 'fail');
+        continue;
+      }
+      b.style.outline = '3px solid #f97316';
+      b.style.outlineOffset = '3px';
+      b.scrollIntoView({ block: 'center' });
+      line(`Press “${byId.get(id).label}”, the outlined button`, 'wait');
+    }
+    for (const id of named('run')) {
+      if (byId.has(id)) await run(byId.get(id));
+      else line(`#run=${id}: no such button here`, 'fail');
+    }
+  }
+  // Every fixture builds its groups while the page is parsed.
+  window.addEventListener('load', fromAddress);
+  window.addEventListener('hashchange', fromAddress);
+
+  window.lab = { group, line, show, error, again };
 })();
