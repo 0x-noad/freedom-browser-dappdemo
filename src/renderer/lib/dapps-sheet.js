@@ -411,19 +411,22 @@ const counted = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
 /**
  * The Remove dApp checklist (§8.4): one table whose first row names the
- * action, then a row per thing deleted, laid out provider tag (set in a
- * little), figures on the right, checkbox. What always goes with the dApp is
- * ticked and locked; the rest is
- * the user's choice.
+ * action, with an (i) saying what goes by default; under one divider, a row
+ * per thing deleted, set in a little on both sides: provider tag, figures on
+ * the right, checkbox. What always goes with the dApp is ticked and locked;
+ * the rest is the user's choice.
  */
 export function removeTable(rows, { format }) {
   const table = el('div', 'dapps-kv dapps-remove');
   table.dataset.test = 'dapp-remove-table';
   const action = el('div', 'dapps-kv-row action');
-  action.append(
-    el('span', 'dapps-kv-label', 'Action'),
-    el('span', 'dapps-kv-value', 'Delete dApp & data')
+  const about = infoPair(
+    'Private files and Safe entries are deleted by default; choose what else to delete from below.',
+    'About this action'
   );
+  const value = el('span', 'dapps-kv-value', 'Delete dApp & data');
+  value.appendChild(about.button);
+  action.append(el('span', 'dapps-kv-label', 'Action'), value, about.note);
   table.appendChild(action);
   for (const row of rows) {
     const line = el('label', 'dapps-kv-row dapps-remove-row');

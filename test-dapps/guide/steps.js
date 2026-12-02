@@ -69,8 +69,8 @@
     'prompt.consent-note': 'the standing note on a sheet, dismissed with its X',
     'prompt.consent-decline': 'Decline, and the refusals after it',
     'prompt.consent-ungrantable': 'a row tagged Other, its toggle locked',
-    'prompt.consent-signed': 'a signed dApp: no warning',
-    'prompt.consent-unsigned': 'the unsigned warning',
+    'prompt.consent-signed': 'the signed tag',
+    'prompt.consent-unsigned': 'the unsigned tag and warning',
     'prompt.consent-needs-newer': 'the Requires Freedom marker',
     'prompt.consent-raw-key': 'a raw key, cut short, with a copy button',
     'prompt.consent-back': 'Back keeps the request waiting',
@@ -269,7 +269,7 @@
             'Press the X of the blue note, then bring it back with **Restore** under Settings in the pane.',
           ],
           see: [
-            'The sheet is titled “Add dApp”. Its header: the icon, the name with the version tag and a yellow **DEV** tag on the same row, then the key `dev:prompts:…` with a copy button. No signing tag: the warning box says “Not signed by its author”.',
+            'The sheet is titled “Add dApp”. Its header: the icon, the name with a yellow **DEV** tag, under it the version tag and a red **unsigned** tag, then the key `dev:prompts:…` with a copy button.',
             'The description in quotes behind a bar, as the dApp’s own words.',
             '“Requested permissions”: nine rows, each tagged with its provider’s icon and name, its toggle on, its reason in quotes beneath.',
             'Each (i) opens a blue note under its row; no row has anything else to tick: no always-allow, and no postage line under the list.',
@@ -384,7 +384,7 @@
             'Press **Request**, look, then **Add**.',
             'Press **Store a value and two files** for later.',
           ],
-          see: ['No warning box, and no signing tag in the header.'],
+          see: ['A green **signed** tag under the name, beside the version, and no warning box.'],
         },
         {
           id: 'sheet-ungrantable',
@@ -1240,7 +1240,7 @@
           ],
           see: [
             'The banner and the label are red: “Error reading this dApp”, with no other line and no arrow button; its three icon buttons still work.',
-            'The label opens the notice, titled “Update failed”, “has an update that can’t be read…” under the name: a red box “This dApp was updated, but the new build has no manifest, so Freedom can’t check it. The dApp is blocked until its author publishes a valid build.”, then Action “Update dApp (failed)”, Version “→ unknown”, Build, Permissions “kept, unused” and Auto-approve “turned off”.',
+            'The label opens the notice, titled “Update failed”, “has an update that can’t be read…” under the name: a red box “This dApp was updated, but the new build has no manifest. The dApp is blocked until its author publishes a valid build.”, then Action “Update dApp (failed)”, Version “→ unknown”, Build, Permissions “kept, unused” and Auto-approve “turned off”.',
             '**Settings ↗** opens the dApp’s details page in a new tab, which says above Permissions that the current build has no valid manifest; **Dismiss** closes the notice. The tile’s dot is red, “Error reading this dApp”.',
             'Calls fail with `4100 no_manifest`.',
           ],
@@ -1288,7 +1288,7 @@
           ],
           do: ['Reload, **Review**, **OK**.'],
           see: [
-            'Signing reads “Same key” with a green check, and there is no warning box.',
+            'Signing reads “Same key” with a green check, the header tag is **signed**, and there is no warning box.',
           ],
         },
         {
@@ -1305,7 +1305,7 @@
           ],
           do: ['Reload, **Review**, **OK**.'],
           see: [
-            'An ordinary notice whose Signing row reads “New key, signed” with a green check.',
+            'An ordinary notice whose Signing row reads “New key, signed” with a green check; the tag says “signed”.',
           ],
         },
         {
@@ -1372,7 +1372,7 @@
           ],
           do: ['Reload, **Review**, look. Press **Re-add…** if you want to go on with it.'],
           see: [
-            'The same warning as for another key; once re-added, the sheet carries the warning box.',
+            'The same warning as for another key; once re-added, the sheet carries the **unsigned** tag and the warning box.',
             'The second action changes nothing while the warning waits: it stays until it is answered.',
           ],
         },
@@ -1817,7 +1817,7 @@
             'Press the red **Remove** on “Remove this dApp”, look at the sheet in the pane, then **Remove** with the shared files kept.',
           ],
           see: [
-            'The sheet is titled “Remove dApp” and names the dApp. One table: Action “Delete dApp & data”, then a row per thing deleted, each with its provider’s tag, its figures and a checkbox: Safe keys and private files ticked and locked, its shared files unticked.',
+            'The sheet is titled “Remove dApp” and names the dApp. One table: Action “Delete dApp & data” with an (i), one divider, then a row per thing deleted, set in a little with no lines between, each with its provider’s tag, its figures and a checkbox: Safe keys and private files ticked and locked, its shared files unticked.',
             'An amber box: “Deleted data cannot be recovered. Make sure to export any important data from this dApp’s details page before continuing.” **Cancel** and a red-outlined **Remove**.',
             'The launcher opens without the tile; its shared files are still in the explorer.',
           ],

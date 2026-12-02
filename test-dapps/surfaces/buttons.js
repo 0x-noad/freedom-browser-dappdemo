@@ -275,7 +275,7 @@
         {
           id: 'sheet-add',
           label: 'Add dApp',
-          see: 'The first sheet: “Add dApp”, the version tag beside the name, eight rows under Requested permissions, each with a provider tag and a toggle that is on, (i) on the Files, Swarm publish and Radicle rows, the standing note, Decline and Add.',
+          see: 'The first sheet: “Add dApp”, the version and signed tags under the name, eight rows under Requested permissions, each with a provider tag and a toggle that is on, (i) on the Files, Swarm publish and Radicle rows, the standing note, Decline and Add.',
           covers: [
             'prompt.consent',
             'prompt.consent-signed',
@@ -296,14 +296,14 @@
           'sheet-unsigned',
           'Add dApp: unsigned',
           'unsigned',
-          'The first sheet with the warning “Not signed by its author”; no signing tag in the header.',
+          'The first sheet with the unsigned tag and the warning “Not signed by its author”.',
           ['prompt.consent-unsigned']
         ),
         edge(
           'sheet-signed',
           'Add dApp: signed',
           'signed',
-          'The first sheet with no warning and no signing tag in the header.',
+          'The first sheet with the signed tag and no warning.',
           ['prompt.consent-signed']
         ),
         edge(

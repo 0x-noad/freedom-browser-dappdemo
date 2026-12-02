@@ -390,7 +390,7 @@ describe('the parts of a dApps sheet', () => {
     );
     const rows = table.querySelectorAll('.dapps-kv-row');
     expect(rows.map((r) => r.textContent)).toEqual([
-      'ActionDelete dApp & data',
+      'ActionDelete dApp & dataiPrivate files and Safe entries are deleted by default; choose what else to delete from below.',
       'Safe14 keys1.2 MB',
       'Files1 private file60 MB',
       'FilesPrevious build2 MB',

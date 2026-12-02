@@ -585,12 +585,31 @@ function versionTag(model) {
 }
 
 /**
- * The sheet's header: the dApp's icon beside two rows, its name with its
- * version tag (and the DEV tag, for a `dev:` dApp) and its key with a copy
- * button; then, on a row of its own, one line in italics saying what this
- * sheet is about, trailing off into the sheet ("wants to write a file…").
- * The name is cut short before a tag leaves its row. The signing state is
- * never a tag here: the sheets that name it do so in their body.
+ * Whether the header says signed. A notice about a build that cannot be
+ * read speaks for the dApp as it was added; one about a key the previous
+ * key did not endorse is unsigned, as its Signing row says.
+ */
+function headerSigned(model) {
+  if (model.kind === 'key-change') return false;
+  if (model.kind === 'missing' || model.kind === 'invalid') return Boolean(model.signing?.from);
+  return isSigned(model);
+}
+
+/** SPEC §4.6, §6.5: the header names the signing state; unsigned is a warning. */
+function signingTag(model) {
+  const signed = headerSigned(model);
+  const t = el('span', 'dapps-tag', signed ? 'signed' : 'unsigned');
+  t.dataset.kind = signed ? 'signed' : 'unsigned';
+  t.dataset.test = 'dapp-sheet-signing';
+  return t;
+}
+
+/**
+ * The sheet's header: the dApp's icon beside three close rows, its name
+ * (with the DEV tag, for a `dev:` dApp), its version and signing tags, and
+ * its key with a copy button; then, on a row of its own, one line in italics
+ * saying what this sheet is about, trailing off into the sheet ("wants to
+ * write a file…").
  */
 function fillHeader(model, { title, sub = null }) {
   approveBlocked = false;
@@ -603,9 +622,7 @@ function fillHeader(model, { title, sub = null }) {
   els.sub.textContent = sub ? `${sub}…` : '';
   els.sub.hidden = !sub;
   fillKey(model.key);
-  const version = versionTag(model);
-  els.tags.replaceChildren(...(version ? [version] : []));
-  els.tags.hidden = !version;
+  els.tags.replaceChildren(...[versionTag(model), signingTag(model)].filter(Boolean));
   els.after.replaceChildren();
 }
 
@@ -1027,7 +1044,12 @@ function showCustodyWrite(prompt) {
         ? {
             label: 'Auto-approve',
             value: auto.wrap,
-            info: `${model.name} ${write.autoApprove === 'copy' ? 'copies' : 'adds'} files without asking while Freedom Agent is in control. Turn it off in its settings.`,
+            info: [
+              el('em', null, model.name),
+              document.createTextNode(
+                ` ${write.autoApprove === 'copy' ? 'copies' : 'adds'} files without asking while Freedom Agent is in control. Turn it off in its settings.`
+              ),
+            ],
             infoLabel: 'About auto-approve',
             test: 'dapp-custody-auto-row',
           }
@@ -1348,7 +1370,7 @@ function showErrorNotice(key, model) {
   const invalid = model.kind === 'invalid';
   setBody([
     warnBox(
-      `This dApp was updated, but ${invalid ? 'the new build’s manifest is invalid' : 'the new build has no manifest'}, so Freedom can’t check it. The dApp is blocked until its author publishes a valid build.`,
+      `This dApp was updated, but ${invalid ? 'the new build’s manifest is invalid' : 'the new build has no manifest'}. The dApp is blocked until its author publishes a valid build.`,
       { kind: 'red', test: 'dapp-notice-error' }
     ),
     ...updateFacts(model, {

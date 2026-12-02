@@ -835,8 +835,9 @@ button.dapps-tile:hover {
   padding: 16px 14px;
 }
 
-/* The header: the icon centred beside the name (with its tags) and the key;
-   under them, on its own row behind a hooked bullet, what the sheet is about. */
+/* The header: the icon beside three close rows, the name, its tags and the
+   key; under them, on its own row behind a hooked bullet, what the sheet is
+   about. */
 .dapps-who {
   display: flex;
   flex-direction: column;
@@ -855,21 +856,21 @@ button.dapps-tile:hover {
 }
 
 .dapps-who .dapps-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  font-size: 20px;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  font-size: 26px;
   font-weight: 600;
 }
 
 .dapps-who-text {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
 }
 
-/* The tags never leave the name's row: the name is cut short instead. */
+/* The DEV tag never leaves the name's row: the name is cut short instead. */
 .dapps-who-name {
   display: flex;
   align-items: center;
@@ -889,7 +890,7 @@ button.dapps-tile:hover {
 
 .dapps-who-name .dapps-dev-tag {
   flex: none;
-  margin-left: 4px;
+  margin-left: 6px;
 }
 
 .dapps-who-sub {
@@ -927,12 +928,10 @@ button.dapps-tile:hover {
   white-space: nowrap;
 }
 
-/* The header's tags, on the name's line. */
+/* The header's tags, on their own row between the name and the key. */
 .dapps-tags {
-  display: inline-flex;
-  flex: none;
+  display: flex;
   gap: 4px;
-  margin-left: 6px;
   font-weight: 400;
 }
 
@@ -1536,12 +1535,33 @@ button.dapps-tile:hover {
 }
 
 /* Remove dApp (§8.4): provider tag set in a little, figures and checkbox on the right. */
+/* The checkbox rows: set in on both sides, one divider above the first
+   (under the Action row) and none between them. */
 .dapps-remove-row {
   display: grid;
   grid-template-columns: 82px minmax(0, 1fr) 15px;
   align-items: center;
   gap: 10px;
+  padding: 7px 8px;
   cursor: pointer;
+}
+
+/* The action and its (i) stay on one line. */
+.dapps-remove .dapps-kv-row.action .dapps-kv-value {
+  max-width: none;
+  white-space: nowrap;
+}
+
+.dapps-remove-row + .dapps-remove-row {
+  border-top: 0;
+}
+
+.dapps-remove-row:nth-child(2) {
+  padding-top: 12px;
+}
+
+.dapps-remove-row:last-child {
+  padding-bottom: 12px;
 }
 
 .dapps-remove-row.locked {
@@ -1550,7 +1570,6 @@ button.dapps-tile:hover {
 
 .dapps-remove-provider {
   display: inline-flex;
-  padding-left: 8px;
 }
 
 .dapps-remove-what {

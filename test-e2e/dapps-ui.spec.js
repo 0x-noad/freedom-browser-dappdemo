@@ -517,7 +517,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(window.locator('#dapp-sheet-name')).toHaveText('Files check');
   await expect(window.locator('#dapp-sheet-key')).toHaveText(key);
   await expect(window.locator('[data-test="dapp-remove-table"] .dapps-kv-row')).toHaveText([
-    'ActionDelete dApp & data',
+    /^ActionDelete dApp & datai/,
     'Safe0 keys0 B',
     'Files1 private file2.9 KB',
     'Files1 shared file7 B',
