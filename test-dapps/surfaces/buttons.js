@@ -423,7 +423,7 @@
           'prompt-agent-file',
           'Agent: write a file',
           'file-shared',
-          '“Write a file”: Provider, Action with “*with Freedom Agent in control” under it, File, Type, Size, Visibility and the content. Reject is 4100 agent_custody.',
+          '“Write a file”: Provider, Action with “*with Freedom Agent in control” under it, File, Type, Size, Visibility, Auto-approve (off) and the content. Reject is 4100 agent_custody. Allow with Auto-approve on and the next write is not asked; “Everything back to the starting point” turns it off.',
           ['prompt.custody-write']
         ),
         agent(
@@ -444,7 +444,7 @@
           'prompt-agent-publish',
           'Agent: publish',
           'swarm-publish',
-          'The publish prompt with the Agent tag and no Auto-approve row.',
+          'The publish prompt with “*with Freedom Agent in control” under its Action and no Auto-approve row.',
           ['prompt.per-call', 'prompt.per-call-swarm'],
           'swarm'
         ),

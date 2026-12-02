@@ -757,19 +757,22 @@
     tag.appendChild(providerTag(row.provider, row.providerName));
     const text = el('td', 't', row.label);
     const mid = el('td', 'mid');
-    if (row.alwaysAllowEligible)
-      mid.appendChild(
-        checkbox({
-          checked: row.on && row.alwaysAllow,
-          text: 'Auto-approve',
-          disabled: !row.on,
-          test: 'cap-auto',
-          onChange: async (on) => {
-            await api().dappsSetAlwaysAllow(d.key, row.id, on);
-            loadDetails();
-          },
-        })
-      );
+    if (row.alwaysAllowEligible) {
+      const auto = checkbox({
+        checked: row.on && row.alwaysAllow,
+        text: 'Auto-approve',
+        disabled: !row.on,
+        test: 'cap-auto',
+        onChange: async (on) => {
+          await api().dappsSetAlwaysAllow(d.key, row.id, on);
+          loadDetails();
+        },
+      });
+      // Files are written unasked anyway, except on a tab Freedom Agent holds.
+      if (row.id === 'files:own')
+        auto.title = 'File writes run without asking while Freedom Agent is in control';
+      mid.appendChild(auto);
+    }
     const sw = el('td', 'c');
     sw.appendChild(
       toggle({

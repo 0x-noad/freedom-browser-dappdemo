@@ -847,7 +847,7 @@ function consentRowFor(id, manifestRow, scope, held) {
     disclosure: other
       ? `The installed version of Freedom does not support the \`${provider || id}\` provider. As a result, this dApp may not work as intended.`
       : cap.mandatoryDisclosure || null,
-    alwaysAllowEligible: registry.alwaysAllowEligible(id),
+    alwaysAllowEligible: autoApproveEligible(id),
     held: Boolean(held),
     alwaysAllow: Boolean(held?.alwaysAllow),
     ungrantable: other,
@@ -2027,13 +2027,64 @@ async function custodySafeRead(guest, desc) {
   refuseDeclinedSafeRead(guest);
 }
 
-/** No write is answered by a grant on a tab Freedom Agent holds: each is shown, Allow runs that one. */
+// The one consent capability Auto-approve reaches, and the writes it covers:
+// a dapp's own file writes on a tab Freedom Agent holds. The user's call,
+// against §9.2 (every write on such a tab is shown); kept on the grant row
+// as always-allow is, so whatever withdraws that withdraws this.
+const AGENT_WRITE_AUTO = 'files:own';
+const AGENT_AUTO_WRITES = new Set(['write', 'writeJson']);
+
+/** Whether Auto-approve can be set for a capability: the registry's eligible rows, and the Agent's file writes. */
+function autoApproveEligible(id) {
+  return registry.alwaysAllowEligible(id) || id === AGENT_WRITE_AUTO;
+}
+
+/**
+ * Turns Auto-approve on for a capability a prompt was allowed with it
+ * switched on. It widens (§6.11): the unlock prompt follows when the vault is
+ * locked; dismissed, the call still runs this once and the setting stays off.
+ */
+async function autoApproveFromPrompt(guest, desc, id) {
+  const { key } = desc;
+  try {
+    await requireUnlock(guest, desc);
+  } catch (err) {
+    if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
+    return false;
+  }
+  const row = grants.heldRow(key, id);
+  if (!row) return false;
+  const was = Boolean(row.alwaysAllow);
+  grants.setAlwaysAllow(key, id, true);
+  shipped.projectAlwaysAllow(key, id, true);
+  if (!was) logChange('always-allow', key, { detail: { id, on: true, prompt: true } });
+  emitCapabilitiesChanged(key);
+  broadcastChanged(key);
+  return true;
+}
+
+/**
+ * A write on a tab Freedom Agent holds: shown, and Allow runs that one. A
+ * file write offers **Auto-approve**, off by default; once it is on for the
+ * dapp, its file writes on such a tab run unasked. Resolves `{ auto: true }`
+ * for a write Auto-approve answered.
+ */
 async function custodyWrite(guest, desc, write) {
-  if (!isAgentPage(guest)) return;
+  if (!isAgentPage(guest)) return {};
   const off = agentControlRefusal(guest, desc.key);
   if (off) throw off;
-  const answer = await promptInTurn(guest, 'custody-write', custodyModel(guest, desc, { write }));
+  const row =
+    write.provider === 'files' && AGENT_AUTO_WRITES.has(write.action)
+      ? grants.heldRow(desc.key, AGENT_WRITE_AUTO)
+      : null;
+  if (row?.alwaysAllow) return { auto: true };
+  const model = custodyModel(guest, desc, {
+    write: row ? { ...write, autoApprove: true } : write,
+  });
+  const answer = await promptInTurn(guest, 'custody-write', model);
   if (answer?.outcome !== 'allow') throw E.unauthorized('agent_custody');
+  if (row && answer.autoApprove === true) await autoApproveFromPrompt(guest, desc, AGENT_WRITE_AUTO);
+  return {};
 }
 
 // ---------------------------------------------------------------------------
@@ -2137,30 +2188,10 @@ async function perCallPrompt(guest, desc, { provider, method, view, rid } = {}) 
   docState(guest);
   const answer = await promptInTurn(guest, 'per-call', model);
   if (answer?.outcome !== 'allow') throw E.userRejected('user_rejected');
-  let autoApprove = false;
-  if (eligible && answer.autoApprove === true) {
-    // Turning always-allow on widens (§6.11): the unlock prompt follows when
-    // the vault is locked. Dismissed, the call still runs this once and the
-    // setting stays off.
-    let open = true;
-    try {
-      await requireUnlock(guest, desc);
-    } catch (err) {
-      if (err instanceof DappError && err.data?.reason === 'navigated') throw err;
-      open = false;
-    }
-    const row = grants.heldRow(key, cap.id);
-    if (open && row) {
-      const was = Boolean(row.alwaysAllow);
-      grants.setAlwaysAllow(key, cap.id, true);
-      shipped.projectAlwaysAllow(key, cap.id, true);
-      if (!was)
-        logChange('always-allow', key, { detail: { id: cap.id, on: true, prompt: true } });
-      emitCapabilitiesChanged(key);
-      broadcastChanged(key);
-      autoApprove = true;
-    }
-  }
+  const autoApprove =
+    eligible && answer.autoApprove === true
+      ? await autoApproveFromPrompt(guest, desc, cap.id)
+      : false;
   return { approved: true, autoApprove };
 }
 
@@ -2404,7 +2435,11 @@ async function runFiles(guest, desc, method, p, s, base) {
         ...(size === null ? {} : { size }),
       });
   };
-  const write = (action, extra) => custodyWrite(guest, desc, { provider: 'files', action, ...extra });
+  const write = async (action, extra) => {
+    const { auto } = await custodyWrite(guest, desc, { provider: 'files', action, ...extra });
+    // The log says who answered: Auto-approve, not the user at a prompt.
+    if (auto && base) base.via = 'always-allow';
+  };
   const existed = (name) => {
     try {
       return Boolean(filesService.stat(ctx, { name }));
@@ -3540,7 +3575,7 @@ function registerDappsIpc(deps = {}) {
     return grants.getGrant(key);
   });
   surface('dapps:set-always-allow', async (event, { key, id, on } = {}) => {
-    if (!registry.alwaysAllowEligible(id)) return grants.getGrant(key);
+    if (!autoApproveEligible(id)) return grants.getGrant(key);
     if (on) {
       const gate = await gateWidening(event.sender, 'Turn on Auto-approve');
       if (gate) return refused(key, grants.getGrant(key), gate);

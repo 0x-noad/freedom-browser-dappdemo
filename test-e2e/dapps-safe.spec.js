@@ -413,7 +413,10 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
     'Typetext/plain',
     'Size20 B',
     'Visibilityprivate',
+    /^Auto-approvei/,
   ]);
+  const auto = window.locator('[data-test="dapp-custody-auto"]');
+  await expect(auto).not.toBeChecked();
   await expect(window.locator('#dapp-sheet-reject')).toHaveText('Reject');
   await expect(window.locator('#dapp-sheet-approve')).toHaveText('Allow');
   await expect(window.locator('[data-test="dapp-custody-content"]')).toHaveText(
@@ -437,8 +440,20 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
   );
   await expect(sheet).toBeVisible({ timeout: 10000 });
   await expect(facts).toContainText('Visibilityshared');
+  // Only a file write offers Auto-approve.
+  await expect(auto).toHaveCount(0);
   await window.locator('#dapp-sheet-approve').click();
   await outcome(window, url).toEqual({ ok: 'shared' });
+
+  // Allow with Auto-approve on: kept for the dApp, and its next write is not asked.
+  await call(window, url, write);
+  await expect(sheet).toBeVisible({ timeout: 10000 });
+  await auto.check({ force: true });
+  await window.locator('#dapp-sheet-approve').click();
+  await outcome(window, url).toEqual({ ok: 'note.txt' });
+  await call(window, url, write);
+  await outcome(window, url).toEqual({ ok: 'note.txt' });
+  await expect(sheet).toBeHidden();
 });
 
 test('Allow Freedom Agent control, off: on a tab the Agent holds the dApp is refused at once, with no prompt', async ({

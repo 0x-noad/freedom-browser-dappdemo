@@ -1837,6 +1837,37 @@ describe('Agent custody (SPEC.md §9.2)', () => {
     expect(promptsSent()).toEqual([]);
   });
 
+  test('a file write offers Auto-approve; Allow with it on keeps it for the dapp, and its file writes then run unasked', async () => {
+    const guest = await add();
+    const write = (name) => request(guest, 'files_write', { name, data: 'hello', type: 'text/plain' });
+    let pending = write('a.txt');
+    // Off by default: Allow alone runs that one write and sets nothing.
+    const first = await answerPrompt({ outcome: 'allow' });
+    expect(first.model.write).toMatchObject({ action: 'write', autoApprove: true });
+    expect((await pending).error).toBeUndefined();
+    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(false);
+    pending = write('b.txt');
+    await answerPrompt({ outcome: 'allow', autoApprove: true });
+    expect((await pending).error).toBeUndefined();
+    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(true);
+    expect(rowsOf('change').at(-1)).toMatchObject({
+      event: 'always-allow',
+      detail: { id: 'files:own', on: true, prompt: true },
+    });
+    // From here its file writes are not asked, and the log says who answered.
+    chromeSent.length = 0;
+    expect((await write('c.txt')).error).toBeUndefined();
+    expect((await request(guest, 'files_writeJson', { name: 'j.json', value: { a: 1 } })).error).toBeUndefined();
+    expect(promptsSent()).toEqual([]);
+    expect(logOf(KEY)[0]).toMatchObject({ action: 'files_writeJson', via: 'always-allow' });
+    // Every other change to a file still asks, with no Auto-approve to offer.
+    pending = request(guest, 'files_delete', { name: 'c.txt' });
+    const del = await answerPrompt({ outcome: 'allow' });
+    expect(del.kind).toBe('custody-write');
+    expect(del.model.write.autoApprove).toBeUndefined();
+    expect((await pending).error).toBeUndefined();
+  });
+
   test('a safe write shows its action and size, never the key or the value', async () => {
     const guest = await add();
     let pending = request(guest, 'safe_set', { key: 'the-key', json: '"the-value"' });
@@ -3260,10 +3291,12 @@ describe('the details page after the agreed mocks (stage 3)', () => {
   });
 
   test('Auto-approve is set and cleared from the page, for an eligible capability only', async () => {
-    await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
+    await addCore(guest, [{ id: 'files:own' }, { id: 'files:read' }, { id: 'swarm:publish' }]);
     const auto = (id, on) => handlers['dapps:set-always-allow']({ sender: win }, { key: KEY, id, on });
     expect(await permission('swarm:publish')).toMatchObject({ alwaysAllowEligible: true, alwaysAllow: false });
-    expect(await permission('files:own')).toMatchObject({ alwaysAllowEligible: false });
+    // The Agent's file writes are the one consent capability with it.
+    expect(await permission('files:own')).toMatchObject({ alwaysAllowEligible: true });
+    expect(await permission('files:read')).toMatchObject({ alwaysAllowEligible: false });
     await auto('swarm:publish', true);
     expect(await permission('swarm:publish')).toMatchObject({ alwaysAllow: true, on: true });
     expect(shipped.projectAlwaysAllow).toHaveBeenLastCalledWith(KEY, 'swarm:publish', true);
@@ -3280,9 +3313,11 @@ describe('the details page after the agreed mocks (stage 3)', () => {
       event: 'always-allow',
       detail: { id: 'swarm:publish', on: false },
     });
-    // A consent-tier capability has none to set.
+    // Any other consent-tier capability has none to set.
+    await auto('files:read', true);
+    expect(grants.heldRow(KEY, 'files:read').alwaysAllow).toBe(false);
     await auto('files:own', true);
-    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(false);
+    expect(grants.heldRow(KEY, 'files:own').alwaysAllow).toBe(true);
     // Switched off, the row's Auto-approve goes with the grant and stays off when it is granted again.
     await auto('swarm:publish', true);
     await handlers['dapps:set-capability']({ sender: win }, { key: KEY, id: 'swarm:publish', on: false });

@@ -986,7 +986,8 @@ const custodyActions = () => ({
 
 /**
  * SPEC §9.2: a write on a tab Freedom Agent holds. The prompt shows the
- * write's content; for the Safe the action and the size, never the key.
+ * write's content; for the Safe the action and the size, never the key. A
+ * file write also offers **Auto-approve** (main says when), off by default.
  */
 function showCustodyWrite(prompt) {
   const { model } = prompt;
@@ -998,6 +999,10 @@ function showCustodyWrite(prompt) {
     action: write.action,
   };
   fillHeader(model, { title: words.title, sub: words.sub, prompt: true });
+  // A file write offers Auto-approve, off; Allow with it on keeps it for the dApp.
+  const auto = write.autoApprove
+    ? toggle({ on: false, label: 'Auto-approve', test: 'dapp-custody-auto' })
+    : null;
   const facts = kvTable(
     [
       {
@@ -1026,6 +1031,15 @@ function showCustodyWrite(prompt) {
             { label: 'Visibility', value: write.mark ? el('code', null, write.mark) : null },
             { label: 'Publication', value: write.detail },
           ]),
+      auto
+        ? {
+            label: 'Auto-approve',
+            value: auto.wrap,
+            info: `${model.name} writes files without asking while Freedom Agent is in control. Turn it off in its settings.`,
+            infoLabel: 'About auto-approve',
+            test: 'dapp-custody-auto-row',
+          }
+        : null,
     ],
     { test: 'dapp-custody-write' }
   );
@@ -1037,7 +1051,13 @@ function showCustodyWrite(prompt) {
         })
       : [];
   setBody([...facts, ...content]);
-  setActions(custodyActions());
+  setActions({
+    ...custodyActions(),
+    approve: {
+      label: 'Allow',
+      onClick: () => answer({ outcome: 'allow', autoApprove: Boolean(auto?.input.checked) }),
+    },
+  });
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
