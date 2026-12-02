@@ -1363,6 +1363,10 @@ button.dapps-tile:hover {
 
 .dapps-copyv {
   gap: 2px;
+}
+
+/* The copy button's own padding sits past the row's edge, not the text's. */
+.dapps-copyv:has(.dapps-iconbtn) {
   margin-right: -4px;
 }
 
