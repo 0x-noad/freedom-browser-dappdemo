@@ -158,15 +158,6 @@
     return box;
   }
 
-  /**
-   * A further part of a terminal line, after its ` · `. The part stays in one
-   * piece: a line too long for the box breaks before the dot, never inside a
-   * date and time.
-   */
-  function termPart(text, cls = 'dlog-dim') {
-    return [document.createTextNode(' '), kit().el('span', `${cls} dp-tkeep`, `· ${text}`)];
-  }
-
   /** The actions that end a terminal line, as `[one | two]`. */
   function termActions(...links) {
     const { el } = kit();
@@ -596,66 +587,64 @@
         }
       )
     );
-    const feeds = swarm.feeds || [];
-    const history = swarm.publishHistory || [];
+    // Only what is on Swarm and can be acted on is listed: a feed once it
+    // points at something, a publish once it has a reference. A feed with
+    // nothing in it yet and a publish that failed are not lines of the tile
+    // (a failure is in the activity log, where it belongs).
+    const feeds = (swarm.feeds || []).filter((f) => f.reference && f.updatedAt);
+    const history = (swarm.publishHistory || []).filter(
+      (e) => e.reference && (!e.status || e.status === 'completed')
+    );
     if (!feeds.length && !history.length) return box;
-    const term = termBox('swarm-term');
-    for (const f of feeds) {
-      const row = el('div', 'dp-tline bullet');
-      row.dataset.test = 'swarm-feed';
-      row.appendChild(el('span', 'dlog-dim', 'feed '));
-      row.appendChild(
-        f.reference
-          ? termLink(f.name, { url: `bzz://${f.reference}/`, test: 'swarm-feed-link' })
-          : el('span', null, f.name)
-      );
-      row.append(
-        ...termPart(`index ${f.lastIndex ?? '-'}`),
-        ...termPart(f.updatedAt ? `updated ${fmtTime(f.updatedAt)}` : 'never updated')
-      );
-      term.appendChild(row);
-    }
-    for (const e of history) {
-      // One line, as a key of the Safe: the reference cut short and its size
-      // on the left, `[copy | view]` at the right edge. View opens it in a new tab.
-      const row = el('div', 'dp-pline');
-      row.dataset.test = 'swarm-publish';
-      const left = el('span', 'dp-pline-l');
-      if (e.reference) {
-        const ref = el('span', 'dp-ref', shorten(e.reference, 8, 4));
-        ref.title = e.reference;
-        ref.dataset.test = 'swarm-publish-ref';
-        left.appendChild(ref);
-      } else left.appendChild(el('span', 'dlog-dim', 'reference unavailable'));
-      left.append(
-        document.createTextNode('  '),
-        el('span', 'dlog-dim dp-tkeep', Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '-')
-      );
-      if (e.status && e.status !== 'completed') left.append(...termPart(e.status, 'dlog-bad'));
-      row.appendChild(left);
+    /** `[copy | view]` for a reference: copy puts it on the clipboard, view opens it in a new tab. */
+    const refActions = (reference, what) => {
+      const copy = termLink('copy', {
+        test: 'swarm-copy',
+        label: `Copy the ${what}`,
+        onClick: async () => {
+          try {
+            await api().copyText(String(reference));
+            copy.textContent = 'copied';
+            setTimeout(() => {
+              copy.textContent = 'copy';
+            }, 1200);
+          } catch {
+            /* the clipboard refused: the reference is whole in the line's title */
+          }
+        },
+      });
+      const view = termLink('view', { url: `bzz://${reference}/`, test: 'swarm-view' });
       const right = el('span', 'dp-pline-r');
-      if (e.reference) {
-        const copy = termLink('copy', {
-          test: 'swarm-publish-copy',
-          label: 'Copy the reference',
-          onClick: async () => {
-            try {
-              await api().copyText(String(e.reference));
-              copy.textContent = 'copied';
-              setTimeout(() => {
-                copy.textContent = 'copy';
-              }, 1200);
-            } catch {
-              /* the clipboard refused: the reference is whole in the line's title */
-            }
-          },
-        });
-        const view = termLink('view', { url: `bzz://${e.reference}/`, test: 'swarm-publish-link' });
-        right.appendChild(termActions(copy, view));
-      }
-      row.appendChild(right);
-      term.appendChild(row);
-    }
+      right.appendChild(termActions(copy, view));
+      return right;
+    };
+    /** One line: what it is on the left (a name or a short reference, then a muted word), its actions at the right edge. */
+    const refLine = (test, main, title, note, reference, what) => {
+      const row = el('div', 'dp-pline');
+      row.dataset.test = test;
+      const left = el('span', 'dp-pline-l');
+      const name = el('span', 'dp-ref', main);
+      name.title = title;
+      left.append(name, document.createTextNode('  '), el('span', 'dlog-dim dp-tkeep', note));
+      row.append(left, refActions(reference, what));
+      return row;
+    };
+    const term = termBox('swarm-term');
+    // A feed: its name and the word "feed"; view opens what it points at now.
+    for (const f of feeds)
+      term.appendChild(refLine('swarm-feed', f.name, `${f.name} · ${f.reference}`, 'feed', f.reference, 'feed’s address'));
+    // A publish: its reference cut short, and its size.
+    for (const e of history)
+      term.appendChild(
+        refLine(
+          'swarm-publish',
+          shorten(e.reference, 8, 4),
+          e.reference,
+          Number.isFinite(e.bytesSize) ? fmtBytes(e.bytesSize) : '-',
+          e.reference,
+          'reference'
+        )
+      );
     box.appendChild(term);
     return box;
   }
