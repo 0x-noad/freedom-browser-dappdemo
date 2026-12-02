@@ -438,6 +438,7 @@ describe('Agent custody and site auto-approve', () => {
           title: 'Confirm publish',
           wants: 'wants to publish',
           action: 'Publish a file',
+          info: expect.stringContaining('Swarm postage'),
           facts: [
             { label: 'Name', value: 'a.txt', mono: true },
             { label: 'Type', value: 'text/plain' },

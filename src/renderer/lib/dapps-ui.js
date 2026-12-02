@@ -579,11 +579,7 @@ function headerTag(kind, model) {
   if (kind === 'signing') {
     // SPEC §4.6, §6.5: the header names the signing state; unsigned is a warning.
     const signed = isSigned(model);
-    const t = el(
-      'span',
-      'dapps-tag',
-      signed ? (model.signing?.rotated ? 'signed · key rotated' : 'signed') : 'unsigned'
-    );
+    const t = el('span', 'dapps-tag', signed ? 'signed' : 'unsigned');
     t.dataset.kind = signed ? 'signed' : 'unsigned';
     t.dataset.test = 'dapp-sheet-signing';
     return t;
@@ -595,27 +591,29 @@ function headerTag(kind, model) {
     t.dataset.test = 'dapp-sheet-version';
     return t;
   }
-  if (kind === 'agent') {
-    const t = el('span', 'dapps-tag', 'Agent in control');
-    t.dataset.kind = 'agent';
-    t.dataset.test = 'dapp-sheet-agent';
-    return t;
-  }
   return null;
 }
 
 /**
  * The sheet's header: the dApp's icon, its name (the DEV tag beside it for a
  * `dev:` dApp), one line saying what this sheet is about, its key with a copy
- * button, and its tags.
+ * button, and its tags. A prompt (`prompt: true`) reads name with its version
+ * and DEV tags, then the key, then what the dApp wants, with no row of tags.
  */
-function fillHeader(model, { title, sub = null, tags = [] }) {
+function fillHeader(model, { title, sub = null, tags = [], prompt = false }) {
   approveBlocked = false;
   els.title.textContent = title;
   els.sheet.dataset.kind = 'sheet';
   els.who.hidden = false;
+  els.who.dataset.layout = prompt ? 'prompt' : 'sheet';
   renderIcon(els.icon, model.icon, model.name);
   els.name.textContent = model.name || '';
+  const inlineVersion = prompt && Boolean(model.version);
+  els.nameVersion.hidden = !inlineVersion;
+  els.nameVersion.textContent = inlineVersion ? `v${model.version}` : '';
+  // One version tag at a time carries the test's name.
+  if (inlineVersion) els.nameVersion.dataset.test = 'dapp-sheet-version';
+  else delete els.nameVersion.dataset.test;
   els.devTag.hidden = model.realm !== 'dev';
   els.sub.textContent = sub || '';
   els.sub.hidden = !sub;
@@ -719,7 +717,7 @@ function showConsentSheet(prompt) {
  */
 function showStoragePrompt(prompt) {
   const { model } = prompt;
-  fillHeader(model, { title: 'More storage', sub: 'needs more storage', tags: ['version'] });
+  fillHeader(model, { title: 'More storage', sub: 'needs more storage', prompt: true });
   const total = infoPair(
     `Total dApp storage is ${compactBytes(model.cap)}. Raise it in the dApps pane, under Settings.`,
     'About total storage'
@@ -968,6 +966,10 @@ const SAFE_WRITES = {
   },
 };
 
+// Under the Action of every prompt raised on a tab Freedom Agent holds.
+const AGENT_LINE = '*with Freedom Agent in control';
+const agentLine = { sub: AGENT_LINE, subTest: 'dapp-agent-line' };
+
 const count = (n) => Number(n).toLocaleString('en-US');
 
 /** "First 2,000 of 4,612 characters." under content that is shown cut. */
@@ -995,7 +997,7 @@ function showCustodyWrite(prompt) {
     sub: 'wants to make a change',
     action: write.action,
   };
-  fillHeader(model, { title: words.title, sub: words.sub, tags: ['agent'] });
+  fillHeader(model, { title: words.title, sub: words.sub, prompt: true });
   const facts = kvTable(
     [
       {
@@ -1005,6 +1007,7 @@ function showCustodyWrite(prompt) {
       {
         label: 'Action',
         value: words.action || words.title,
+        ...agentLine,
         info: words.info,
         infoOn: 'value',
         infoLabel: 'What this prompt shows',
@@ -1020,7 +1023,7 @@ function showCustodyWrite(prompt) {
       ...(safe
         ? []
         : [
-            { label: 'Visibility', value: write.mark },
+            { label: 'Visibility', value: write.mark ? el('code', null, write.mark) : null },
             { label: 'Publication', value: write.detail },
           ]),
     ],
@@ -1041,7 +1044,7 @@ function showCustodyWrite(prompt) {
 /** SPEC §9.2: the first safe read of a document on a tab Freedom Agent holds. */
 function showCustodySafeRead(prompt) {
   const { model } = prompt;
-  fillHeader(model, { title: 'Safe read', sub: 'wants to read its Safe', tags: ['agent'] });
+  fillHeader(model, { title: 'Safe read', sub: 'wants to read its Safe', prompt: true });
   const strong = el('b', null, 'while the tab is under Freedom Agent control');
   setBody([
     ...kvTable(
@@ -1050,6 +1053,7 @@ function showCustodySafeRead(prompt) {
         {
           label: 'Action',
           value: 'Read values',
+          ...agentLine,
           info: 'If granted, reads will be allowed for the full duration that Freedom Agent holds the tab.',
           infoOn: 'value',
           infoLabel: 'How long the answer holds',
@@ -1105,16 +1109,13 @@ function factValue(fact) {
 function showPerCall(prompt) {
   const { model } = prompt;
   const call = model.perCall;
-  fillHeader(model, {
-    title: call.title || 'Confirm',
-    sub: call.wants || null,
-    tags: [call.agent ? 'agent' : 'version'],
-  });
+  fillHeader(model, { title: call.title || 'Confirm', sub: call.wants || null, prompt: true });
   const auto = call.autoApprove
     ? toggle({ on: false, label: 'Auto-approve', test: 'dapp-percall-auto' })
     : null;
   const about = [
-    call.disclosure,
+    // What this one action does; the capability's own line where it has none.
+    call.info || call.disclosure,
     // providers/radicle.md §3: never auto-approvable, so the prompt says why it asks.
     call.seededByHand ? 'You seeded this repository yourself, so stopping it always asks.' : null,
   ]
@@ -1126,6 +1127,7 @@ function showPerCall(prompt) {
       {
         label: 'Action',
         value: call.action,
+        ...(call.agent ? agentLine : {}),
         info: about || null,
         infoOn: 'value',
         infoLabel: 'About this action',
@@ -1263,6 +1265,7 @@ function showUpdateNotice(key, model) {
   setBody([
     ...kvTable(
       [
+        { label: 'Action', value: 'Update dApp' },
         {
           label: 'Version',
           value: `${model.fromVersion || '?'} → ${model.toVersion || '?'}`,
@@ -1378,7 +1381,8 @@ function showKeyChangeNotice(key, model) {
       },
     },
     approve: {
-      label: 'Re-add',
+      // The dots say another sheet follows: the new build's Add dApp.
+      label: 'Re-add…',
       onClick: async () => {
         const r = await api()
           .resolvePending(key, 'readd')
@@ -1499,6 +1503,7 @@ export function initDappsUi() {
     tags: document.getElementById('dapp-sheet-tags'),
     icon: document.getElementById('dapp-sheet-icon'),
     name: document.getElementById('dapp-sheet-name'),
+    nameVersion: document.getElementById('dapp-sheet-name-version'),
     devTag: document.getElementById('dapp-sheet-dev'),
     sub: document.getElementById('dapp-sheet-sub'),
     body: document.getElementById('dapp-sheet-body'),

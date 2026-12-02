@@ -2051,6 +2051,7 @@ function perCallCapabilityFor(provider, method) {
 }
 
 const VIEW_TEXT = 240;
+const VIEW_INFO = 400;
 const VIEW_VALUE = 2000;
 const VIEW_FACTS = 16;
 // A signed write is shown whole: what the prompt leaves out is what the page
@@ -2074,6 +2075,9 @@ function perCallView(view) {
         ...(f.mono ? { mono: true } : {}),
       })),
   };
+  // What this one action does, for the Action's (i); the capability's own
+  // line stands in where the chrome has none.
+  if (clip(v.info, VIEW_INFO)) out.info = clip(v.info, VIEW_INFO);
   if (typeof v.content === 'string' && v.content) {
     out.contentLabel = clip(v.contentLabel, 40) || 'Content';
     out.content = v.content.slice(0, VIEW_CONTENT);

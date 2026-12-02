@@ -878,8 +878,31 @@ button.dapps-tile:hover {
   white-space: nowrap;
 }
 
-.dapps-who-name .dapps-dev-tag {
+.dapps-who-name .dapps-dev-tag,
+.dapps-who-name .dapps-tag {
   flex: none;
+}
+
+.dapps-who-name .dapps-tag {
+  margin-left: 6px;
+}
+
+.dapps-who-name .dapps-tag[hidden] {
+  display: none;
+}
+
+/* A prompt's header: name with its version and DEV tags, then the key, then
+   what the dApp wants. */
+.dapps-who[data-layout='prompt'] .dapps-who-key {
+  order: 1;
+}
+
+.dapps-who[data-layout='prompt'] .dapps-who-sub {
+  order: 2;
+}
+
+.dapps-who[data-layout='prompt'] .dapps-tags {
+  order: 3;
 }
 
 .dapps-who-sub {
@@ -978,9 +1001,13 @@ button.dapps-tile:hover {
   text-transform: lowercase;
 }
 
+.dapps-sheet-heading > span:has(.dapps-info) {
+  display: inline-flex;
+  align-items: center;
+}
+
 .dapps-sheet-heading .dapps-info {
   margin-left: 5px;
-  vertical-align: -2px;
   text-transform: none;
   letter-spacing: 0;
 }
@@ -1222,9 +1249,52 @@ button.dapps-tile:hover {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 10px 0;
   font-size: 13px;
+}
+
+/* Only a row with a line under its value wraps: a long label and value
+   still share one line. */
+.dapps-kv-row:has(> .dapps-kv-sub),
+.dapps-kv-row:has(> .dapps-note) {
+  flex-wrap: wrap;
+}
+
+/* The Action row, set apart from the facts under it. */
+.dapps-kv-row.action {
+  font-weight: 600;
+}
+
+.dapps-kv-row.action .dapps-kv-value {
+  color: var(--dapp-text-strong);
+}
+
+/* A muted line in italics under a row's value ("*with Freedom Agent in
+   control"), and the note its (i) opens: both take the row's whole width. */
+.dapps-kv-sub {
+  flex: 0 0 100%;
+  font-size: 11px;
+  font-style: italic;
+  font-weight: 400;
+  color: var(--muted);
+  text-align: right;
+}
+
+.dapps-kv-row > .dapps-note {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  margin: 6px 0 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.dapps-kv-value code {
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border-radius: 3px;
 }
 
 .dapps-kv-row + .dapps-kv-row {
@@ -1452,10 +1522,10 @@ button.dapps-tile:hover {
   color: var(--dapp-text-strong);
 }
 
-/* Remove dApp (§8.4): provider tag, figures centred, checkbox on the right. */
+/* Remove dApp (§8.4): provider tag set in a little, figures and checkbox on the right. */
 .dapps-remove-row {
   display: grid;
-  grid-template-columns: 74px minmax(0, 1fr) 15px;
+  grid-template-columns: 82px minmax(0, 1fr) 15px;
   align-items: center;
   gap: 10px;
   cursor: pointer;
@@ -1467,17 +1537,18 @@ button.dapps-tile:hover {
 
 .dapps-remove-provider {
   display: inline-flex;
+  padding-left: 8px;
 }
 
 .dapps-remove-what {
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 6px;
   min-width: 0;
   color: var(--text);
-  text-align: center;
+  text-align: right;
 }
 
 .dapps-remove-size {

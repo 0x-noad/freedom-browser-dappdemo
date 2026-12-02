@@ -22,6 +22,7 @@ describe('what a per-call prompt says of a call', () => {
       title: 'Confirm publish',
       wants: 'wants to publish',
       action: 'Publish a file',
+      info: expect.stringContaining('Swarm postage'),
       facts: [
         { label: 'Name', value: 'trip/day-3.md', mono: true },
         { label: 'Type', value: 'text/markdown' },
@@ -70,6 +71,7 @@ describe('what a per-call prompt says of a call', () => {
       title: 'Confirm comment',
       wants: 'wants to comment as you',
       action: 'Comment on a patch',
+      info: expect.stringContaining('can’t be recalled'),
       facts: [
         { label: 'Repository', value: 'rad:z1', mono: true },
         { label: 'Patch', value: 'p1', mono: true },
@@ -85,6 +87,26 @@ describe('what a per-call prompt says of a call', () => {
       replyTo: 'c9',
     });
     expect(reply.facts.map((f) => f.label)).toEqual(['Repository', 'Issue', 'In reply to']);
+    // Every action the prompt has words for says what it does behind its (i).
+    for (const [provider, method] of [
+      ['swarm', 'swarm_publishData'],
+      ['swarm', 'swarm_publishFiles'],
+      ['swarm', 'swarm_publishChunk'],
+      ['swarm', 'swarm_createFeed'],
+      ['swarm', 'swarm_updateFeed'],
+      ['swarm', 'swarm_writeFeedEntry'],
+      ['swarm', 'swarm_writeSingleOwnerChunk'],
+      ['swarm', 'swarm_getSigningIdentity'],
+      ['swarm', 'swarm_sendPss'],
+      ['swarm', 'swarm_sendGsoc'],
+      ['radicle', 'radicle_seed'],
+      ['radicle', 'radicle_unseed'],
+      ['radicle', 'radicle_createIssue'],
+      ['radicle', 'radicle_commentIssue'],
+      ['radicle', 'radicle_editIssueState'],
+      ['radicle', 'radicle_commentPatch'],
+    ])
+      expect(describePerCall(provider, method, {}).info).toEqual(expect.any(String));
     // A write the prompt has no words for still shows its parameters.
     expect(describePerCall('radicle', 'radicle_future', { rid: 'rad:z1', x: 1 }).content).toBe(
       '{"rid":"rad:z1","x":1}'

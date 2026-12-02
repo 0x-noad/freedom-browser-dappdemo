@@ -266,17 +266,19 @@ export function readToggles(container) {
 
 /**
  * The bordered label and value table of a notice or a prompt. A row is
- * `{ label, value, mono, info, infoLabel, infoOn, test }`: `value` a string
- * or a node; `info` the text its (i) opens, placed under the table; `infoOn`
- * says which side carries the (i) (`label`, the default, or `value`).
+ * `{ label, value, mono, sub, info, infoLabel, infoOn, test }`: `value` a
+ * string or a node; `sub` a muted line in italics under the value; `info`
+ * the text its (i) opens, inside the row it explains; `infoOn` says which
+ * side carries the (i) (`label`, the default, or `value`). The Action row is
+ * set in bold, apart from the facts under it.
  */
 export function kvTable(rows, { test } = {}) {
   const table = el('div', 'dapps-kv');
   if (test) table.dataset.test = test;
-  const notes = [];
   for (const row of rows) {
     if (!row || row.value === undefined || row.value === null || row.value === '') continue;
     const line = el('div', 'dapps-kv-row');
+    if (row.label === 'Action') line.classList.add('action');
     if (row.test) line.dataset.test = row.test;
     const label = el('span', 'dapps-kv-label');
     if (row.label instanceof Node) label.appendChild(row.label);
@@ -284,15 +286,20 @@ export function kvTable(rows, { test } = {}) {
     const value = el('span', 'dapps-kv-value');
     if (row.value instanceof Node) value.appendChild(row.value);
     else value.appendChild(el('span', row.mono ? 'dapps-mono' : null, row.value));
-    if (row.info) {
-      const pair = infoPair(row.info, row.infoLabel || `About ${String(row.label).toLowerCase()}`);
-      (row.infoOn === 'value' ? value : label).appendChild(pair.button);
-      notes.push(pair.note);
-    }
+    const pair = row.info
+      ? infoPair(row.info, row.infoLabel || `About ${String(row.label).toLowerCase()}`)
+      : null;
+    if (pair) (row.infoOn === 'value' ? value : label).appendChild(pair.button);
     line.append(label, value);
+    if (row.sub) {
+      const sub = el('span', 'dapps-kv-sub', row.sub);
+      if (row.subTest) sub.dataset.test = row.subTest;
+      line.appendChild(sub);
+    }
+    if (pair) line.appendChild(pair.note);
     table.appendChild(line);
   }
-  return [table, ...notes];
+  return [table];
 }
 
 /**
@@ -398,14 +405,15 @@ const counted = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
 /**
  * The Remove dApp checklist (§8.4): one table whose first row names the
- * action, then a row per thing deleted, laid out provider tag, figures,
- * checkbox. What always goes with the dApp is ticked and locked; the rest is
+ * action, then a row per thing deleted, laid out provider tag (set in a
+ * little), figures on the right, checkbox. What always goes with the dApp is
+ * ticked and locked; the rest is
  * the user's choice.
  */
 export function removeTable(rows, { format }) {
   const table = el('div', 'dapps-kv dapps-remove');
   table.dataset.test = 'dapp-remove-table';
-  const action = el('div', 'dapps-kv-row');
+  const action = el('div', 'dapps-kv-row action');
   action.append(
     el('span', 'dapps-kv-label', 'Action'),
     el('span', 'dapps-kv-value', 'Delete dApp & data')

@@ -2910,6 +2910,7 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
         title: 'Confirm publish',
         wants: 'wants to publish',
         action: 'Publish a file',
+        info: 'Uploads this to the Swarm network.',
         facts: [
           { label: 'Name', value: 'a.txt', mono: true },
           { label: 'Size', value: '5 B' },
@@ -2944,6 +2945,8 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
         title: 'Confirm publish',
         wants: 'wants to publish',
         action: 'Publish a file',
+        // What this one action does, as the chrome worded it.
+        info: 'Uploads this to the Swarm network.',
         facts: [
           { label: 'Name', value: 'a.txt', mono: true },
           { label: 'Size', value: '5 B' },

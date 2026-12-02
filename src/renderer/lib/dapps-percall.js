@@ -43,6 +43,7 @@ function describeSwarm(method, p) {
         title: 'Confirm publish',
         wants: 'wants to publish',
         action: p.name ? 'Publish a file' : 'Publish data',
+        info: 'Uploads this to the Swarm network through your node. Anyone with its reference can read it. Spends your Swarm postage.',
         facts: [
           fact('Name', p.name, true),
           fact('Type', p.contentType || 'unknown'),
@@ -58,6 +59,7 @@ function describeSwarm(method, p) {
         title: 'Confirm publish',
         wants: 'wants to publish',
         action: 'Publish files',
+        info: 'Uploads these files to the Swarm network through your node. Anyone with their reference can read them. Spends your Swarm postage.',
         facts: [
           fact('Files', `${files.length} file${files.length === 1 ? '' : 's'}`),
           fact('Paths', paths.slice(0, 3).join(', ') + more, true),
@@ -71,6 +73,7 @@ function describeSwarm(method, p) {
         title: 'Confirm publish',
         wants: 'wants to publish',
         action: 'Publish a chunk',
+        info: 'Uploads one raw chunk of data to the Swarm network through your node. Spends your Swarm postage.',
         facts: [fact('Type', 'Swarm chunk'), sizeFact(p.data)],
       };
     case 'swarm_createFeed':
@@ -78,6 +81,7 @@ function describeSwarm(method, p) {
         title: 'Confirm feed',
         wants: 'wants to create a Feed',
         action: 'Create a Feed',
+        info: 'Creates a Feed: an address that always points to this dApp’s latest content.',
         facts: [fact('Feed', p.name, true)],
       };
     case 'swarm_updateFeed':
@@ -85,6 +89,7 @@ function describeSwarm(method, p) {
         title: 'Confirm feed',
         wants: 'wants to update a Feed',
         action: 'Update a Feed',
+        info: 'Points the Feed at this reference, so the Feed’s address shows the new content. Spends your Swarm postage.',
         facts: [fact('Feed', p.feedId || p.name, true), fact('Reference', p.reference, true)],
       };
     case 'swarm_writeFeedEntry':
@@ -92,6 +97,7 @@ function describeSwarm(method, p) {
         title: 'Confirm feed',
         wants: 'wants to write to a Feed',
         action: 'Write a Feed entry',
+        info: 'Adds this data to the Feed as a new entry. Spends your Swarm postage.',
         facts: [fact('Feed', p.name || p.feedId, true), fact('Index', p.index), sizeFact(p.data)],
       };
     case 'swarm_writeSingleOwnerChunk':
@@ -99,6 +105,7 @@ function describeSwarm(method, p) {
         title: 'Confirm signing',
         wants: 'wants to sign a chunk',
         action: 'Sign a chunk',
+        info: 'Signs this data with this dApp’s signing identity and publishes it, so others can verify who published it. Spends your Swarm postage.',
         facts: [fact('Identifier', p.identifier, true), sizeFact(p.data)],
       };
     case 'swarm_getSigningIdentity':
@@ -106,6 +113,7 @@ function describeSwarm(method, p) {
         title: 'Confirm signing',
         wants: 'wants to read its signing identity',
         action: 'Read the signing identity',
+        info: 'Tells the dApp the public address of its own signing identity. No key leaves Freedom.',
         facts: [],
       };
     case 'swarm_sendPss':
@@ -113,6 +121,7 @@ function describeSwarm(method, p) {
         title: 'Confirm message',
         wants: 'wants to send a message',
         action: 'Send a private message',
+        info: 'Sends this data over Swarm to one recipient, encrypted for them. Spends your Swarm postage.',
         facts: [
           fact('Topic', p.topic, true),
           fact('Recipient', p.recipient, true),
@@ -129,6 +138,7 @@ function describeSwarm(method, p) {
         title: 'Confirm message',
         wants: 'wants to send a message',
         action: 'Broadcast a message',
+        info: 'Sends this data over Swarm to everyone listening on the topic. Spends your Swarm postage.',
         facts: [fact('Topic', p.topic, true), sizeFact(p.data)],
       };
     default:
@@ -149,6 +159,7 @@ function describeRadicle(method, p) {
         title: 'Confirm seeding',
         wants: 'wants to seed a repository',
         action: 'Seed a repository',
+        info: 'Keeps a copy of this repository on your node, shares it with other peers and fetches its updates. Uses your device’s storage and bandwidth.',
         facts: [repo],
       };
     case 'radicle_unseed':
@@ -156,6 +167,7 @@ function describeRadicle(method, p) {
         title: 'Confirm seeding',
         wants: 'wants to stop seeding a repository',
         action: 'Stop seeding a repository',
+        info: 'Your node stops sharing this repository and stops fetching its updates.',
         facts: [repo],
       };
     case 'radicle_createIssue': {
@@ -164,6 +176,7 @@ function describeRadicle(method, p) {
         title: 'Confirm issue',
         wants: 'wants to open an issue as you',
         action: 'Open an issue',
+        info: 'Opens this issue on the repository, signed with your Radicle identity. It can’t be recalled once announced.',
         facts: [repo, fact('Title', p.title), fact('Labels', labels.map(shown).join(', '))],
         contentLabel: 'Description',
         content: shown(p.description),
@@ -174,6 +187,7 @@ function describeRadicle(method, p) {
         title: 'Confirm comment',
         wants: 'wants to comment as you',
         action: 'Comment on an issue',
+        info: 'Posts this comment on the issue, signed with your Radicle identity. It can’t be recalled once announced.',
         facts: [repo, fact('Issue', p.issueId, true), fact('In reply to', p.replyTo, true)],
         contentLabel: 'Comment',
         content: shown(p.body),
@@ -183,6 +197,7 @@ function describeRadicle(method, p) {
         title: 'Confirm change',
         wants: 'wants to change an issue as you',
         action: 'Change an issue’s state',
+        info: 'Changes the issue’s state, signed with your Radicle identity. The change can’t be recalled once announced.',
         facts: [repo, fact('Issue', p.issueId, true), fact('New state', p.state)],
       };
     case 'radicle_commentPatch':
@@ -190,6 +205,7 @@ function describeRadicle(method, p) {
         title: 'Confirm comment',
         wants: 'wants to comment as you',
         action: 'Comment on a patch',
+        info: 'Posts this comment on the patch, signed with your Radicle identity. It can’t be recalled once announced.',
         // Main signs against revisionId when one is given, not patchId: both are named.
         facts: [repo, fact('Patch', p.patchId, true), fact('Revision', p.revisionId, true)],
         contentLabel: 'Comment',
@@ -216,8 +232,9 @@ function describeRadicle(method, p) {
 }
 
 /**
- * What a per-call prompt says of one call: `{ title, wants, action, facts,
- * contentLabel?, content? }`, or null for a method no prompt is drawn for.
+ * What a per-call prompt says of one call: `{ title, wants, action, info?,
+ * facts, contentLabel?, content? }`, or null for a method no prompt is drawn
+ * for. `info` is what the Action's (i) opens: what this one action does.
  */
 export function describePerCall(provider, method, params) {
   const p = params && typeof params === 'object' ? params : {};

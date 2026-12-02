@@ -92,7 +92,7 @@
     'notice.signing': 'the Signing row: same key, rotated, not signed',
     'notice.references': 'the Build row and the previous reference behind its (i)',
     'notice.tab': 'a notice hides with its tab and comes back with it',
-    'notice.key-change': 'Signing key changed: Revoked permissions, Re-add and Remove…',
+    'notice.key-change': 'Signing key changed: Revoked permissions, Re-add… and Remove…',
     'notice.missing': 'Error reading this dApp: no manifest',
     'notice.invalid': 'Error reading this dApp: an invalid manifest',
     'launcher.empty': 'No dApps yet',
@@ -1305,7 +1305,7 @@
           ],
           do: ['Reload, **Review**, **OK**.'],
           see: [
-            'An ordinary notice whose Signing row reads “New key, endorsed by the previous”; the tag says “signed · key rotated”.',
+            'An ordinary notice whose Signing row reads “New key, endorsed by the previous”; the tag says “signed”.',
           ],
         },
         {
@@ -1325,7 +1325,7 @@
           ],
           do: [
             'Reload, look at the banner and the tile, **Review**, press **Remove…**, then **Cancel** on the sheet that follows.',
-            'Review again and press **Re-add**, then **Add**.',
+            'Review again and press **Re-add…**, then **Add**.',
           ],
           see: [
             '“Signing key changed”, “is signed by a new key” under the name; a red box: “This dApp’s latest build is signed by a different key. This new build will have no access to the previous build’s data.”',
@@ -1370,7 +1370,7 @@
               args: { label: 'signed', name: 'base' },
             },
           ],
-          do: ['Reload, **Review**, look. Press **Re-add** if you want to go on with it.'],
+          do: ['Reload, **Review**, look. Press **Re-add…** if you want to go on with it.'],
           see: [
             'The same warning as for another key; once re-added, the sheet carries the **unsigned** tag and the warning box.',
             'The second action changes nothing while the warning waits: it stays until it is answered.',
@@ -1532,7 +1532,7 @@
           ],
           see: [
             'Every prompt is drawn in the dApps pane as the Swarm ones are: Provider (the Radicle tag), Action, the repository, and Auto-approve, off.',
-            'The issue prompt shows the title, the labels and the whole description, and its Action’s (i) says writes can’t be recalled once announced. It carries the “Agent in control” tag only when the Agent holds the tab.',
+            'The issue prompt shows the title, the labels and the whole description, and its Action’s (i) says writes can’t be recalled once announced. Under its Action it says “*with Freedom Agent in control” only when the Agent holds the tab.',
           ],
         },
         {
@@ -1690,7 +1690,7 @@
           ],
           see: [
             'On the tab the Agent holds, the **dApp** label and the banner are blue: “Agent in control”, with no other line.',
-            'The read prompt is titled “Safe read”, with the blue “Agent in control” tag: Provider (the Safe tag), Action “Read values”, and an amber box of two sentences, each with its sign: “If a dApp reads and displays data from its Safe **while the tab is under Freedom Agent control**, Freedom Agent may be able to view the data.” and “If this dApp displays sensitive data on-screen, it is recommended that you reject this request.”',
+            'The read prompt is titled “Safe read”: Provider (the Safe tag), Action “Read values” with “*with Freedom Agent in control” under it, and an amber box of two sentences, each with its sign: “If a dApp reads and displays data from its Safe **while the tab is under Freedom Agent control**, Freedom Agent may be able to view the data.” and “If this dApp displays sensitive data on-screen, it is recommended that you reject this request.”',
             'Its (i): “If granted, reads will be allowed for the full duration that Freedom Agent holds the tab.”',
             'Refused: `4100 agent_custody`, and the next read does not ask. Allowed: the next read does not ask either.',
             'The write prompt, “Safe write”, shows Provider, Action “Write a value” and Size, never the key or the value; its (i) says so.',
@@ -1718,7 +1718,7 @@
             'Open an issue from the held tab.',
           ],
           see: [
-            'It asks in spite of Auto-approve, with the “Agent in control” tag and no Auto-approve row; refusing it is `4100 agent_custody`.',
+            'It asks in spite of Auto-approve, with “*with Freedom Agent in control” under its Action and no Auto-approve row; refusing it is `4100 agent_custody`.',
             'The issue prompt shows the issue’s text.',
           ],
         },

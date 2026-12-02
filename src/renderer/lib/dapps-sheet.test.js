@@ -254,18 +254,33 @@ describe('the parts of a dApps sheet', () => {
     expect(heading.querySelector('.dapps-tag').dataset.kind).toBe('new');
   });
 
-  test('a table skips empty rows and puts the note of an (i) after itself', () => {
-    const [table, note] = kvTable([
+  test('a table skips empty rows and opens the note of an (i) inside its own row', () => {
+    const out = kvTable([
       { label: 'Provider', value: providerTag('safe', 'Safe') },
-      { label: 'Action', value: 'Write a value', info: 'Only the size.', infoOn: 'value' },
+      {
+        label: 'Action',
+        value: 'Write a value',
+        sub: '*with Freedom Agent in control',
+        info: 'Only the size.',
+        infoOn: 'value',
+      },
       { label: 'Type', value: null },
       { label: 'Size', value: '1.2 KB' },
     ]);
-    expect(table.querySelectorAll('.dapps-kv-row').map((r) => r.textContent)).toEqual([
+    expect(out).toHaveLength(1);
+    const [table] = out;
+    const rows = table.querySelectorAll('.dapps-kv-row');
+    expect(rows.map((r) => r.textContent)).toEqual([
       'ProviderSafe',
-      'ActionWrite a valuei',
+      'ActionWrite a valuei*with Freedom Agent in controlOnly the size.',
       'Size1.2 KB',
     ]);
+    // Only the Action row is set apart.
+    expect(rows.map((r) => r.classList.contains('action'))).toEqual([false, true, false]);
+    expect(rows[1].querySelector('.dapps-kv-sub').textContent).toBe(
+      '*with Freedom Agent in control'
+    );
+    const note = rows[1].querySelector('.dapps-note');
     expect(table.querySelector('.dapps-kv-value').querySelector('.dapps-info')).toBeNull();
     expect(
       table.querySelectorAll('.dapps-kv-value')[1].querySelector('.dapps-info')

@@ -320,10 +320,12 @@ test('on a tab Freedom Agent holds: safe reads ask once, safe writes show no key
   await expect(window.locator('#dapp-sheet-name')).toHaveText('Safe check');
   await expect(window.locator('#dapp-sheet-title')).toHaveText('Safe read');
   await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('wants to read its Safe');
-  await expect(window.locator('[data-test="dapp-sheet-agent"]')).toHaveText('Agent in control');
+  await expect(window.locator('[data-test="dapp-agent-line"]')).toHaveText(
+    '*with Freedom Agent in control'
+  );
   await expect(window.locator('[data-test="dapp-custody-read"] .dapps-kv-row')).toHaveText([
     'ProviderSafe',
-    'ActionRead valuesi',
+    /^ActionRead valuesi\*with Freedom Agent in control/,
   ]);
   // The warning, a sentence a line; how long the answer holds, behind the (i).
   await expect(window.locator('[data-test="dapp-custody-warning"] .dapps-warn-line')).toHaveText([
@@ -363,7 +365,7 @@ test('on a tab Freedom Agent holds: safe reads ask once, safe writes show no key
   await expect(window.locator('#dapp-sheet-title')).toHaveText('Safe write');
   await expect(window.locator('[data-test="dapp-custody-write"] .dapps-kv-row')).toHaveText([
     'ProviderSafe',
-    'ActionWrite a valuei',
+    /^ActionWrite a valuei\*with Freedom Agent in control/,
     'Size11 B',
   ]);
   await window.locator('[data-test="dapp-custody-write"] .dapps-info').click();
@@ -400,11 +402,13 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
   await call(window, url, write);
   await expect(sheet).toBeVisible({ timeout: 10000 });
   await expect(window.locator('#dapp-sheet-title')).toHaveText('Write a file');
-  await expect(window.locator('[data-test="dapp-sheet-agent"]')).toHaveText('Agent in control');
+  await expect(window.locator('[data-test="dapp-agent-line"]')).toHaveText(
+    '*with Freedom Agent in control'
+  );
   const facts = window.locator('[data-test="dapp-custody-write"]');
   await expect(facts.locator('.dapps-kv-row')).toHaveText([
     'ProviderFiles',
-    'ActionWrite a file',
+    'ActionWrite a file*with Freedom Agent in control',
     'Filenote.txt',
     'Typetext/plain',
     'Size20 B',

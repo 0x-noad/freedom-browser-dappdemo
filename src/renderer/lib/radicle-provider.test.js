@@ -222,6 +222,7 @@ describe('radicle-provider', () => {
           title: 'Confirm issue',
           wants: 'wants to open an issue as you',
           action: 'Open an issue',
+          info: expect.stringContaining('can’t be recalled'),
           facts: [
             { label: 'Repository', value: 'rad:zExample', mono: true },
             { label: 'Title', value: 'Bug' },

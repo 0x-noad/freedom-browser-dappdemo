@@ -521,7 +521,8 @@ test.describe('window.dapp in the development realm', () => {
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Update');
-      await expect(window.locator('#dapp-sheet-tags')).toContainText('key rotated');
+      // The tag says signed; the Signing row says the key rotated.
+      await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('signed');
       await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText(
         'New key, endorsed by the previous'
       );
@@ -605,7 +606,7 @@ test.describe('window.dapp in the development realm', () => {
       });
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Signing key changed');
-      await expect(window.locator('#dapp-sheet-approve')).toHaveText('Re-add');
+      await expect(window.locator('#dapp-sheet-approve')).toHaveText('Re-add…');
       await window.locator('#dapp-sheet-approve').click(); // Re-add
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Add dApp', { timeout: 10000 });
       await window.locator('#dapp-sheet-approve').click();
@@ -708,11 +709,11 @@ test.describe('window.dapp in the development realm', () => {
     const facts = window.locator('[data-test="dapp-percall-facts"] .dapps-kv-row');
     await expect(facts).toHaveText([
       'ProviderSwarm',
-      'ActionPublish a filei',
+      /^ActionPublish a filei/,
       'Namea.txt',
       'Typetext/plain',
       'Size5 B',
-      'Auto-approvei',
+      /^Auto-approvei/,
     ]);
     const auto = window.locator('[data-test="dapp-percall-auto"]');
     await expect(auto).not.toBeChecked();
@@ -853,9 +854,9 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Confirm seeding');
     await expect(rows).toHaveText([
       'ProviderRadicle',
-      'ActionSeed a repositoryi',
+      /^ActionSeed a repositoryi/,
       `Repository${rid}`,
-      'Auto-approvei',
+      /^Auto-approvei/,
     ]);
     await expect(window.locator('[data-test="dapp-percall-auto"]')).not.toBeChecked();
     await window.locator('#dapp-sheet-reject').click();
@@ -867,14 +868,14 @@ test.describe('window.dapp in the development realm', () => {
     await expect(sheet).toBeVisible({ timeout: 10000 });
     await expect(rows).toHaveText([
       'ProviderRadicle',
-      'ActionStop seeding a repositoryi',
+      /^ActionStop seeding a repositoryi/,
       `Repository${rid}`,
     ]);
     await expect(window.locator('[data-test="dapp-percall-auto"]')).toHaveCount(0);
     await rows.nth(1).locator('.dapps-info').click();
-    // The capability's own (i) line, then why this one always asks.
+    // What this action does, then why this one always asks.
     await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
-      'Keep copies of code repositories on your node, share them with other peers and fetch updates. Uses your device’s storage and bandwidth. You seeded this repository yourself, so stopping it always asks.'
+      'Your node stops sharing this repository and stops fetching its updates. You seeded this repository yourself, so stopping it always asks.'
     );
     await window.locator('#dapp-sheet-reject').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__r')).toBe('4001 undefined');
@@ -888,16 +889,16 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Confirm issue');
     await expect(rows).toHaveText([
       'ProviderRadicle',
-      'ActionOpen an issuei',
+      /^ActionOpen an issuei/,
       `Repository${rid}`,
       'TitleA bug',
       'Labelsbug',
-      'Auto-approvei',
+      /^Auto-approvei/,
     ]);
     await expect(window.locator('[data-test="dapp-percall-content"]')).toHaveText('Line one\nLine two');
     await rows.nth(1).locator('.dapps-info').click();
     await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toContainText(
-      'Published changes cannot be recalled from the network.'
+      'It can’t be recalled once announced.'
     );
     await window.locator('#dapp-sheet-reject').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__r')).toBe('4001 undefined');

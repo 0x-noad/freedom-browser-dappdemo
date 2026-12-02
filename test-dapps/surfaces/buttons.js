@@ -375,7 +375,7 @@
           'notice-key-change',
           'Signing key changed',
           'new-key',
-          '“Signing key changed”: Revoked permissions, Re-add and Remove…',
+          '“Signing key changed”: Revoked permissions, Re-add… and Remove…',
           ['notice.key-change']
         ),
         notice(
@@ -423,7 +423,7 @@
           'prompt-agent-file',
           'Agent: write a file',
           'file-shared',
-          '“Write a file” with the blue “Agent in control” tag: Provider, Action, File, Type, Size, Visibility and the content. Reject is 4100 agent_custody.',
+          '“Write a file”: Provider, Action with “*with Freedom Agent in control” under it, File, Type, Size, Visibility and the content. Reject is 4100 agent_custody.',
           ['prompt.custody-write']
         ),
         agent(
