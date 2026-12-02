@@ -118,10 +118,10 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Update');
     await expect(window.locator('[data-test="dapp-notice-version"]')).toContainText('1.0.0 → 1.1.0');
-    // SPEC §5.3, §4.6: an unsigned dapp's notice says so in its Signing row,
-    // in its header tag and in the warning box.
+    // SPEC §5.3, §4.6: an unsigned dapp's notice says so in its Signing row
+    // and in the warning box; the header carries no signing tag.
     await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText('Not signed');
-    await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
+    await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveCount(0);
     await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveText(
       'Not signed by its author'
     );
@@ -299,12 +299,17 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await waitForGuest(electronApp, url);
     await window.locator('#dapp-indicator').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-    await expect(window.locator('#dapp-sheet-title')).toHaveText('Error reading this dApp');
-    await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('can’t be read…');
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Update failed');
+    await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText(
+      'has an update that can’t be read…'
+    );
     await expect(window.locator('[data-test="dapp-notice-error"]')).toHaveText(
-      'Its new build has no manifest. Nothing runs until a valid build arrives.'
+      'This dApp was updated, but the new build has no manifest, so Freedom can’t check it. The dApp is blocked until its author publishes a valid build.'
     );
     await expect(window.locator('[data-test="dapp-notice-facts"] .dapps-kv-row')).toHaveText([
+      'ActionUpdate dApp (failed)',
+      'Version1.0.0 → unknown',
+      /^Build/,
       'Permissionskept, unused',
       'Auto-approveturned off',
     ]);

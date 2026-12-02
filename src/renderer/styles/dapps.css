@@ -836,7 +836,7 @@ button.dapps-tile:hover {
 }
 
 /* The header: the icon centred beside the name (with its tags) and the key;
-   under them, on its own row, what the sheet is about. */
+   under them, on its own row behind a hooked bullet, what the sheet is about. */
 .dapps-who {
   display: flex;
   flex-direction: column;
@@ -869,11 +869,10 @@ button.dapps-tile:hover {
   min-width: 0;
 }
 
+/* The tags never leave the name's row: the name is cut short instead. */
 .dapps-who-name {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  row-gap: 4px;
   min-width: 0;
   font-size: 15px;
   font-weight: 600;
@@ -881,8 +880,8 @@ button.dapps-tile:hover {
 }
 
 .dapps-who-name > span:first-child {
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -890,12 +889,20 @@ button.dapps-tile:hover {
 
 .dapps-who-name .dapps-dev-tag {
   flex: none;
+  margin-left: 4px;
 }
 
 .dapps-who-sub {
+  padding-left: 12px;
   font-size: 12px;
   font-style: italic;
   color: var(--muted);
+}
+
+.dapps-who-sub::before {
+  content: '\2319';
+  margin-right: 6px;
+  font-style: normal;
 }
 
 .dapps-who-sub[hidden],
@@ -1050,6 +1057,7 @@ button.dapps-tile:hover {
 /* The dApp's own words, tied to its header: a thick bar down the left that
    turns into a thin line along the bottom. */
 .dapps-description {
+  margin-left: 12px;
   padding: 2px 0 8px 10px;
   font-size: 12px;
   line-height: 1.5;
@@ -1347,6 +1355,10 @@ button.dapps-tile:hover {
   width: 14px;
   height: 14px;
   color: var(--dapp-ok);
+}
+
+.dapps-kv-bad svg {
+  color: var(--dapp-state-red);
 }
 
 .dapps-copyv {

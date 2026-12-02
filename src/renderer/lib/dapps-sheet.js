@@ -81,6 +81,10 @@ export const ICONS = Object.freeze({
     ['path', { d: 'M5 15V6a2 2 0 0 1 2-2h9' }],
   ],
   check: [['path', { d: 'm5 12.5 4.5 4.5L19 7.5' }]],
+  cross: [
+    ['path', { d: 'M6.5 6.5l11 11' }],
+    ['path', { d: 'M17.5 6.5l-11 11' }],
+  ],
   newTab: [
     ['path', { d: 'M7 17 17 7' }],
     ['path', { d: 'M8 7h9v9' }],

@@ -275,7 +275,7 @@
         {
           id: 'sheet-add',
           label: 'Add dApp',
-          see: 'The first sheet: “Add dApp”, the signed tag, eight rows under Requested permissions, each with a provider tag and a toggle that is on, (i) on the Files, Swarm publish and Radicle rows, the standing note, Decline and Add.',
+          see: 'The first sheet: “Add dApp”, the version tag beside the name, eight rows under Requested permissions, each with a provider tag and a toggle that is on, (i) on the Files, Swarm publish and Radicle rows, the standing note, Decline and Add.',
           covers: [
             'prompt.consent',
             'prompt.consent-signed',
@@ -296,14 +296,14 @@
           'sheet-unsigned',
           'Add dApp: unsigned',
           'unsigned',
-          'The first sheet with the unsigned tag and the warning “Not signed by its author”.',
+          'The first sheet with the warning “Not signed by its author”; no signing tag in the header.',
           ['prompt.consent-unsigned']
         ),
         edge(
           'sheet-signed',
           'Add dApp: signed',
           'signed',
-          'The first sheet with the signed tag and no warning.',
+          'The first sheet with no warning and no signing tag in the header.',
           ['prompt.consent-signed']
         ),
         edge(
@@ -386,21 +386,21 @@
           'notice-missing',
           'Error reading: manifest missing',
           'missing',
-          '“Error reading this dApp”: no manifest was found; calls fail until one is back.',
+          '“Update failed”: the new build has no manifest; Action “Update dApp (failed)”, Version “→ unknown”, calls fail until a valid build is back.',
           ['notice.missing']
         ),
         notice(
           'notice-invalid',
           'Error reading: manifest invalid',
           'invalid',
-          '“Error reading this dApp”: the manifest is invalid, with what is wrong in it.',
+          '“Update failed”: the new build’s manifest is invalid, with what is wrong in it.',
           ['notice.invalid']
         ),
         notice(
           'notice-key-change',
           'Signing key changed',
           'new-key',
-          '“Signing key changed”: Revoked permissions, Re-add… and Remove…',
+          '“Signing key changed”: Action “Update dApp”, Signing “New key, un-signed” with a red cross, Revoked permissions, Re-add… and Remove…',
           ['notice.key-change']
         ),
         notice(
@@ -473,7 +473,7 @@
           'prompt-agent-visibility',
           'Agent: change who can read a file',
           'file-visibility',
-          '“Change visibility”: Action “Change who can read a file”, File and Visibility `private`, no Auto-approve row.',
+          '“Change visibility”: Action “Change who can read a file”, File and Visibility `private`, no Auto-approve row; above the buttons, “A dApp can only change the visibility of its own files.”',
           ['prompt.custody-write'],
           null,
           'file-shared'

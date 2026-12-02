@@ -419,10 +419,10 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   ]);
   const agentControl = settings.locator('[data-test="dapp-agent-control"]');
   await expect(agentControl).toBeChecked();
-  // Under it, two hooked bullets: what the Agent's tabs do with its files unasked. Off.
+  // Under it, indented: what the Agent's tabs do with its files unasked. Off.
   await expect(settings.locator('[data-test="dapp-agent-auto"] .dp-subcheck')).toHaveText([
-    '⌙Auto-approve adding files',
-    '⌙Auto-approve copying files',
+    'Auto-approve adding files',
+    'Auto-approve copying files',
   ]);
   const autoAdd = settings.locator('[data-test="dapp-agent-auto-add"]');
   const autoCopy = settings.locator('[data-test="dapp-agent-auto-copy"]');
@@ -431,13 +431,13 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await autoAdd.check({ force: true });
   await expect(autoAdd).toBeChecked();
   await expect(autoCopy).not.toBeChecked();
-  // Agent control off: both are cleared and inert, and stay off when it is back on.
+  // Agent control off: both are cleared and gone, and come back off with it.
   await agentControl.uncheck({ force: true });
   await expect(agentControl).not.toBeChecked();
-  await expect(autoAdd).not.toBeChecked();
-  await expect(autoAdd).toBeDisabled();
+  await expect(settings.locator('[data-test="dapp-agent-auto"]')).toBeHidden();
   await agentControl.check({ force: true });
   await expect(agentControl).toBeChecked();
+  await expect(settings.locator('[data-test="dapp-agent-auto"]')).toBeVisible();
   await expect(autoAdd).toBeEnabled();
   await expect(autoAdd).not.toBeChecked();
   // providers/files.md §8.8: the allowance is the figure after "of", in a

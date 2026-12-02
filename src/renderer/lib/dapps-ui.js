@@ -575,32 +575,24 @@ function copyButton(text, label) {
 
 const isSigned = (model) => Boolean(model.signed || (model.signing && model.signing.to));
 
-function headerTag(kind, model) {
-  if (kind === 'signing') {
-    // SPEC §4.6, §6.5: the header names the signing state; unsigned is a warning.
-    const signed = isSigned(model);
-    const t = el('span', 'dapps-tag', signed ? 'signed' : 'unsigned');
-    t.dataset.kind = signed ? 'signed' : 'unsigned';
-    t.dataset.test = 'dapp-sheet-signing';
-    return t;
-  }
-  if (kind === 'version') {
-    if (!model.version) return null;
-    const t = el('span', 'dapps-tag', `v${model.version}`);
-    t.dataset.kind = 'version';
-    t.dataset.test = 'dapp-sheet-version';
-    return t;
-  }
-  return null;
+/** The header's version tag, `v1.2.0`; none for a dApp with no version. */
+function versionTag(model) {
+  if (!model.version) return null;
+  const t = el('span', 'dapps-tag', `v${model.version}`);
+  t.dataset.kind = 'version';
+  t.dataset.test = 'dapp-sheet-version';
+  return t;
 }
 
 /**
- * The sheet's header: the dApp's icon beside two rows, its name with its tags
- * (the DEV tag last, for a `dev:` dApp) and its key with a copy button; then,
- * on a row of its own, one line in italics saying what this sheet is about,
- * trailing off into the sheet ("wants to write a file…").
+ * The sheet's header: the dApp's icon beside two rows, its name with its
+ * version tag (and the DEV tag, for a `dev:` dApp) and its key with a copy
+ * button; then, on a row of its own, one line in italics saying what this
+ * sheet is about, trailing off into the sheet ("wants to write a file…").
+ * The name is cut short before a tag leaves its row. The signing state is
+ * never a tag here: the sheets that name it do so in their body.
  */
-function fillHeader(model, { title, sub = null, tags = [] }) {
+function fillHeader(model, { title, sub = null }) {
   approveBlocked = false;
   els.title.textContent = title;
   els.sheet.dataset.kind = 'sheet';
@@ -611,8 +603,9 @@ function fillHeader(model, { title, sub = null, tags = [] }) {
   els.sub.textContent = sub ? `${sub}…` : '';
   els.sub.hidden = !sub;
   fillKey(model.key);
-  els.tags.replaceChildren(...tags.map((t) => headerTag(t, model)).filter(Boolean));
-  els.tags.hidden = !els.tags.childElementCount;
+  const version = versionTag(model);
+  els.tags.replaceChildren(...(version ? [version] : []));
+  els.tags.hidden = !version;
   els.after.replaceChildren();
 }
 
@@ -674,7 +667,6 @@ function showConsentSheet(prompt) {
   fillHeader(model, {
     title: model.isFirst ? 'Add dApp' : 'Permissions update',
     sub: model.isFirst ? null : 'is requesting additional permissions',
-    tags: ['signing', 'version'],
   });
   const existing = model.rows.filter((r) => r.group === 'existing');
   const requested = model.rows.filter((r) => r.group !== 'existing');
@@ -710,7 +702,7 @@ function showConsentSheet(prompt) {
  */
 function showStoragePrompt(prompt) {
   const { model } = prompt;
-  fillHeader(model, { title: 'More storage', sub: 'needs more storage', tags: ['version'] });
+  fillHeader(model, { title: 'More storage', sub: 'needs more storage' });
   const total = infoPair(
     `Total dApp storage is ${compactBytes(model.cap)}. Raise it in the dApps pane, under Settings.`,
     'About total storage'
@@ -937,6 +929,11 @@ const FILE_WRITES = {
     title: 'Change visibility',
     sub: 'wants to change who can read a file',
     action: 'Change who can read a file',
+    // The blue box above the buttons.
+    note: {
+      id: 'visibility-own-files',
+      text: 'A dApp can only change the visibility of its own files.',
+    },
   },
   setPublication: {
     title: 'Record a publication',
@@ -992,7 +989,7 @@ function showCustodyWrite(prompt) {
     sub: 'wants to make a change',
     action: write.action,
   };
-  fillHeader(model, { title: words.title, sub: words.sub, tags: ['version'] });
+  fillHeader(model, { title: words.title, sub: words.sub });
   // A file write and a file copy offer Auto-approve, off; Allow with it on
   // keeps it for the dApp (main says which of the two this prompt sets).
   const auto = write.autoApprove
@@ -1045,7 +1042,7 @@ function showCustodyWrite(prompt) {
           test: 'dapp-custody-content',
         })
       : [];
-  setBody([...facts, ...content]);
+  setBody([...facts, ...content, words.note ? standingNote(words.note.id, words.note.text) : null]);
   setActions({
     ...custodyActions(),
     approve: {
@@ -1059,7 +1056,7 @@ function showCustodyWrite(prompt) {
 /** SPEC §9.2: the first safe read of a document on a tab Freedom Agent holds. */
 function showCustodySafeRead(prompt) {
   const { model } = prompt;
-  fillHeader(model, { title: 'Safe read', sub: 'wants to read its Safe', tags: ['version'] });
+  fillHeader(model, { title: 'Safe read', sub: 'wants to read its Safe' });
   const strong = el('b', null, 'while the tab is under Freedom Agent control');
   setBody([
     ...kvTable(
@@ -1127,7 +1124,6 @@ function showPerCall(prompt) {
   fillHeader(model, {
     title: call.title || 'Confirm',
     sub: call.wants || null,
-    tags: ['version'],
   });
   const auto = call.autoApprove
     ? toggle({ on: false, label: 'Auto-approve', test: 'dapp-percall-auto' })
@@ -1189,7 +1185,7 @@ function showPerCall(prompt) {
  */
 function showRemoveSheet(prompt) {
   const { model } = prompt;
-  fillHeader(model, { title: 'Remove dApp', tags: ['signing', 'version'] });
+  fillHeader(model, { title: 'Remove dApp' });
   const table = removeTable(model.remove.rows, { format: compactBytes });
   setBody([
     table,
@@ -1266,37 +1262,53 @@ function shortReference(ref, { bare = false } = {}) {
   return bare ? body : `${m[1] || ''}${body}`;
 }
 
-/** §5.3: the update notice. What changed, what the new build asks for, what it gave up. */
-function showUpdateNotice(key, model) {
-  fillHeader(model, { title: 'Update', sub: 'was updated', tags: ['signing'] });
-  const signing = el('span', 'dapps-kv-ok');
-  if (!model.signing.to) signing.textContent = 'Not signed';
-  else {
-    // A rotated key was endorsed by the previous one: signed, like the same key.
-    signing.textContent = model.signing.rotated ? 'New key, signed' : 'Same key';
-    signing.appendChild(icon(ICONS.check, { strokeWidth: 1.5 }));
-  }
+/** A signing row's value: its words, then a green check or a red cross. */
+function signingValue(text, mark) {
+  const v = el('span', mark === 'cross' ? 'dapps-kv-ok dapps-kv-bad' : 'dapps-kv-ok', text);
+  if (mark) v.appendChild(icon(ICONS[mark], { strokeWidth: 1.5 }));
+  return v;
+}
+
+/**
+ * The rows every update notice opens with: the Action, the version change,
+ * how the new build is signed and the build itself, with the previous one
+ * behind its (i). `more` are the notice's own rows, after them.
+ */
+function updateFacts(model, { action = 'Update dApp', signing = null, more = [] } = {}) {
   const build = el('span', 'dapps-copyv');
   build.appendChild(el('span', 'dapps-mono', shortReference(model.toReference, { bare: true })));
   if (model.toReference) build.appendChild(copyButton(model.toReference, 'Copy build'));
   const was = [document.createTextNode('Was '), el('code', null, shortReference(model.fromReference))];
   if (model.fromReference) was.push(copyButton(model.fromReference, 'Copy previous build'));
+  return kvTable(
+    [
+      { label: 'Action', value: action },
+      {
+        label: 'Version',
+        value: `${model.fromVersion || '?'} → ${model.toVersion || 'unknown'}`,
+        test: 'dapp-notice-version',
+      },
+      signing ? { label: 'Signing', value: signing, test: 'dapp-notice-signing' } : null,
+      { label: 'Build', value: build, info: was, infoLabel: 'About the build' },
+      ...more,
+    ],
+    { test: 'dapp-notice-facts' }
+  );
+}
+
+/** §5.3: the update notice. What changed, what the new build asks for, what it gave up. */
+function showUpdateNotice(key, model) {
+  fillHeader(model, { title: 'Update', sub: 'was updated' });
+  // A rotated key was endorsed by the previous one: signed, like the same key.
+  const signing = model.signing.to
+    ? signingValue(model.signing.rotated ? 'New key, signed' : 'Same key', 'check')
+    : signingValue('Not signed', null);
   setBody([
-    ...kvTable(
-      [
-        { label: 'Action', value: 'Update dApp' },
-        {
-          label: 'Version',
-          value: `${model.fromVersion || '?'} → ${model.toVersion || '?'}`,
-          test: 'dapp-notice-version',
-        },
-        { label: 'Signing', value: signing, test: 'dapp-notice-signing' },
-        { label: 'Build', value: build, info: was, infoLabel: 'About the build' },
-        // §5.5: a changed scope resets that capability's always-allow.
-        model.autoApproveOff?.length ? { label: 'Auto-approve', value: 'turned off' } : null,
-      ],
-      { test: 'dapp-notice-facts' }
-    ),
+    ...updateFacts(model, {
+      signing,
+      // §5.5: a changed scope resets that capability's always-allow.
+      more: [model.autoApproveOff?.length ? { label: 'Auto-approve', value: 'turned off' } : null],
+    }),
     ...(model.addedRows.length
       ? permList('requested', 'Requested permissions', model.addedRows)
       : []),
@@ -1327,23 +1339,26 @@ function showUpdateNotice(key, model) {
   });
 }
 
-/** §5.6: the current build serves no manifest, or one that does not validate. */
+/**
+ * §5.6: an update that cannot be read. The new build serves no manifest, or
+ * one that does not validate; the dApp is blocked until a valid build arrives.
+ */
 function showErrorNotice(key, model) {
-  fillHeader(model, { title: 'Error reading this dApp', sub: 'can’t be read', tags: ['version'] });
+  fillHeader(model, { title: 'Update failed', sub: 'has an update that can’t be read' });
   const invalid = model.kind === 'invalid';
   setBody([
     warnBox(
-      `Its new build has ${invalid ? 'an invalid manifest' : 'no manifest'}. Nothing runs until a valid build arrives.`,
+      `This dApp was updated, but ${invalid ? 'the new build’s manifest is invalid' : 'the new build has no manifest'}, so Freedom can’t check it. The dApp is blocked until its author publishes a valid build.`,
       { kind: 'red', test: 'dapp-notice-error' }
     ),
-    ...kvTable(
-      [
+    ...updateFacts(model, {
+      action: 'Update dApp (failed)',
+      more: [
         { label: 'Permissions', value: 'kept, unused' },
         // §5.6: every always-allow is withdrawn.
         { label: 'Auto-approve', value: 'turned off', test: 'dapp-notice-auto-approve' },
       ],
-      { test: 'dapp-notice-facts' }
-    ),
+    }),
     ...(invalid && model.errors?.length
       ? contentBlock('Validation errors', model.errors.join('\n'), { test: 'dapp-notice-errors' })
       : []),
@@ -1372,13 +1387,14 @@ function showKeyChangeNotice(key, model) {
   fillHeader(model, {
     title: 'Signing key changed',
     sub: 'is signed by a new key',
-    tags: ['version'],
   });
   setBody([
     warnBox(
       'This dApp’s latest build is signed by a different key. This new build will have no access to the previous build’s data.',
       { kind: 'red', test: 'dapp-notice-key-change' }
     ),
+    // The new key was not endorsed by the previous one: not signed as this dApp.
+    ...updateFacts(model, { signing: signingValue('New key, un-signed', 'cross') }),
     ...(model.revokedRows?.length
       ? permList('revoked', 'Revoked permissions', model.revokedRows, { gone: true })
       : []),

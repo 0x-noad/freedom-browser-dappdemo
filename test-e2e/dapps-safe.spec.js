@@ -440,6 +440,10 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
   );
   await expect(sheet).toBeVisible({ timeout: 10000 });
   await expect(facts).toContainText('Visibilityshared');
+  // Above the buttons, the blue box that says whose files these are.
+  await expect(window.locator('[data-test="dapps-note-visibility-own-files"]')).toHaveText(
+    'A dApp can only change the visibility of its own files.'
+  );
   // Only a file write offers Auto-approve.
   await expect(auto).toHaveCount(0);
   await window.locator('#dapp-sheet-approve').click();

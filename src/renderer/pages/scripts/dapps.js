@@ -922,17 +922,16 @@
       })
     );
     // Under it, what the Agent's tabs do with this dApp's files without asking:
-    // inert while Agent control is off, and only for a dApp that stores files.
+    // gone while Agent control is off, and only for a dApp that stores files.
     const agentOn = d.agentControl !== false;
     const storesFiles = (d.permissions || []).some((r) => r.id === 'files:own' && r.on);
     const autoLine = (kind, text) => {
       const line = el('div', 'dp-subcheck');
       line.append(
-        el('span', 'dp-subcheck-mark', '⌙'),
         checkbox({
           checked: agentOn && d.agentAutoApprove?.[kind] === true,
           text,
-          disabled: !agentOn || !storesFiles,
+          disabled: !storesFiles,
           test: `dapp-agent-auto-${kind}`,
           onChange: async (on) => {
             await api().dappsSetAgentControl(d.key, on, kind);
@@ -942,6 +941,7 @@
       );
       return line;
     };
+    $('d-agent-auto').hidden = !agentOn;
     $('d-agent-auto').replaceChildren(
       autoLine('add', 'Auto-approve adding files'),
       autoLine('copy', 'Auto-approve copying files')

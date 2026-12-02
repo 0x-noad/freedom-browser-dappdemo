@@ -101,9 +101,9 @@ test.describe('window.dapp in the development realm', () => {
       await expect(row.locator('.dapps-note')).toBeVisible();
       await expect(row.locator('.dapps-note')).toHaveText(disclosure);
     }
-    // SPEC §4.6: the fixture is unsigned: a red tag in the header and the
-    // warning after the list. A dev dApp carries the DEV tag beside its name.
-    await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
+    // SPEC §4.6: the fixture is unsigned: the warning after the list says so,
+    // and no tag in the header does. A dev dApp carries the DEV tag beside its name.
+    await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveCount(0);
     await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveText(
       'Not signed by its author'
     );
@@ -470,7 +470,9 @@ test.describe('window.dapp in the development realm', () => {
         'window.__g = window.dapp.requestCapabilities({ capabilities: [{ id: "files:own" }] }).then(() => "ok", (e) => e.code); "sent"'
       );
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
-      await expect(window.locator('#dapp-sheet-tags')).toContainText('signed');
+      // A signed dApp: no warning, and no signing tag in the header.
+      await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveCount(0);
+      await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveCount(0);
       await window.locator('#dapp-sheet-approve').click();
       expect(await evalInGuest(window, url, 'window.__g')).toBe('ok');
 
@@ -491,7 +493,7 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Update');
       // SPEC §5.3, §5.7: a signed dapp's notice says the key is the same one.
       await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText('Same key');
-      await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('signed');
+      await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveCount(0);
       await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveCount(0);
       await window.locator('#dapp-sheet-approve').click();
       await expect
@@ -521,8 +523,8 @@ test.describe('window.dapp in the development realm', () => {
       await window.locator('#dapp-indicator').click();
       await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
       await expect(window.locator('#dapp-sheet-title')).toHaveText('Update');
-      // The tag says signed; the Signing row says the key rotated.
-      await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('signed');
+      // The Signing row says the key rotated, signed; the header carries no signing tag.
+      await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveCount(0);
       await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText(
         'New key, signed'
       );
@@ -589,6 +591,14 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('[data-test="dapp-notice-key-change"]')).toHaveText(
         'This dApp’s latest build is signed by a different key. This new build will have no access to the previous build’s data.'
       );
+      // The update's own rows: the new key was not endorsed, so it reads un-signed, with a red cross.
+      await expect(
+        window.locator('[data-test="dapp-notice-facts"] .dapps-kv-row').first()
+      ).toHaveText('ActionUpdate dApp');
+      await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText(
+        'New key, un-signed'
+      );
+      await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-bad svg')).toHaveCount(1);
       // What the change withdrew, struck, with no toggle.
       const revoked = window.locator('[data-test="dapp-sheet-list-revoked"] .dapps-perm');
       await expect(revoked).toHaveCount(1);
