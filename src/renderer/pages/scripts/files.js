@@ -689,14 +689,14 @@
   }
 
   /**
-   * Delete in a folder's menu: the node stops seeding the repository, as
+   * Delete in a folder's menu: the node unseeds the repository, as
    * Unseed on the dApp's details page does (the same call in main).
    */
   async function confirmUnseed(f) {
-    if (!window.confirm(`Delete ${f.name}? This stops seeding the repository on this node.`)) return;
+    if (!window.confirm(`Delete ${f.name}? This unseeds the repository on this node.`)) return;
     const r = await api().dappsRadicleUnseed(f.author, f.rid).catch(() => null);
     if (!r?.ok && !r?.refused)
-      window.alert('The repository is still seeded: Radicle could not stop seeding it. Is the Radicle node running?');
+      window.alert('The repository is still seeded: Radicle could not unseed it. Is the Radicle node running?');
     refresh();
   }
 

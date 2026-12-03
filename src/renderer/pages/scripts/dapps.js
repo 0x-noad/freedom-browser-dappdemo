@@ -693,7 +693,7 @@
       });
       const unseed = termLink('unseed', {
         test: 'radicle-seed-unseed',
-        label: `Stop seeding ${rid}`,
+        label: `Unseed ${rid}`,
         onClick: async () => {
           await api().dappsRadicleUnseed(d.key, rid);
           loadDetails();

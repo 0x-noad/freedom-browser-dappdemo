@@ -1591,7 +1591,7 @@
             'The usage line under the title does not change: it counts files only. A repository you seeded yourself on Freedom’s own page is not listed.',
             'The name and **Open** open the repository’s page in a new tab, as the Source link of a details page does. **Copy** puts the `rad:` id on the clipboard as text, and the “⋯” shows a green check for a moment.',
             'The folder’s menu is **Open**, **Copy** and, after a rule, **Delete** in red: no Mark and no Publish to Swarm. The search and the **Filter** (its dApp under Author, **Radicle** under Location) find it as they find files. While no heading is chosen the folders come before every file; a heading sorts folders and files together, and its third click puts the folders first again.',
-            '**Delete** asks first and says it stops seeding the repository on this node. Confirmed, the row goes, the details page’s Radicle tile no longer lists it, and the session log has a Settings line by User for it, “Settings: Unseeded rad:… (Radicle) for Prompt lab (DEV)”. It is what **unseed** on the details page does.',
+            '**Delete** asks first and says it unseeds the repository on this node. Confirmed, the row goes, the details page’s Radicle tile no longer lists it, and the session log has a Settings line by User for it, “Settings: Unseeded rad:… (Radicle) for Prompt lab (DEV)”. It is what **unseed** on the details page does.',
           ],
         },
         {

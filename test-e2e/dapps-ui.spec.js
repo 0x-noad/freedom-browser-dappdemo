@@ -2001,7 +2001,7 @@ test('files: the repositories a dApp seeded are folders (name, author, Location,
   await expect(more(NAMED)).not.toHaveClass(/done/, { timeout: 5000 });
   await expect(more(NAMED)).toHaveAttribute('aria-label', 'Actions for heartwood');
 
-  // Delete stops seeding it, behind a confirm that says so. Cancel asks
+  // Delete unseeds it, behind a confirm that says so. Cancel asks
   // main for nothing.
   await filesPage.evaluate(() => {
     window.__confirms = [];
@@ -2017,7 +2017,7 @@ test('files: the repositories a dApp seeded are folders (name, author, Location,
   await item('delete').click();
   await expect
     .poll(() => filesPage.evaluate(() => window.__confirms))
-    .toEqual(['Delete heartwood? This stops seeding the repository on this node.']);
+    .toEqual(['Delete heartwood? This unseeds the repository on this node.']);
   expect(await electronApp.evaluate(() => globalThis.__unseeds)).toEqual([]);
   await expect(folders).toHaveCount(2);
   // Confirmed while Radicle cannot do it: the page says so and the row stays.
@@ -2028,7 +2028,7 @@ test('files: the repositories a dApp seeded are folders (name, author, Location,
   await item('delete').click();
   await expect
     .poll(() => filesPage.evaluate(() => window.__alerts))
-    .toEqual(['The repository is still seeded: Radicle could not stop seeding it. Is the Radicle node running?']);
+    .toEqual(['The repository is still seeded: Radicle could not unseed it. Is the Radicle node running?']);
   // The details page's Unseed path: that dApp's own unseed, as the user's act.
   expect(await electronApp.evaluate(() => globalThis.__unseeds)).toEqual([
     ['radicle_unseed', NAMED, radicleKey, true],
