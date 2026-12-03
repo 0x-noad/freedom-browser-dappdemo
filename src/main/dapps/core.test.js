@@ -3048,7 +3048,7 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
 
     test('unseeding a repository the user seeded by hand is never auto-approvable (providers/radicle.md §3)', async () => {
       await addCore(guest, [{ id: 'radicle:node' }]);
-      const unseed = (rid) => ({ provider: 'radicle', method: 'radicle_unseed', rid, view: { action: 'Stop seeding a repository' } });
+      const unseed = (rid) => ({ provider: 'radicle', method: 'radicle_unseed', rid, view: { action: 'Unseed a repository' } });
       let pending = ask(unseed('rad:zByHand'));
       const byHand = await answer({ outcome: 'allow', autoApprove: true });
       expect(byHand.model.perCall).toMatchObject({ seededByHand: true, autoApprove: false });

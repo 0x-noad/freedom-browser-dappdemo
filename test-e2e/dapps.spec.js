@@ -886,7 +886,7 @@ test.describe('window.dapp in the development realm', () => {
     await expect(sheet).toBeVisible({ timeout: 10000 });
     await expect(rows).toHaveText([
       'ProviderRadicle',
-      /^ActionStop seeding a repositoryi/,
+      /^ActionUnseed a repositoryi/,
       `Repository${rid}`,
     ]);
     await expect(window.locator('[data-test="dapp-percall-auto"]')).toHaveCount(0);

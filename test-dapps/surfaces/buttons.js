@@ -568,7 +568,7 @@
         ),
         perCall(
           'prompt-radicle-unseed',
-          'Radicle: stop seeding',
+          'Radicle: unseed',
           'radicle-unseed',
           'The unseed prompt for the test repository. Allow “seed” once first.',
           'radicle'

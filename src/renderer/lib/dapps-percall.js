@@ -165,8 +165,8 @@ function describeRadicle(method, p) {
     case 'radicle_unseed':
       return {
         title: 'Confirm seeding',
-        wants: 'wants to stop seeding a repository',
-        action: 'Stop seeding a repository',
+        wants: 'wants to unseed a repository',
+        action: 'Unseed a repository',
         info: 'Your node stops sharing this repository and stops fetching its updates.',
         facts: [repo],
       };

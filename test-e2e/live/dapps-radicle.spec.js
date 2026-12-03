@@ -224,7 +224,7 @@ test.describe('live window.dapp with the Radicle provider', () => {
     // as user-seeded (providers/radicle.md §3).
     // Such a prompt offers no Auto-approve (providers/radicle.md §3).
     const byHand = seen.find(
-      (p) => /stop seeding a repository/i.test(p) && /seeded this repository yourself/i.test(p)
+      (p) => /unseed a repository/i.test(p) && /seeded this repository yourself/i.test(p)
     );
     expect(byHand).toBeTruthy();
     expect(byHand).not.toMatch(/Auto-approve/);
