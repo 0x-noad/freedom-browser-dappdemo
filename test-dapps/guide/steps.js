@@ -1415,7 +1415,7 @@
           ],
           see: [
             'Each prompt is drawn in the dApps pane with the dApp’s header (“wants to publish”, …) and one table: Provider (the Swarm tag), Action (“Publish a file”, “Create a Feed”, “Write a Feed entry”, “Sign a chunk”, “Broadcast a message”), then what is sent (name, type, size, feed, topic), then **Auto-approve**, off.',
-            '**Reject** and **Allow**, nothing more specific. The publish Action’s (i): “Upload files and data to the Swarm network through your node, spending your Swarm postage.”',
+            '**Reject** and **Allow**, nothing more specific. The publish Action’s (i): “Uploads data to the Swarm network through your node. Spends your Swarm postage.”',
             'A rejected one fails with 4001.',
           ],
         },

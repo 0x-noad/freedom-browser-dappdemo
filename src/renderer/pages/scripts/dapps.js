@@ -797,7 +797,14 @@
     const cell = el('td');
     // The note runs under the text and Auto-approve, and stops short of the switch.
     cell.colSpan = 2;
-    cell.appendChild(el('p', 'dp-note', row.disclosure));
+    // Words between backticks are set as code, as the pane's notes set them.
+    const note = el('p', 'dp-note');
+    String(row.disclosure)
+      .split('`')
+      .forEach((part, i) =>
+        note.appendChild(i % 2 ? el('code', null, part) : document.createTextNode(part))
+      );
+    cell.appendChild(note);
     noteRow.appendChild(cell);
     noteRow.appendChild(el('td', 'c'));
     info.addEventListener('click', () => {

@@ -144,7 +144,8 @@ test('core: indicator states, shipped connect prompt before Add and 4100 after, 
   await expect(window.locator('#dapps-banner-state')).toHaveText('Connected');
   await expect(window.locator('#dapps-banner-help')).toBeHidden();
   await expect(window.locator('#dapps-banner-go')).toBeHidden();
-  await expect(window.locator('#dapps-banner-name')).toContainText('· 1.0.0');
+  // The banner names the dApp and nothing else: no version beside the name.
+  await expect(window.locator('#dapps-banner-name')).not.toContainText('1.0.0');
   for (const name of ['Details', 'Pause', 'Files'])
     await expect(banner.getByRole('button', { name })).toBeEnabled();
   await expect(indicator).toHaveAttribute('data-state', 'connected');
@@ -208,7 +209,10 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
     const row = window.locator(`.dapps-perm[data-id="${id}"]`);
     await expect(row.locator('.dapps-provider')).toHaveText('Files');
     await expect(row.locator('.dapps-perm-text')).toContainText(cap(id).consentString);
-    await expect(row.locator('.dapps-note')).toHaveText(cap(id).mandatoryDisclosure);
+    // Words between backticks are drawn as code, without the backticks.
+    await expect(row.locator('.dapps-note')).toHaveText(
+      cap(id).mandatoryDisclosure.replaceAll('`', '')
+    );
     await expect(row.locator('input[data-role="grant"]')).toBeChecked();
   }
   expect(await window.locator('#dapp-sheet-body input').count()).toBe(2);
@@ -379,7 +383,10 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   const ownRow = permissions.locator('[data-test="cap-row-files:own"]');
   await expect(permissions.locator('.dp-note:visible')).toHaveCount(0);
   await ownRow.locator('[data-test="cap-info"]').click();
-  await expect(permissions.locator('.dp-note:visible')).toHaveText(cap('files:own').mandatoryDisclosure);
+  await expect(permissions.locator('.dp-note:visible')).toHaveText(
+    cap('files:own').mandatoryDisclosure.replaceAll('`', '')
+  );
+  await expect(permissions.locator('.dp-note:visible code')).toHaveText(['private', 'shared']);
   await ownRow.locator('[data-test="cap-info"]').click();
   await expect(permissions.locator('.dp-note:visible')).toHaveCount(0);
   // The switch, off: the grant is revoked now, the row stays (muted), and the

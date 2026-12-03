@@ -210,13 +210,9 @@ function renderBanner(site) {
   bannerKey.textContent = truncateKey(site.key);
   bannerKey.title = site.key;
   bannerName.replaceChildren();
-  // The name is the manifest's (the author's words, as its title says); the
-  // version follows once the dApp is added (§10.2).
-  const nameText = el(
-    'span',
-    'dapps-banner-name-text',
-    site.added && site.version ? `${site.name || ''} · ${site.version}` : site.name || ''
-  );
+  // The name is the manifest's (the author's words, as its title says), and
+  // nothing else: the version is read on the sheets and the details page.
+  const nameText = el('span', 'dapps-banner-name-text', site.name || '');
   nameText.title = "The dApp's own words";
   bannerName.appendChild(nameText);
   // §10.8: a `dev:` dApp carries the DEV tag beside its name.
@@ -605,9 +601,9 @@ function signingTag(model) {
 }
 
 /**
- * The sheet's header: the dApp's icon beside three close rows, its name
- * (with the DEV tag, for a `dev:` dApp), its version and signing tags, and
- * its key with a copy button; then, on a row of its own, one line in italics
+ * The sheet's header: the dApp's icon beside three evenly spaced rows, its
+ * name (with the DEV tag, for a `dev:` dApp), its key with a copy button, and
+ * its version and signing tags; then, on a row of its own, one line in italics
  * saying what this sheet is about, trailing off into the sheet ("wants to
  * write a file…").
  */

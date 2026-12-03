@@ -835,8 +835,8 @@ button.dapps-tile:hover {
   padding: 16px 14px;
 }
 
-/* The header: the icon beside three close rows, the name, its tags and the
-   key; under them, on its own row behind a hooked bullet, what the sheet is
+/* The header: the icon beside three evenly spaced rows, the name, the key
+   and the tags; under them, on its own row behind a hooked bullet, what the sheet is
    about. */
 .dapps-who {
   display: flex;
@@ -866,7 +866,7 @@ button.dapps-tile:hover {
 .dapps-who-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -876,6 +876,7 @@ button.dapps-tile:hover {
   align-items: center;
   min-width: 0;
   font-size: 15px;
+  line-height: 1.2;
   font-weight: 600;
   color: var(--dapp-text-strong);
 }
@@ -918,7 +919,14 @@ button.dapps-tile:hover {
   min-width: 0;
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 1.2;
   color: var(--muted);
+}
+
+/* The copy button keeps its size to press and adds no height to its row, so
+   the three rows sit the same distance apart. */
+.dapps-who-key .dapps-iconbtn {
+  margin: -5px 0;
 }
 
 .dapps-who-key > span {
@@ -928,7 +936,7 @@ button.dapps-tile:hover {
   white-space: nowrap;
 }
 
-/* The header's tags, on their own row between the name and the key. */
+/* The header's tags, on their own row under the key. */
 .dapps-tags {
   display: flex;
   gap: 4px;

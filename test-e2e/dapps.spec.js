@@ -84,7 +84,7 @@ test.describe('window.dapp in the development realm', () => {
       [
         'files:own',
         'Store files on this device',
-        'Create and manage this dApp’s files. Files go in your shared folder unless the dApp marks them private.',
+        'Allows this dApp to create and manage its own files. Files may be marked private (ie: visible only to you) or, shared (ie: visible to your other dApps).',
       ],
       [
         'files:read',
@@ -699,7 +699,7 @@ test.describe('window.dapp in the development realm', () => {
       window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-provider')
     ).toHaveText('Swarm');
     await expect(window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-note')).toHaveText(
-      'Upload files and data to the Swarm network through your node, spending your Swarm postage.'
+      'Upload files to the Swarm network through your node. Spends your Swarm postage.'
     );
     await expect(window.locator('#dapp-sheet-body')).not.toContainText('Publishing spends');
     expect(await window.locator('#dapp-sheet-body input').count()).toBe(3);
