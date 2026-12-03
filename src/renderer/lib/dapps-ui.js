@@ -998,6 +998,23 @@ function markValue(write) {
   return span;
 }
 
+// What Auto-approve allows, for each capability that offers it and for the
+// two file writes of a tab Freedom Agent holds.
+const AUTO_APPROVE_ALLOWS = {
+  'swarm:publish': 'upload to the Swarm network without asking each time',
+  'swarm:feeds': 'create and update its Feeds without asking each time',
+  'swarm:signing': 'sign and publish data without asking each time',
+  'swarm:messaging': 'send messages over Swarm without asking each time',
+  'radicle:node': 'seed and unseed repositories without asking each time',
+  'radicle:signing': 'create or update issues and comments as you without asking each time',
+  add: 'add files without asking while Freedom Agent is in control',
+  copy: 'copy files without asking while Freedom Agent is in control',
+};
+
+/** The Auto-approve row's (i): what it allows, and where it is turned off. */
+const autoApproveNote = (what) =>
+  `Allows this dApp to ${AUTO_APPROVE_ALLOWS[what] || 'do this without asking each time'}. Turn it off in this dApp’s settings.`;
+
 /**
  * SPEC §9.2: a write on a tab Freedom Agent holds. The prompt shows the
  * write's content; for the Safe the action and the size, never the key. A
@@ -1051,12 +1068,7 @@ function showCustodyWrite(prompt) {
         ? {
             label: 'Auto-approve',
             value: auto.wrap,
-            info: [
-              el('em', null, model.name),
-              document.createTextNode(
-                ` ${write.autoApprove === 'copy' ? 'copies' : 'adds'} files without asking while Freedom Agent is in control. Turn it off in its settings.`
-              ),
-            ],
+            info: autoApproveNote(write.autoApprove),
             infoLabel: 'About auto-approve',
             test: 'dapp-custody-auto-row',
           }
@@ -1118,16 +1130,6 @@ function showCustodySafeRead(prompt) {
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
-// What a dApp does without asking once Auto-approve is on for the capability.
-const AUTO_APPROVE_WORDS = {
-  'swarm:publish': 'publishes',
-  'swarm:feeds': 'creates and updates Feeds',
-  'swarm:signing': 'signs chunks',
-  'swarm:messaging': 'sends messages',
-  'radicle:node': 'seeds and stops seeding repositories',
-  'radicle:signing': 'writes and comments as you',
-};
-
 /**
  * SPEC §6.2: one use of a per-call capability. A table: the provider, the
  * action, the call's own facts and, where main offers it, **Auto-approve**,
@@ -1181,7 +1183,7 @@ function showPerCall(prompt) {
         ? {
             label: 'Auto-approve',
             value: auto.wrap,
-            info: `${model.name} ${AUTO_APPROVE_WORDS[call.capability] || 'does this'} without asking. Turn it off in its settings.`,
+            info: autoApproveNote(call.capability),
             infoLabel: 'About auto-approve',
             test: 'dapp-percall-auto-row',
           }

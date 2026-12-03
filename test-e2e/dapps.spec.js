@@ -731,7 +731,7 @@ test.describe('window.dapp in the development realm', () => {
       'Namea.txt',
       'Typetext/plain',
       'Size5 B',
-      /^Auto-approvei/,
+      /^Auto-approvei.*Allows this dApp to upload to the Swarm network without asking each time\. Turn it off in this dApp’s settings\.$/,
     ]);
     const auto = window.locator('[data-test="dapp-percall-auto"]');
     await expect(auto).not.toBeChecked();
@@ -874,7 +874,7 @@ test.describe('window.dapp in the development realm', () => {
       'ProviderRadicle',
       /^ActionSeed a repositoryi/,
       `Repository${rid}`,
-      /^Auto-approvei/,
+      /^Auto-approvei.*Allows this dApp to seed and unseed repositories without asking each time\. Turn it off in this dApp’s settings\.$/,
     ]);
     await expect(window.locator('[data-test="dapp-percall-auto"]')).not.toBeChecked();
     await window.locator('#dapp-sheet-reject').click();
@@ -911,7 +911,7 @@ test.describe('window.dapp in the development realm', () => {
       `Repository${rid}`,
       'TitleA bug',
       'Labelsbug',
-      /^Auto-approvei/,
+      /^Auto-approvei.*Allows this dApp to create or update issues and comments as you without asking each time\. Turn it off in this dApp’s settings\.$/,
     ]);
     await expect(window.locator('[data-test="dapp-percall-content"]')).toHaveText('Line one\nLine two');
     await rows.nth(1).locator('.dapps-info').click();

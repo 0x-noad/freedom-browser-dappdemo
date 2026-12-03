@@ -413,7 +413,7 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
     'Typetext/plain',
     'Size20 B',
     'Visibilityprivate',
-    /^Auto-approvei/,
+    /^Auto-approvei.*Allows this dApp to add files without asking while Freedom Agent is in control\. Turn it off in this dApp’s settings\.$/,
   ]);
   const auto = window.locator('[data-test="dapp-custody-auto"]');
   await expect(auto).not.toBeChecked();

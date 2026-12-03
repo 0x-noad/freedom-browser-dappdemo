@@ -1435,7 +1435,7 @@
             'Lock and write to the feed.',
           ],
           see: [
-            'The (i) says the dApp then publishes without asking, and where to turn it off.',
+            'The (i) reads “Allows this dApp to upload to the Swarm network without asking each time. Turn it off in this dApp’s settings.”',
             'The second publish asks nothing; the details page shows Auto-approve ticked on “Publish from your node”, and the session log has a Settings line by User, “Settings: Auto-approve turned on for …” with the permission and the dApp.',
             'No prompt for the feed either, and the activity log says “auto-approved”.',
             'Locked: the unlock prompt only.',
