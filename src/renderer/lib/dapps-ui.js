@@ -656,7 +656,7 @@ const permissionsNote = () =>
  */
 function sheetWarnings(model) {
   const lines = [];
-  if (!isSigned(model)) lines.push('This dApp was not signed by its author.');
+  if (!isSigned(model)) lines.push('This dApp is not signed by its author.');
   if (model.needsNewerHost && model.requires) lines.push(model.requires);
   if (!lines.length) return null;
   return warnBox(lines, { test: 'dapp-sheet-warnings' });
@@ -1401,7 +1401,7 @@ function showErrorNotice(key, model) {
       more: [
         { label: 'Permissions', value: 'Paused' },
         // §5.6: every always-allow is withdrawn.
-        { label: 'Auto-approve', value: 'Paused', test: 'dapp-notice-auto-approve' },
+        { label: 'Auto-approve', value: 'Revoked', test: 'dapp-notice-auto-approve' },
       ],
     }),
     ...(invalid && model.errors?.length
@@ -1409,20 +1409,20 @@ function showErrorNotice(key, model) {
       : []),
   ]);
   setActions({
-    // Dismiss acknowledges the state; nothing else changes.
+    // The arrow says it opens a tab: the dApp's details page.
     reject: {
-      label: 'Dismiss',
+      label: 'Settings',
+      icon: 'newTab',
+      onClick: () => openInternal(dappsPageUrl(key)),
+    },
+    // OK acknowledges the state; nothing else changes.
+    approve: {
+      label: 'OK',
       onClick: async () => {
         await api().resolvePending(key, 'approve');
         hideSheet();
         refreshSiteState();
       },
-    },
-    // The arrow says it opens a tab: the dApp's details page.
-    approve: {
-      label: 'Settings',
-      icon: 'newTab',
-      onClick: () => openInternal(dappsPageUrl(key)),
     },
   });
 }

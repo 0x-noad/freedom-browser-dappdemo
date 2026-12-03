@@ -123,7 +123,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText('Not signed');
     await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
     await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveText(
-      'This dApp was not signed by its author.'
+      'This dApp is not signed by its author.'
     );
     // The build: the new reference, shortened, with the previous one behind its (i).
     const build = window.locator('[data-test="dapp-notice-facts"] .dapps-kv-row', { hasText: 'Build' });
@@ -231,7 +231,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     // No release this build knows of has specification 99: the marker falls
     // back to the specification's number (the release form is unit-tested).
     await expect(window.locator('[data-test="dapp-sheet-warnings"] .dapps-warn-line')).toHaveText([
-      'This dApp was not signed by its author.',
+      'This dApp is not signed by its author.',
       'Requires Freedom BrowserSpec v99.',
     ]);
     // The sheet also shows the manifest description, as author text (N12).
@@ -317,12 +317,13 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
       'Version1.0.0 → unknown',
       /^Build/,
       'PermissionsPaused',
-      'Auto-approvePaused',
+      'Auto-approveRevoked',
     ]);
-    // Two buttons: Settings opens the details page in a new tab; Dismiss acknowledges.
-    await expect(window.locator('#dapp-sheet-reject')).toHaveText('Dismiss');
-    await expect(window.locator('#dapp-sheet-approve')).toHaveText('Settings');
-    await window.locator('#dapp-sheet-reject').click();
+    // Two buttons: Settings opens the details page in a new tab; OK acknowledges.
+    await expect(window.locator('#dapp-sheet-reject')).toHaveText('Settings');
+    await expect(window.locator('#dapp-sheet-reject svg')).toHaveCount(1);
+    await expect(window.locator('#dapp-sheet-approve')).toHaveText('OK');
+    await window.locator('#dapp-sheet-approve').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
     expect(await listOwn(window, url)).toBe('4100 no_manifest');
     expect(await evalInGuest(window, url, 'window.dapp.getManifest()')).toMatchObject({

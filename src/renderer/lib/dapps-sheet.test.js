@@ -293,12 +293,12 @@ describe('the parts of a dApps sheet', () => {
     const one = warnBox('Deleted data cannot be recovered.');
     expect(one.dataset.kind).toBe('amber');
     expect(one.querySelectorAll('svg')).toHaveLength(1);
-    const two = warnBox(['This dApp was not signed by its author.', 'Requires Freedom Browser v0.8.8^'], {
+    const two = warnBox(['This dApp is not signed by its author.', 'Requires Freedom Browser v0.8.8^'], {
       kind: 'red',
     });
     expect(two.dataset.kind).toBe('red');
     expect(two.querySelectorAll('.dapps-warn-line').map((l) => l.textContent)).toEqual([
-      'This dApp was not signed by its author.',
+      'This dApp is not signed by its author.',
       'Requires Freedom Browser v0.8.8^',
     ]);
   });

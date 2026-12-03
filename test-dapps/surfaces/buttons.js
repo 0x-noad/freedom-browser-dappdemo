@@ -296,7 +296,7 @@
           'sheet-unsigned',
           'Add dApp: unsigned',
           'unsigned',
-          'The first sheet with the unsigned tag and the warning “This dApp was not signed by its author.”.',
+          'The first sheet with the unsigned tag and the warning “This dApp is not signed by its author.”.',
           ['prompt.consent-unsigned']
         ),
         edge(

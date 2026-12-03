@@ -107,7 +107,7 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#dapp-sheet-tags .dapps-tag')).toHaveText(['v1.0.0', 'unsigned']);
     await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
     await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveText(
-      'This dApp was not signed by its author.'
+      'This dApp is not signed by its author.'
     );
     await expect(window.locator('[data-test="dapp-sheet-dev"]')).toBeVisible();
     // No always-allow anywhere on the sheet: a row's one control is its toggle.

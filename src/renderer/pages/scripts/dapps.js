@@ -213,7 +213,7 @@
     }
     const signed = el('span', d.signed ? 'dp-tag ok' : 'dp-tag bad', d.signed ? 'signed' : 'unsigned');
     signed.dataset.test = 'dapp-signed';
-    if (!d.signed) signed.title = 'This dApp was not signed by its author.';
+    if (!d.signed) signed.title = 'This dApp is not signed by its author.';
     tags.appendChild(signed);
     if (d.realm === 'dev') tags.appendChild(devTag());
     title.append(name);
