@@ -738,8 +738,6 @@ function showStoragePrompt(prompt) {
       [
         { label: 'Provider', value: providerTag('files', 'Files') },
         { label: 'Action', value: 'Increase storage' },
-        { label: model.fileName, monoLabel: true, value: compactBytes(model.size) },
-        { label: 'Used', value: `${compactBytes(model.used)} of ${compactBytes(model.allowance)}` },
       ],
       { test: 'dapp-storage-facts' }
     ),
@@ -936,12 +934,12 @@ const FILE_WRITES = {
   write: { title: 'Write a file', sub: 'wants to write a file' },
   writeJson: { title: 'Write a file', sub: 'wants to write a file' },
   delete: { title: 'Delete a file', sub: 'wants to delete a file' },
-  rename: { title: 'Rename a file', sub: 'wants to rename a file' },
+  rename: { title: 'Rename a file', sub: 'wants to rename one of its files', target: 'To' },
   copy: { title: 'Copy a file', sub: 'wants to copy a file' },
   setVisibility: {
     title: 'Change visibility',
     sub: 'wants to change who can read a file',
-    action: 'Change who can read a file',
+    action: 'Change a file’s visibility',
     // The blue box above the buttons.
     note: {
       id: 'visibility-own-files',
@@ -988,6 +986,19 @@ const custodyActions = () => ({
 });
 
 /**
+ * A write's visibility mark, as code. A change of mark says what it was
+ * first: `shared` → `private`.
+ */
+function markValue(write) {
+  if (!write.mark) return null;
+  const to = el('code', null, write.mark);
+  if (!write.markFrom || write.markFrom === write.mark) return to;
+  const span = el('span', 'dapps-kv-change');
+  span.append(el('code', null, write.markFrom), ' → ', to);
+  return span;
+}
+
+/**
  * SPEC §9.2: a write on a tab Freedom Agent holds. The prompt shows the
  * write's content; for the Safe the action and the size, never the key. A
  * file write and a file copy also offer **Auto-approve** (main says when),
@@ -1026,14 +1037,14 @@ function showCustodyWrite(prompt) {
         ? []
         : [
             { label: 'From', value: write.source, mono: true },
-            { label: 'File', value: write.target, mono: true },
+            { label: words.target || 'File', value: write.target, mono: true },
             { label: 'Type', value: write.type },
           ]),
       { label: 'Size', value: Number.isFinite(write.size) ? compactBytes(write.size) : null },
       ...(safe
         ? []
         : [
-            { label: 'Visibility', value: write.mark ? el('code', null, write.mark) : null },
+            { label: 'Visibility', value: markValue(write) },
             { label: 'Publication', value: write.detail },
           ]),
       auto

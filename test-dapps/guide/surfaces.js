@@ -767,7 +767,7 @@
               'press the outlined **Write over the allowance** yourself: this prompt only follows a press on the page'
             ),
           ],
-          see: 'Titled “More storage”: a table with Provider (the Files tag), Action “Increase storage”, the file with its size, and Used; a slider from the current allowance (1 KB, “current”) over 1, 2, 4 and 8 GB; **Reject** and **Allow**.',
+          see: 'Titled “More storage”: a table with Provider (the Files tag), Action “Increase storage”; a slider from the current allowance (1 KB, “current”) over 1, 2, 4 and 8 GB; **Reject** and **Allow**.',
           covers: ['prompt.storage'],
           guide: 'storage-prompt',
         },

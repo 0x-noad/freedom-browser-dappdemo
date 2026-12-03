@@ -77,12 +77,10 @@ test('a write over the allowance prompts; Allow at a figure lets it through; Rej
   await expect(sheet).toBeVisible({ timeout: 10000 });
   await expect(window.locator('#dapp-sheet-title')).toHaveText('More storage');
   await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText('needs more storage…');
-  // The table starts with the provider and the action, then the write and what is used.
+  // The table is the provider and the action; the slider says what the write needs.
   await expect(window.locator('[data-test="dapp-storage-facts"] .dapps-kv-row')).toHaveText([
     'ProviderFiles',
     'ActionIncrease storage',
-    'big.bin2 KB',
-    'Used0 B of 1 KB',
   ]);
   // The slider starts from the current allowance and stops at each figure
   // main offered; it rests on the smallest that lets the write through.

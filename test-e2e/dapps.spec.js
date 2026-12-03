@@ -699,7 +699,7 @@ test.describe('window.dapp in the development realm', () => {
       window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-provider')
     ).toHaveText('Swarm');
     await expect(window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-note')).toHaveText(
-      'Upload files to the Swarm network through your node. Spends your Swarm postage.'
+      'Allows this dApp to upload files to the Swarm network, through your node. Spends your Swarm postage.'
     );
     await expect(window.locator('#dapp-sheet-body')).not.toContainText('Publishing spends');
     expect(await window.locator('#dapp-sheet-body input').count()).toBe(3);

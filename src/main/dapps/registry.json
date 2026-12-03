@@ -113,7 +113,7 @@
       "needsIdentityVault": false,
       "scope": null,
       "consentString": "Publish from your node",
-      "mandatoryDisclosure": "Upload files to the Swarm network through your node. Spends your Swarm postage.",
+      "mandatoryDisclosure": "Allows this dApp to upload files to the Swarm network, through your node. Spends your Swarm postage.",
       "methods": ["swarm_publishData", "swarm_publishFiles", "swarm_publishChunk"],
       "methodsNote": "Also connects the key (swarm_requestAccess, swarm_getUploadStatus, swarm_unsubscribe). Always-allow = autoApprove.publish.",
       "events": []

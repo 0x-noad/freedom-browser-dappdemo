@@ -419,7 +419,7 @@
         {
           id: 'prompt-storage',
           label: 'Storage',
-          see: '“More storage”: Files tag, “Increase storage”, big.bin with its size, Used, and the slider from 1 KB (current) to 8 GB; Reject and Allow.',
+          see: '“More storage”: Files tag, “Increase storage”, and the slider from 1 KB (current) to 8 GB; Reject and Allow.',
           covers: ['prompt.storage'],
           gesture: true,
           steps: [ADDED, { ctl: 'allowance', args: { bytes: 1024 } }, { call: 'file-big' }],
@@ -464,16 +464,16 @@
           'prompt-agent-rename',
           'Agent: rename a file',
           'file-rename',
-          '“Rename a file”: From and File, no Auto-approve row.',
+          '“Rename a file”, “wants to rename one of its files…”: From and To, no Auto-approve row.',
           ['prompt.custody-write'],
           null,
           'file-shared'
         ),
         agent(
           'prompt-agent-visibility',
-          'Agent: change who can read a file',
+          'Agent: change a file’s visibility',
           'file-visibility',
-          '“Change visibility”: Action “Change who can read a file”, File and Visibility `private`, no Auto-approve row; above the buttons, “A dApp can only change the visibility of its own files.”',
+          '“Change visibility”: Action “Change a file’s visibility”, File and Visibility `shared` → `private`, no Auto-approve row; above the buttons, “A dApp can only change the visibility of its own files.”',
           ['prompt.custody-write'],
           null,
           'file-shared'

@@ -1827,6 +1827,9 @@ describe('Agent custody (SPEC.md §9.2)', () => {
       pending = request(guest, method, params);
       const p = await answerPrompt({ outcome: 'allow' });
       expect([method, p.kind]).toEqual([method, 'custody-write']);
+      // A change of mark says what the file carried before.
+      if (method === 'files_setVisibility')
+        expect(p.model.write).toMatchObject({ target: 'c.txt', mark: 'shared', markFrom: 'private' });
       expect((await pending).error).toBeUndefined();
     }
     expect(promptsSent()).toHaveLength(calls.length);
@@ -2982,7 +2985,7 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
         providerName: 'Swarm',
         capability: 'swarm:publish',
         method: 'swarm_publishData',
-        disclosure: 'Upload files to the Swarm network through your node. Spends your Swarm postage.',
+        disclosure: 'Allows this dApp to upload files to the Swarm network, through your node. Spends your Swarm postage.',
         agent: false,
         seededByHand: false,
         autoApprove: true,

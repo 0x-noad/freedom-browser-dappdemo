@@ -2475,6 +2475,14 @@ async function runFiles(guest, desc, method, p, s, base) {
     // The log says who answered: Auto-approve, not the user at a prompt.
     if (auto && base) base.via = 'always-allow';
   };
+  /** The mark an own file carries now, or null when there is no such file. */
+  const markOf = (name) => {
+    try {
+      return filesService.stat(ctx, { name })?.visibility || null;
+    } catch {
+      return null;
+    }
+  };
   const existed = (name) => {
     try {
       return Boolean(filesService.stat(ctx, { name }));
@@ -2621,7 +2629,11 @@ async function runFiles(guest, desc, method, p, s, base) {
     }
     case 'files_setVisibility': {
       filesService.requireVisibility(p.visibility);
-      await write('setVisibility', { target: p.name, mark: p.visibility });
+      await write('setVisibility', {
+        target: p.name,
+        mark: p.visibility,
+        markFrom: markOf(p.name),
+      });
       const out = filesService.setVisibility(ctx, p);
       return logged(out, { mark: out.visibility, detail: { mark: out.visibility } });
     }

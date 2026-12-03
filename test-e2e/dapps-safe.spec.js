@@ -439,7 +439,7 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
     'window.dapp.files.setVisibility({ name: "note.txt", visibility: "shared" }).then((r) => r.visibility)'
   );
   await expect(sheet).toBeVisible({ timeout: 10000 });
-  await expect(facts).toContainText('Visibilityshared');
+  await expect(facts).toContainText('Visibilityprivate → shared');
   // Above the buttons, the blue box that says whose files these are.
   await expect(window.locator('[data-test="dapps-note-visibility-own-files"]')).toHaveText(
     'A dApp can only change the visibility of its own files.'
@@ -448,6 +448,26 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
   await expect(auto).toHaveCount(0);
   await window.locator('#dapp-sheet-approve').click();
   await outcome(window, url).toEqual({ ok: 'shared' });
+
+  // A rename says where the file goes: From and To.
+  await call(
+    window,
+    url,
+    'window.dapp.files.rename({ from: "note.txt", to: "renamed.txt" }).then((r) => r.name)'
+  );
+  await expect(sheet).toBeVisible({ timeout: 10000 });
+  await expect(window.locator('#dapp-sheet-title')).toHaveText('Rename a file');
+  await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText(
+    'wants to rename one of its files…'
+  );
+  await expect(facts.locator('.dapps-kv-row')).toHaveText([
+    'ProviderFiles',
+    'ActionRename a file*with Freedom Agent in control',
+    'Fromnote.txt',
+    'Torenamed.txt',
+  ]);
+  await window.locator('#dapp-sheet-approve').click();
+  await outcome(window, url).toEqual({ ok: 'renamed.txt' });
 
   // Allow with Auto-approve on: kept for the dApp, and its next write is not asked.
   await call(window, url, write);

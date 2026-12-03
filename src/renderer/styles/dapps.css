@@ -901,10 +901,16 @@ button.dapps-tile:hover {
   color: var(--muted);
 }
 
+/* The corner before the line: two equal strokes, down then right. */
 .dapps-who-sub::before {
-  content: '\2319';
-  margin-right: 6px;
-  font-style: normal;
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-left: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  vertical-align: 4px;
 }
 
 .dapps-who-sub[hidden],

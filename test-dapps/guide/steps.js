@@ -959,7 +959,7 @@
             'Press the (i) beside “Storage allowance”. Drag the slider to its left end and back to 1 GB, then press **Allow**.',
           ],
           see: [
-            'The prompt is titled “More storage”: a table with Provider (the Files tag), Action “Increase storage”, the file with its size, and Used.',
+            'The prompt is titled “More storage”: a table with Provider (the Files tag), Action “Increase storage”.',
             'The slider starts from the current allowance (1 KB, “current”) and stops at 1, 2, 4 and 8 GB (“max”); it rests on 1 GB and says what the write needs. The (i) names the total and where to raise it.',
             'On “current” **Allow** is greyed. **Reject** and **Allow** are the two buttons.',
             'The write goes through and the details page shows 1 GB.',
