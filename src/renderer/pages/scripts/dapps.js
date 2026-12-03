@@ -171,6 +171,12 @@
     return span;
   }
 
+  /** SPEC §5.6: the dApp's latest build has no valid manifest, so no call of it works. */
+  function isBlocked(d) {
+    const kind = d?.pendingModel?.kind;
+    return kind === 'missing' || kind === 'invalid';
+  }
+
   /** The build's root reference (`bzz:<hash>`, `ipfs:<cid>`) as the board prints it: `bzz://e2b8c1…51f3`. */
   function buildText(d) {
     const { shorten } = kit();
@@ -207,7 +213,7 @@
     }
     const signed = el('span', d.signed ? 'dp-tag ok' : 'dp-tag bad', d.signed ? 'signed' : 'unsigned');
     signed.dataset.test = 'dapp-signed';
-    if (!d.signed) signed.title = 'This dApp is not signed by its author.';
+    if (!d.signed) signed.title = 'This dApp was not signed by its author.';
     tags.appendChild(signed);
     if (d.realm === 'dev') tags.appendChild(devTag());
     title.append(name);
@@ -246,6 +252,8 @@
       },
     });
     launch.id = 'd-launch';
+    // Blocked, there is nothing to launch or pause until a valid build arrives.
+    pause.disabled = launch.disabled = isBlocked(d);
     acts.append(pause, launch);
     // The icon stands beside all four rows: a square as tall as they are
     // together, sized from their measured height (and again if it changes).
@@ -916,6 +924,17 @@
     $('d-permissions-none').classList.toggle('hidden', Boolean(d.permissions?.length));
 
     renderActivity(d);
+
+    // Blocked (§5.6): the permissions and Agent control are kept but do
+    // nothing until a valid build arrives, so they are greyed and inert.
+    const blocked = isBlocked(d);
+    for (const part of [
+      $('d-permissions'),
+      document.querySelector('[data-test="dapp-agent-control-row"]'),
+    ]) {
+      part.classList.toggle('dp-blocked', blocked);
+      part.inert = blocked;
+    }
 
     $('d-agent-control').replaceChildren(
       toggle({

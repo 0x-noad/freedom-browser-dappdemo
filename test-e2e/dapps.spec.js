@@ -107,7 +107,7 @@ test.describe('window.dapp in the development realm', () => {
     await expect(window.locator('#dapp-sheet-tags .dapps-tag')).toHaveText(['v1.0.0', 'unsigned']);
     await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
     await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveText(
-      'Not signed by its author'
+      'This dApp was not signed by its author.'
     );
     await expect(window.locator('[data-test="dapp-sheet-dev"]')).toBeVisible();
     // No always-allow anywhere on the sheet: a row's one control is its toggle.
@@ -600,6 +600,10 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText(
         'New key, un-signed'
       );
+      // A dApp in development is served with no build reference: no Build row.
+      await expect(
+        window.locator('[data-test="dapp-notice-facts"] .dapps-kv-row', { hasText: 'Build' })
+      ).toHaveCount(0);
       await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-bad svg')).toHaveCount(1);
       // The header agrees: a key the previous one did not endorse is unsigned.
       await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');

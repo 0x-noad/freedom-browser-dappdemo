@@ -296,7 +296,7 @@
           'sheet-unsigned',
           'Add dApp: unsigned',
           'unsigned',
-          'The first sheet with the unsigned tag and the warning “Not signed by its author”.',
+          'The first sheet with the unsigned tag and the warning “This dApp was not signed by its author.”.',
           ['prompt.consent-unsigned']
         ),
         edge(
@@ -365,7 +365,7 @@
           'notice-update',
           'Update',
           'v1.1',
-          '“Update”: Version 1.0.0 → 1.1.0, Signing (same key), Build, Decline and OK. Switch tabs and back: it hides and returns with its tab.',
+          '“Update”: Version 1.0.0 → 1.1.0, Signing (same key), Decline and OK (no Build row: a dApp in development has no build reference). Switch tabs and back: it hides and returns with its tab.',
           ['notice.update', 'notice.signing', 'notice.tab']
         ),
         notice(

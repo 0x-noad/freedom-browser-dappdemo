@@ -123,7 +123,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-value')).toHaveText('Not signed');
     await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
     await expect(window.locator('[data-test="dapp-sheet-warnings"]')).toHaveText(
-      'Not signed by its author'
+      'This dApp was not signed by its author.'
     );
     // The build: the new reference, shortened, with the previous one behind its (i).
     const build = window.locator('[data-test="dapp-notice-facts"] .dapps-kv-row', { hasText: 'Build' });
@@ -231,7 +231,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     // No release this build knows of has specification 99: the marker falls
     // back to the specification's number (the release form is unit-tested).
     await expect(window.locator('[data-test="dapp-sheet-warnings"] .dapps-warn-line')).toHaveText([
-      'Not signed by its author',
+      'This dApp was not signed by its author.',
       'Requires Freedom BrowserSpec v99.',
     ]);
     // The sheet also shows the manifest description, as author text (N12).
@@ -294,6 +294,12 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(dot).toHaveAttribute('aria-label', 'Error reading this dApp');
     await dappsPage.locator('[data-test="dapp-tile"]').click();
     await expect(dappsPage.locator('#d-pending')).toContainText('no valid manifest');
+    // Blocked: Launch and Pause are disabled, the permissions and Agent control greyed and inert.
+    await expect(dappsPage.locator('#d-launch')).toBeDisabled();
+    await expect(dappsPage.locator('#d-pause')).toBeDisabled();
+    await expect(dappsPage.locator('#d-permissions')).toHaveClass(/dp-blocked/);
+    await expect(dappsPage.locator('#d-permissions')).toHaveAttribute('inert', '');
+    await expect(dappsPage.locator('[data-test="dapp-agent-control-row"]')).toHaveAttribute('inert', '');
     // Acknowledging the notice keeps the record and changes nothing about the block.
     await navigate(window, url);
     await waitForGuest(electronApp, url);
@@ -310,8 +316,8 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
       'ActionUpdate dApp (failed)',
       'Version1.0.0 → unknown',
       /^Build/,
-      'Permissionskept, unused',
-      'Auto-approveturned off',
+      'PermissionsPaused',
+      'Auto-approvePaused',
     ]);
     // Two buttons: Settings opens the details page in a new tab; Dismiss acknowledges.
     await expect(window.locator('#dapp-sheet-reject')).toHaveText('Dismiss');

@@ -656,7 +656,7 @@ const permissionsNote = () =>
  */
 function sheetWarnings(model) {
   const lines = [];
-  if (!isSigned(model)) lines.push('Not signed by its author');
+  if (!isSigned(model)) lines.push('This dApp was not signed by its author.');
   if (model.needsNewerHost && model.requires) lines.push(model.requires);
   if (!lines.length) return null;
   return warnBox(lines, { test: 'dapp-sheet-warnings' });
@@ -1285,7 +1285,6 @@ function showCurrentSheet() {
 
 /** `ipfs:bafy…urje` for a long reference; its scheme dropped when `bare`. */
 function shortReference(ref, { bare = false } = {}) {
-  if (!ref) return 'unavailable';
   const m = /^([a-z0-9]+:(?:\/\/)?)?(.*)$/i.exec(ref);
   const body = m[2].length > 12 ? `${m[2].slice(0, 4)}…${m[2].slice(-4)}` : m[2];
   return bare ? body : `${m[1] || ''}${body}`;
@@ -1299,16 +1298,33 @@ function signingValue(text, mark) {
 }
 
 /**
+ * The Build row of an update notice: the new build's reference, with the
+ * previous one behind its (i). A dApp served with no root reference (one in
+ * development, from localhost) has no build to name, so no row; a side that
+ * is not known is left out rather than named "unavailable".
+ */
+function buildRow(model) {
+  const { fromReference: from, toReference: to } = model;
+  if (!from && !to) return null;
+  const build = el('span', 'dapps-copyv');
+  build.appendChild(el('span', 'dapps-mono', to ? shortReference(to, { bare: true }) : 'unknown'));
+  if (to) build.appendChild(copyButton(to, 'Copy build'));
+  const row = { label: 'Build', value: build };
+  if (!from) return row;
+  const was = [
+    document.createTextNode('Was '),
+    el('code', null, shortReference(from)),
+    copyButton(from, 'Copy previous build'),
+  ];
+  return { ...row, info: was, infoLabel: 'About the build' };
+}
+
+/**
  * The rows every update notice opens with: the Action, the version change,
  * how the new build is signed and the build itself, with the previous one
  * behind its (i). `more` are the notice's own rows, after them.
  */
 function updateFacts(model, { action = 'Update dApp', signing = null, more = [] } = {}) {
-  const build = el('span', 'dapps-copyv');
-  build.appendChild(el('span', 'dapps-mono', shortReference(model.toReference, { bare: true })));
-  if (model.toReference) build.appendChild(copyButton(model.toReference, 'Copy build'));
-  const was = [document.createTextNode('Was '), el('code', null, shortReference(model.fromReference))];
-  if (model.fromReference) was.push(copyButton(model.fromReference, 'Copy previous build'));
   return kvTable(
     [
       { label: 'Action', value: action },
@@ -1318,7 +1334,7 @@ function updateFacts(model, { action = 'Update dApp', signing = null, more = [] 
         test: 'dapp-notice-version',
       },
       signing ? { label: 'Signing', value: signing, test: 'dapp-notice-signing' } : null,
-      { label: 'Build', value: build, info: was, infoLabel: 'About the build' },
+      buildRow(model),
       ...more,
     ],
     { test: 'dapp-notice-facts' }
@@ -1383,9 +1399,9 @@ function showErrorNotice(key, model) {
     ...updateFacts(model, {
       action: 'Update dApp (failed)',
       more: [
-        { label: 'Permissions', value: 'kept, unused' },
+        { label: 'Permissions', value: 'Paused' },
         // §5.6: every always-allow is withdrawn.
-        { label: 'Auto-approve', value: 'turned off', test: 'dapp-notice-auto-approve' },
+        { label: 'Auto-approve', value: 'Paused', test: 'dapp-notice-auto-approve' },
       ],
     }),
     ...(invalid && model.errors?.length

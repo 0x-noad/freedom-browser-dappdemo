@@ -1165,6 +1165,11 @@ code,
   color: var(--dapp-state-blue);
 }
 /* A blue note with the (i) glyph: what a permission means; a waiting notice. */
+/* A blocked dApp's permissions and Agent control: kept, greyed, inert. */
+.dp-blocked {
+  opacity: 0.5;
+}
+
 .dp-note {
   position: relative;
   margin: 0;

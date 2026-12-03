@@ -273,7 +273,7 @@
             'The description in quotes behind a bar, as the dApp’s own words.',
             '“Requested permissions”: nine rows, each tagged with its provider’s icon and name, its toggle on, its reason in quotes beneath.',
             'Each (i) opens a blue note under its row; no row has anything else to tick: no always-allow, and no postage line under the list.',
-            'One amber box after the list: “Not signed by its author”.',
+            'One amber box after the list: “This dApp was not signed by its author.”.',
             'The blue note “You can update permissions at any time in this dApp’s settings.” goes with its X and comes back with Restore.',
             '**Decline** and **Add**. The longest name, reason and description wrap without breaking the sheet.',
             'The **dApp** label is orange (“Action required”); it has no dot.',
@@ -430,7 +430,7 @@
           ],
           see: [
             'The banner and the label are red: “Update Freedom”, “Requires Freedom BrowserSpec v9.”, with no arrow button.',
-            'The same words in the sheet’s warning box, under “Not signed by its author”. (A release is named instead, “Requires Freedom Browser v…^”, once this build knows one that has that specification.) Nothing is blocked: the page’s own request still opens it.',
+            'The same words in the sheet’s warning box, under “This dApp was not signed by its author.”. (A release is named instead, “Requires Freedom Browser v…^”, once this build knows one that has that specification.) Nothing is blocked: the page’s own request still opens it.',
           ],
         },
         {
@@ -1150,7 +1150,7 @@
           see: [
             'Grey **dApp** label with a dot, “Update pending”, calls fail with `4100 update_pending`.',
             'The tile says “update pending”; the details page names both versions.',
-            'The notice is titled “Update”, “was updated” under the name: a table with Version (old → new), Signing (“Not signed”) and Build, then the warning “Not signed by its author”, the blue note, **Decline** and **OK**.',
+            'The notice is titled “Update”, “was updated” under the name: a table with Version (old → new), Signing (“Not signed”) and Build, then the warning “This dApp was not signed by its author.”, the blue note, **Decline** and **OK**.',
             'After **OK** the data reads back.',
           ],
         },
@@ -1240,7 +1240,7 @@
           ],
           see: [
             'The banner and the label are red: “Error reading this dApp”, with no other line and no arrow button; its three icon buttons still work.',
-            'The label opens the notice, titled “Update failed”, “has an update that can’t be read…” under the name: a red box “This dApp was updated, but the new build has no manifest. The dApp is blocked until its author publishes a valid build.”, then Action “Update dApp (failed)”, Version “→ unknown”, Build, Permissions “kept, unused” and Auto-approve “turned off”.',
+            'The label opens the notice, titled “Update failed”, “has an update that can’t be read…” under the name: a red box “This dApp was updated, but the new build has no manifest. The dApp is blocked until its author publishes a valid build.”, then Action “Update dApp (failed)”, Version “→ unknown”, Build, Permissions “Paused” and Auto-approve “Paused”.',
             '**Settings ↗** opens the dApp’s details page in a new tab, which says above Permissions that the current build has no valid manifest; **Dismiss** closes the notice. The tile’s dot is red, “Error reading this dApp”.',
             'Calls fail with `4100 no_manifest`.',
           ],
