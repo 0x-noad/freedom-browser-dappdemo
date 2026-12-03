@@ -96,7 +96,7 @@
       "needsIdentityVault": false,
       "scope": null,
       "consentString": "Read files other dApps shared",
-      "mandatoryDisclosure": "Read files in your shared folder, including files added by you, other dApps or the Agent. Does not grant access to other dApps’ private files.",
+      "mandatoryDisclosure": "Allows this dApp to read `shared` files added by you, your other dApps or the Agent. It cannot read other dApps’ `private` files.",
       "methods": [
         "files_list", "files_read", "files_stat", "files_readJson",
         "files_copy", "files_subscribe", "files_unsubscribe"

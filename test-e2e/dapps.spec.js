@@ -89,7 +89,7 @@ test.describe('window.dapp in the development realm', () => {
       [
         'files:read',
         'Read files other dApps shared',
-        'Read files in your shared folder, including files added by you, other dApps or the Agent. Does not grant access to other dApps’ private files.',
+        'Allows this dApp to read shared files added by you, your other dApps or the Agent. It cannot read other dApps’ private files.',
       ],
     ]) {
       const row = window.locator(`.dapps-perm[data-id="${id}"]`);
