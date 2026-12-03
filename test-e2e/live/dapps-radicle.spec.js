@@ -259,11 +259,11 @@ test.describe('live window.dapp with the Radicle provider', () => {
     expect(writeRow.detail).toMatch(/^issue id=[0-9a-f]{40}$/);
     // Three signed writes, three prompts: the issue, the comment, the state change.
     expect(writeSeen).toHaveLength(3);
-    expect(writeSeen[0]).toMatch(/^Confirm issue — wants to open an issue as you — /);
+    expect(writeSeen[0]).toMatch(/^Confirm issue — wants to open an issue as you… — /);
     expect(writeSeen[0]).toMatch(/TitleFreedomBrowserDappSpec conformance check/);
-    expect(writeSeen[0]).toMatch(/Writes can’t be recalled once announced\./);
-    expect(writeSeen[1]).toMatch(/^Confirm comment — wants to comment as you — /);
-    expect(writeSeen[2]).toMatch(/^Confirm change — wants to change an issue as you — /);
+    expect(writeSeen[0]).toMatch(/ActionOpen an issueiOpens an issue on the repository, signed with your Radicle identity\. It can’t be recalled once announced\./);
+    expect(writeSeen[1]).toMatch(/^Confirm comment — wants to comment as you… — /);
+    expect(writeSeen[2]).toMatch(/^Confirm change — wants to change an issue as you… — /);
     expect(writeRows[1]).toMatchObject({ result: 'pass' });
     expect(writeRows[2]).toMatchObject({ result: 'pass' });
     expect(writeRows[2].detail).toBe('state=closed');

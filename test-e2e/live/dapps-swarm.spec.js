@@ -399,15 +399,18 @@ test.describe('live window.dapp on bzz://', () => {
       const publishPrompts = seen.filter((s) => s.startsWith('publish:'));
       expect(publishPrompts).toHaveLength(3);
       // Each prompt's table starts with the provider and the action and ends
-      // with Auto-approve (row 108 of the agreed mocks).
+      // with Auto-approve (row 108 of the agreed mocks). An (i) note's text
+      // follows its "i" in the row's text.
       for (const prompt of publishPrompts) {
-        expect(prompt).toMatch(/^publish: wants to publish \| ProviderSwarm \| Action/);
-        expect(prompt).toMatch(/ \| Auto-approvei$/);
+        expect(prompt).toMatch(/^publish: wants to publish… \| ProviderSwarm \| Action/);
+        expect(prompt).toMatch(
+          / \| Auto-approveiAllows this dApp to upload to the Swarm network without asking each time\. Turn it off in this dApp’s settings\.$/
+        );
       }
       expect(publishPrompts[0]).toMatch(/Typetext\/plain \| Size\d+(\.\d+)? (B|KB) /);
-      expect(publishPrompts[1]).toMatch(/ActionPublish a chunki \| TypeSwarm chunk \| Size\d+ B /);
+      expect(publishPrompts[1]).toMatch(/ActionPublish a chunki[^|]* \| TypeSwarm chunk \| Size\d+ B /);
       // publishFiles: the collection's prompt names its files and its size too.
-      expect(publishPrompts[2]).toMatch(/ActionPublish filesi \| Files\d+ files? .* Size\d+(\.\d+)? (B|KB) /);
+      expect(publishPrompts[2]).toMatch(/ActionPublish filesi[^|]* \| Files\d+ files? .* Size\d+(\.\d+)? (B|KB) /);
       // The feed prompts name the feed; the vault is already open, since the
       // sheet's Add unlocked it (SPEC.md §6.11), so no feed prompt met a
       // locked vault; the signing-identity prompt names the identity.
@@ -415,18 +418,18 @@ test.describe('live window.dapp on bzz://', () => {
       // createFeed, writeFeedEntry and updateFeed each prompted; the signing
       // identity and the single-owner chunk write prompted too.
       expect(
-        seen.filter((s) => /^feed: wants to (create|write to|update) a Feed \| /.test(s)).length
+        seen.filter((s) => /^feed: wants to (create|write to|update) a Feed… \| /.test(s)).length
       ).toBeGreaterThanOrEqual(3);
-      expect(seen.some((s) => /^feed: wants to create a Feed .*Feedspec-check/.test(s))).toBe(true);
+      expect(seen.some((s) => /^feed: wants to create a Feed… .*Feedspec-check/.test(s))).toBe(true);
       expect(
-        seen.filter((s) => /^feed: wants to (sign a chunk|read its signing identity) \| /.test(s))
+        seen.filter((s) => /^feed: wants to (sign a chunk|read its signing identity)… \| /.test(s))
           .length
       ).toBeGreaterThanOrEqual(2);
       // Every GSOC send prompted (always-allow is off), naming the kind and topic.
       const sends = seen.filter((s) => s.startsWith('messaging:'));
       expect(sends.length).toBeGreaterThanOrEqual(1);
       for (const m of sends)
-        expect(m).toMatch(/ActionBroadcast a message \| Topicfreedom-dapp-spec\/check\//);
+        expect(m).toMatch(/ActionBroadcast a messagei[^|]* \| Topicfreedom-dapp-spec\/check\//);
     } else {
       console.log(`[dapps-swarm live] write checks skipped: ${caps.detail}`);
     }
