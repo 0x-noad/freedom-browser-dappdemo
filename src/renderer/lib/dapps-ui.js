@@ -18,6 +18,8 @@ import { showOnboarding, showOnboardingImport } from './onboarding.js';
 import { pushDebug } from './debug.js';
 import { formatBytes } from './wallet/wallet-utils.js';
 import { setAddedDappKeys, setDetailsOpener } from './dapps-tab.js';
+import { updateSwarmConnectionBanner } from './wallet/swarm-connect.js';
+import { updateConnectionBanner } from './wallet/dapp-connect.js';
 import {
   setDismissedNotes,
   refreshDismissedNotes,
@@ -1626,6 +1628,14 @@ export function initDappsUi() {
     refreshAddedKeys();
     settleCreateIdentity();
     settleLocalUnlock();
+    // Adding a dApp writes its Swarm permissions into Swarm's own store, and
+    // removing or disabling one ends its connections: the Wallet tab's rows
+    // for the site are read again, or they stay as they were until the
+    // sidebar is next opened.
+    if (isSidebarVisible()) {
+      updateSwarmConnectionBanner();
+      updateConnectionBanner();
+    }
   });
   setDetailsOpener(openInternal);
   refreshAddedKeys();

@@ -781,6 +781,10 @@ test.describe('window.dapp in the development realm', () => {
     const grant = await evalInGuest(window, url, 'window.__g');
     const publish = grant.capabilities.find((c) => c.id === 'swarm:publish');
     expect(publish.tier).toBe('per-call');
+    // The Wallet tab's Swarm row for the site follows the Add at once, in the
+    // sidebar as it stands: not at its next opening.
+    const walletRow = window.locator('#swarm-connection-banner');
+    await expect(walletRow).not.toHaveClass(/hidden/);
     expect(publish.alwaysAllow).toBe(false);
     expect(grant.capabilities.find((c) => c.id === 'swarm:messaging').alwaysAllow).toBe(false);
 
@@ -864,6 +868,7 @@ test.describe('window.dapp in the development realm', () => {
     expect(
       await window.evaluate((k) => window.swarmPermissions.getPermission(k), shippedKey)
     ).toBeNull();
+    await expect(walletRow).toHaveClass(/hidden/);
     await evalInGuest(
       window,
       url,

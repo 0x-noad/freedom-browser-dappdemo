@@ -57,10 +57,6 @@ test.describe('with a wallet vault', () => {
     // Small Press holds swarm:publish and swarm:feeds: the shipped store holds
     // their projection, so the Wallet tab shows its connection as for any site.
     await g.add('press');
-    // The Wallet tab reads a site's Swarm connection when the sidebar opens
-    // and when a page loads, not when a sheet adds a dApp: open it again.
-    await g.closePane();
-    await window.locator('#wallet-toggle-btn').click();
     await tab(window, 'wallet').click();
     const banner = window.locator('#swarm-connection-banner');
     await expect(banner).toBeVisible({ timeout: 15_000 });
