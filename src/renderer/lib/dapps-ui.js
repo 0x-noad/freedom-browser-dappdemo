@@ -39,6 +39,7 @@ import {
   kvTable,
   warnBox,
   contentBlock,
+  releaseNote,
   allowanceSlider,
   removeTable,
   readRemoveOptions,
@@ -1288,6 +1289,18 @@ function updateFacts(model, { action = 'Update dApp', signing = null, more = [] 
   );
 }
 
+/**
+ * §5.3, §5.7: the new build's release note, when the notice has one: the
+ * author's words under the host's heading. Its address opens a tab of its
+ * own on a click; the notice is still unanswered on the dApp's tab.
+ */
+function releaseNoteBlock(model) {
+  if (!model.releaseNote) return [];
+  return releaseNote(model.releaseNote, {
+    onOpen: (url) => openInNewTabWithTarget(url, null),
+  });
+}
+
 /** §5.3: the update notice. What changed, what the new build asks for, what it gave up. */
 function showUpdateNotice(key, model) {
   fillHeader(model, { title: 'Update', sub: 'was updated' });
@@ -1301,6 +1314,8 @@ function showUpdateNotice(key, model) {
       // §5.5: a changed scope resets that capability's always-allow.
       more: [model.autoApproveOff?.length ? { label: 'Auto-approve', value: 'turned off' } : null],
     }),
+    // After the versions and before the rows the new build asks for.
+    ...releaseNoteBlock(model),
     ...(model.addedRows.length
       ? permList('requested', 'Requested permissions', model.addedRows)
       : []),
@@ -1387,6 +1402,9 @@ function showKeyChangeNotice(key, model) {
     ),
     // The new key was not endorsed by the previous one: not signed as this dApp.
     ...updateFacts(model, { signing: signingValue('New key, un-signed', 'cross') }),
+    // Beneath the host's own warning, never above it, and under the host's
+    // caution: these are the new signer's words, not the known author's.
+    ...releaseNoteBlock(model),
     ...(model.revokedRows?.length
       ? permList('revoked', 'Revoked permissions', model.revokedRows, { gone: true })
       : []),

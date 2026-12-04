@@ -2054,6 +2054,126 @@ describe('Agent custody (SPEC.md §9.2)', () => {
   });
 });
 
+describe('a build’s release note (§4.2, §5.3, §5.7, §6.12, §10.4)', () => {
+  const { signManifest } = require('./manifest-signature');
+  const crypto = require('crypto');
+  const serve = (manifest) => {
+    fetchResponses[MANIFEST_URL] = { status: 200, body: MANIFEST_BYTES(manifest) };
+  };
+  const NOTE = { text: 'Fixes the export.\nYour notes are untouched.', url: 'https://example.org/notes/2' };
+
+  test('shown on the update notice under “From the author”, only when it is new; kept by the approval and shown on the details page', async () => {
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    // Added with no note: none on the details page.
+    expect((await handlers['dapps:get']({}, KEY)).releaseNote).toBeNull();
+
+    // A build with a note: new, so the notice shows it under the host's heading.
+    serve({ ...manifestV1, version: '2.0.0', releaseNote: NOTE });
+    await recheck();
+    expect(core.pendingModel(KEY)).toMatchObject({
+      kind: 'update',
+      releaseNote: { heading: 'From the author', ...NOTE },
+    });
+    expect(core.pendingModel(KEY).releaseNote).not.toHaveProperty('caution');
+    // Until it is approved the details page speaks for the approved build.
+    expect((await handlers['dapps:get']({}, KEY)).releaseNote).toBeNull();
+    // No method hands the note to a page.
+    expect(JSON.stringify((await request(guest, 'dapp_getManifest')).result)).not.toContain('export');
+    expect(core.resolvePending(KEY, 'approve', []).applied).toBe(true);
+    expect(rowsOf('change').filter((r) => r.event === 'update-approved')).toMatchObject([
+      { detail: { fromVersion: '1.0.0', toVersion: '2.0.0', releaseNote: NOTE } },
+    ]);
+    expect((await handlers['dapps:get']({}, KEY)).releaseNote).toEqual(NOTE);
+
+    // The next build keeps the same text (another address): not new, no block, nothing kept.
+    serve({ ...manifestV1, version: '2.1.0', releaseNote: { text: NOTE.text } });
+    await recheck();
+    expect(core.pendingModel(KEY)).toMatchObject({ kind: 'update', toVersion: '2.1.0', releaseNote: null });
+    core.resolvePending(KEY, 'approve', []);
+    expect(rowsOf('change').filter((r) => r.event === 'update-approved')[1].detail).toEqual({
+      fromVersion: '2.0.0',
+      toVersion: '2.1.0',
+    });
+    // The approved build's note is still its own, with no address now.
+    expect((await handlers['dapps:get']({}, KEY)).releaseNote).toEqual({ text: NOTE.text });
+
+    // A change to the note alone is an update that asks for nothing.
+    serve({ ...manifestV1, version: '2.1.0', releaseNote: { text: 'Second thoughts.' } });
+    await recheck();
+    const alone = core.pendingModel(KEY);
+    expect(alone.releaseNote).toEqual({ heading: 'From the author', text: 'Second thoughts.' });
+    expect([alone.addedRows, alone.removed]).toEqual([[], []]);
+    core.resolvePending(KEY, 'approve', []);
+
+    // A build with no note shows none, and the details page has none to show.
+    serve({ ...manifestV1, version: '3.0.0' });
+    await recheck();
+    expect(core.pendingModel(KEY).releaseNote).toBeNull();
+    core.resolvePending(KEY, 'approve', []);
+    expect((await handlers['dapps:get']({}, KEY)).releaseNote).toBeNull();
+  });
+
+  test('on the signing-key warning it is the new signer’s, or the new build’s, and Freedom says it cannot confirm the author', async () => {
+    const seedA = crypto.randomBytes(32);
+    serve(signManifest(manifestV1, seedA));
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+
+    // Signed by another key, with a note.
+    serve(signManifest({ ...manifestV1, version: '2.0.0', releaseNote: NOTE }, crypto.randomBytes(32)));
+    await recheck();
+    expect(core.pendingModel(KEY)).toMatchObject({
+      kind: 'key-change',
+      releaseNote: {
+        heading: 'From the new signer',
+        caution: 'Freedom cannot confirm this is the same author.',
+        ...NOTE,
+      },
+    });
+    // The note wins nothing: the two answers are the warning's own.
+    expect(core.resolvePending(KEY, 'approve', [])).toEqual({ ok: false });
+    expect(dappsStore.get(KEY).pending.kind).toBe('key-change');
+    expect(core.resolvePending(KEY, 'readd')).toMatchObject({ ok: true });
+    // Re-added: the new build is the record, and its note is the approved build's.
+    expect((await handlers['dapps:get']({}, KEY)).releaseNote).toEqual(NOTE);
+    expect(rowsOf('change').filter((r) => r.event === 'dapp-readded')[0].detail).not.toHaveProperty(
+      'releaseNote'
+    );
+  });
+
+  test('a signed dApp whose new build is unsigned: “From the new build”', async () => {
+    serve(signManifest(manifestV1, crypto.randomBytes(32)));
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    serve({ ...manifestV1, version: '2.0.0', releaseNote: { text: 'We lost the key.' } });
+    await recheck();
+    expect(core.pendingModel(KEY)).toMatchObject({
+      kind: 'key-change',
+      signed: false,
+      releaseNote: {
+        heading: 'From the new build',
+        caution: 'Freedom cannot confirm this is the same author.',
+        text: 'We lost the key.',
+      },
+    });
+  });
+
+  test('a build that cannot be read shows no note', async () => {
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    // An unknown key in the note makes the manifest invalid (§4.2).
+    serve({ ...manifestV1, version: '2.0.0', releaseNote: { text: 'Hello', urgent: true } });
+    await recheck();
+    expect(core.pendingModel(KEY)).toMatchObject({ kind: 'invalid', releaseNote: null });
+    expect(core.pendingModel(KEY).errors).toContain('releaseNote.urgent: unknown field');
+  });
+});
+
 describe('data across a signing-key change (§5.7) and on the details page (§10.4)', () => {
   const { signManifest } = require('./manifest-signature');
   const crypto = require('crypto');

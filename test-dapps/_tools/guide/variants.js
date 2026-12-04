@@ -21,6 +21,18 @@ const FIRST_KEY = seed('freedom-dapp-fixture:Signed check');
 const SECOND_KEY = seed('freedom-dapp-guide:second key');
 const THIRD_KEY = seed('freedom-dapp-guide:third key');
 
+// SPEC §4.2, §5.3: the author's note on a build. Version 2.0.0 carries one
+// with an address, so its update notice shows “From the author”; a build
+// under another key, or under none, carries one too, for the signing-key
+// warning's “From the new signer” and “From the new build”. Version 1.1.0
+// has none: the notice without the block.
+const NOTE_V2 = {
+  text: 'Version 2 reads your shared files.\nNothing you saved before is changed.',
+  url: 'https://example.org/releases/2.0.0',
+};
+const NOTE_NEW_KEY = { text: 'We moved to a new signing key.' };
+const NOTE_UNSIGNED = { text: 'This build is not signed yet.' };
+
 function changing(base) {
   const { swarm: _dropped, ...kept } = base.capabilities;
   const manifests = {
@@ -28,6 +40,7 @@ function changing(base) {
     v2: {
       ...base,
       version: '2.0.0',
+      releaseNote: NOTE_V2,
       capabilities: {
         ...kept,
         files: { ...kept.files, read: { why: 'New in version 2.' } },
@@ -61,15 +74,18 @@ function signed(base) {
   const bare = { ...base };
   delete bare.publicKey;
   delete bare.signature;
-  const as = (version, key, from) => ({
+  const as = (version, key, from, patch = {}) => ({
     status: 200,
-    body: JSON.stringify(signManifest({ ...bare, version }, key, from)),
+    body: JSON.stringify(signManifest({ ...bare, version, ...patch }, key, from)),
   });
   return {
     update: as('1.1.0', FIRST_KEY),
     rotated: as('1.2.0', SECOND_KEY, FIRST_KEY),
-    'new-key': as('1.3.0', THIRD_KEY),
-    unsigned: { status: 200, body: JSON.stringify({ ...bare, version: '1.4.0' }) },
+    'new-key': as('1.3.0', THIRD_KEY, undefined, { releaseNote: NOTE_NEW_KEY }),
+    unsigned: {
+      status: 200,
+      body: JSON.stringify({ ...bare, version: '1.4.0', releaseNote: NOTE_UNSIGNED }),
+    },
   };
 }
 
@@ -97,6 +113,7 @@ function surfaces(base, file) {
     'v1.1': as({ version: '1.1.0', description: 'Its manifest changed: an ordinary update.' }),
     v2: as({
       version: '2.0.0',
+      releaseNote: NOTE_V2,
       capabilities: {
         ...bare.capabilities,
         files: { ...bare.capabilities.files, read: { why: 'New in version 2.' } },
@@ -104,7 +121,7 @@ function surfaces(base, file) {
       },
     }),
     rotated: as({ version: '1.2.0' }, SECOND_KEY, SURFACES_KEY),
-    'new-key': as({ version: '1.3.0' }, THIRD_KEY),
+    'new-key': as({ version: '1.3.0', releaseNote: NOTE_NEW_KEY }, THIRD_KEY),
     'needs-newer': as({ version: '3.0.0', minSpecVersion: '9' }),
     'unknown-provider': as({
       version: '4.0.0',

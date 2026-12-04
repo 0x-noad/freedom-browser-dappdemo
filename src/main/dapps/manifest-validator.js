@@ -23,6 +23,7 @@ const LIMITS = Object.freeze({
   why: 140,
   capabilities: 64,
   authorName: 64,
+  releaseNote: 500,
   url: 256,
 });
 
@@ -52,6 +53,7 @@ const TOP_FIELDS = new Set([
   'icon',
   'version',
   'capabilities',
+  'releaseNote',
   'homepage',
   'source',
   'author',
@@ -81,15 +83,15 @@ function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-function str(errors, obj, key, max, required) {
+function str(errors, obj, key, max, required, where = key) {
   const v = obj[key];
   if (v === undefined) {
-    if (required) errors.push(`${key}: required`);
+    if (required) errors.push(`${where}: required`);
     return;
   }
-  if (typeof v !== 'string') errors.push(`${key}: must be a string`);
-  else if (v.length < 1) errors.push(`${key}: must not be empty`);
-  else if (v.length > max) errors.push(`${key}: longer than ${max} characters`);
+  if (typeof v !== 'string') errors.push(`${where}: must be a string`);
+  else if (v.length < 1) errors.push(`${where}: must not be empty`);
+  else if (v.length > max) errors.push(`${where}: longer than ${max} characters`);
 }
 
 function validateScope(errors, where, scope, kind) {
@@ -218,6 +220,23 @@ function validateManifest(value, opts = {}) {
 
   if (value.capabilities === undefined) errors.push('capabilities: required');
   const { ids, unknownProviders } = validateCapabilities(errors, value.capabilities || {});
+
+  // §4.2, §5.3: the author's note on this build, `{ text, url? }` and no other key.
+  if (value.releaseNote !== undefined) {
+    const note = value.releaseNote;
+    if (!isPlainObject(note)) errors.push('releaseNote: must be an object');
+    else {
+      for (const k of Object.keys(note)) {
+        if (k !== 'text' && k !== 'url') errors.push(`releaseNote.${k}: unknown field`);
+      }
+      str(errors, note, 'text', LIMITS.releaseNote, true, 'releaseNote.text');
+      if (note.url !== undefined) {
+        str(errors, note, 'url', LIMITS.url, false, 'releaseNote.url');
+        if (typeof note.url === 'string' && !URL_RE.test(note.url))
+          errors.push('releaseNote.url: must be a URL');
+      }
+    }
+  }
 
   if (value.homepage !== undefined) {
     str(errors, value, 'homepage', LIMITS.url);

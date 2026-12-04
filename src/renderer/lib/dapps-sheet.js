@@ -108,20 +108,42 @@ const PROVIDER_ICONS = Object.freeze({
   files: [
     ['path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }],
   ],
-  swarm: [['path', { d: 'M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z' }]],
-  radicle: [
-    ['circle', { cx: 12, cy: 12, r: 3 }],
-    ['path', { d: 'M12 3v6M12 15v6M3 12h6M15 12h6' }],
-  ],
   other: WARNING_SIGN,
 });
 
+// SPEC §12.2: Swarm and Radicle are marked with the specification's own
+// icons (its registry's `providers.<id>.icon`): the files as they are, never
+// redrawn and never recoloured for a theme or a state. Safe and Files have
+// none there, so theirs above are this host's.
+const SPEC_ICON_DIR = 'assets/dapps/';
+export const SPEC_ICONS = Object.freeze({
+  swarm: 'providers/icons/swarm.svg',
+  radicle: 'providers/icons/radicle.svg',
+});
+
+/** A provider's icon from the specification: an image of its file. */
+export function specIcon(provider) {
+  const img = document.createElement('img');
+  img.className = 'dapps-spec-icon';
+  img.dataset.icon = provider;
+  img.src = `${SPEC_ICON_DIR}${SPEC_ICONS[provider]}`;
+  img.alt = '';
+  img.draggable = false;
+  return img;
+}
+
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
 /** The provider's tag: its icon and its display name, in the provider's colour. */
 export function providerTag(provider, name) {
-  const known = Object.prototype.hasOwnProperty.call(PROVIDER_ICONS, provider);
+  const fromSpec = hasOwn(SPEC_ICONS, provider);
+  const known = fromSpec || hasOwn(PROVIDER_ICONS, provider);
   const tag = el('span', 'dapps-provider');
   tag.dataset.provider = known ? provider : 'other';
-  tag.append(icon(PROVIDER_ICONS[known ? provider : 'other']), document.createTextNode(name));
+  tag.append(
+    fromSpec ? specIcon(provider) : icon(PROVIDER_ICONS[known ? provider : 'other']),
+    document.createTextNode(name)
+  );
   return tag;
 }
 
@@ -365,6 +387,68 @@ export function contentBlock(title, content, { caption = null, test } = {}) {
     out.push(line);
   }
   return out;
+}
+
+// A release note is shown whole up to this much; a longer one, or one of
+// more lines, is cut behind **Show more** (SPEC §5.3 allows it), so an
+// author's 500 characters of line breaks cannot push the notice's own rows
+// out of sight.
+const NOTE_LINES = 6;
+const NOTE_CHARS = 280;
+
+/** The opening of a long note, or null when the note is shown whole. */
+function noteOpening(text) {
+  const lines = text.split('\n');
+  let opening = lines.slice(0, NOTE_LINES).join('\n');
+  if (opening.length > NOTE_CHARS) opening = opening.slice(0, NOTE_CHARS);
+  return opening.length < text.length ? opening.trimEnd() : null;
+}
+
+/**
+ * A build's release note (SPEC §5.3, §5.7): the host's heading; the author's
+ * own words as plain text with their line breaks, never as markup and with
+ * no address in them made a link (§11 N12); the note's address in full,
+ * which opens a tab on a click and not before; and the host's own line
+ * after them, when the notice has one. `note` is `{ heading, text, url?,
+ * caution? }`; `onOpen(url)` opens the address.
+ */
+export function releaseNote(note, { onOpen } = {}) {
+  const box = el('div', 'dapps-release');
+  box.dataset.test = 'dapp-release-note';
+  const words = el('p', 'dapps-release-text dapps-author-text');
+  words.dataset.test = 'dapp-release-note-text';
+  words.title = 'The dApp’s own words';
+  const opening = noteOpening(note.text);
+  words.textContent = opening === null ? note.text : `${opening}…`;
+  box.appendChild(words);
+  if (opening !== null) {
+    const more = el('button', 'dapps-release-more', 'Show more');
+    more.type = 'button';
+    more.dataset.test = 'dapp-release-note-more';
+    more.setAttribute('aria-expanded', 'false');
+    more.addEventListener('click', () => {
+      const open = more.getAttribute('aria-expanded') !== 'true';
+      more.setAttribute('aria-expanded', String(open));
+      words.textContent = open ? note.text : `${opening}…`;
+      more.textContent = open ? 'Show less' : 'Show more';
+    });
+    box.appendChild(more);
+  }
+  if (note.url) {
+    const link = el('button', 'dapps-release-url');
+    link.type = 'button';
+    link.dataset.test = 'dapp-release-note-url';
+    link.title = 'Opens in a new tab';
+    link.append(el('span', null, note.url), icon(ICONS.newTab));
+    link.addEventListener('click', () => onOpen?.(note.url));
+    box.appendChild(link);
+  }
+  if (note.caution) {
+    const caution = el('p', 'dapps-release-caution', note.caution);
+    caution.dataset.test = 'dapp-release-note-caution';
+    box.appendChild(caution);
+  }
+  return [listHeading(note.heading), box];
 }
 
 /**

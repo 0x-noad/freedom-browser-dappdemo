@@ -279,6 +279,19 @@ describe('a line reads who, then Label: action', () => {
     ).toBe(
       'Settings: Approved the Ledger Lite update, v1.2.0 → v1.3.0; granted files:read; it no longer has swarm:feeds'
     );
+    // §6.12: the release note the notice showed is kept on the approval, as
+    // the author's words (in quotation marks, line breaks and all), with its address.
+    const noted = row(
+      'update-approved',
+      { ...v, added: ['files:read'], releaseNote: { text: 'Fixes the export.\nSee <b>notes</b>.', url: 'https://example.org/n' } },
+      { dapp: LEDGER }
+    );
+    expect(view.rowText(noted)).toBe(
+      'Settings: Approved the Ledger Lite update, v1.2.0 → v1.3.0; granted files:read. From the author: “Fixes the export.\nSee <b>notes</b>.” (https://example.org/n)'
+    );
+    expect(
+      view.rowText(row('update-approved', { ...v, releaseNote: { text: 'Small fixes.' } }, { dapp: LEDGER }))
+    ).toBe('Settings: Approved the Ledger Lite update, v1.2.0 → v1.3.0. From the author: “Small fixes.”');
     expect(read(row('notice-declined', { kind: 'update', ...v }, { dapp: LEDGER }))).toEqual([
       'User',
       'settings',

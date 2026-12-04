@@ -1084,6 +1084,72 @@ button.dapps-tile:hover {
   margin-bottom: 10px;
 }
 
+/* A build's release note on an update notice or a signing-key warning: the
+   author's words behind the same bar as the description, their line breaks
+   kept; the note's address in full under them, and then the host's own
+   line, upright and in the text's ink, apart from the author's. */
+.dapps-release {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.dapps-release-text {
+  margin: 0;
+  padding: 2px 0 2px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  border-left: 3px solid var(--dapp-quote-bar);
+}
+
+.dapps-release-more,
+.dapps-release-url {
+  padding: 0;
+  font: inherit;
+  font-size: 11px;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.dapps-release-more {
+  margin-left: 13px;
+}
+
+.dapps-release-more:hover,
+.dapps-release-url:hover span {
+  text-decoration: underline;
+}
+
+.dapps-release-url {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-left: 13px;
+  font-family: var(--font-mono);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.dapps-release-url svg {
+  width: 12px;
+  height: 12px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.dapps-release-caution {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
 /* A provider's tag: its icon and name, in the provider's colour. */
 .dapps-provider {
   --dapp-pc: var(--dapp-state-grey);
@@ -1118,6 +1184,20 @@ button.dapps-tile:hover {
   width: 12px;
   height: 12px;
   flex-shrink: 0;
+}
+
+/* The specification's own icon (SPEC §12.2): its file as it is, scaled
+   evenly, in its own colours whatever the theme or the row's state. Radicle's
+   is pixel art eleven squares a side, so it is drawn at a whole number of
+   pixels a square. */
+.dapps-provider .dapps-spec-icon {
+  width: auto;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.dapps-provider .dapps-spec-icon[data-icon='radicle'] {
+  height: 11px;
 }
 
 /* The permission list: one bordered row each. The tag on its own line, then
@@ -2020,6 +2100,21 @@ button.dlog-row-head:hover .dlog-what {
 
 .dlog-bad {
   color: var(--dapp-state-red);
+}
+
+/* The author's own words in a line (an approved update's release note): in
+   quotation marks and italics, their line breaks kept. */
+.dlog-author {
+  font-style: italic;
+  white-space: pre-wrap;
+}
+
+.dlog-author::before {
+  content: '\201C';
+}
+
+.dlog-author::after {
+  content: '\201D';
 }
 
 /* A visit's or an Agent row's opened lines, indented under the second column. */

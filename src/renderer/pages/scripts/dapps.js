@@ -324,6 +324,23 @@
       const tag = el('span', 'dp-tag warn', 'newer than this Freedom');
       box.appendChild(line('Needs spec', [`${d.minSpecVersion} or newer`, tag], { test: 'dapp-min-spec' }));
     }
+    if (d.releaseNote) {
+      // §10.4, §5.3: the approved build's release note, the author's words
+      // with their line breaks; its address in full, opened on a click only.
+      const row = el('div', 'dp-f col');
+      row.dataset.test = 'dapp-release-note';
+      row.appendChild(el('span', null, 'Release note'));
+      const quote = el('span', 'dp-why dp-release', d.releaseNote.text);
+      quote.title = "The dApp's own words";
+      quote.dataset.test = 'dapp-release-note-text';
+      row.appendChild(quote);
+      if (d.releaseNote.url) {
+        const link = newTabLink(d.releaseNote.url, d.releaseNote.url, { test: 'dapp-release-note-url' });
+        link.classList.add('dp-release-url');
+        row.appendChild(link);
+      }
+      box.appendChild(row);
+    }
     return box;
   }
 

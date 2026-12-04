@@ -257,6 +257,16 @@
   // "Prompt lab's safe (DEV)".
   const DAPP_S = Object.freeze({ dapp: true, possessive: true });
   const MARKS = Object.freeze({ marks: true });
+  /**
+   * The author's own words in a line (§11 N12): kept as they were written,
+   * line breaks and all, set in quotation marks and never read as markup or
+   * as a link.
+   */
+  const authorWords = (text) => Object.freeze({ author: String(text) });
+  const isAuthorWords = (p) => Boolean(p) && typeof p === 'object' && typeof p.author === 'string';
+  /** §6.12: the release note an approved update's notice showed, after the line's own words. */
+  const releaseNoteParts = (note) =>
+    note?.text ? ['. From the author: ', authorWords(note.text), note.url ? ` (${note.url})` : ''] : [];
   /** `'s` after a name that does not end in s, a bare `'` after one that does. */
   const possessive = (name) => `${name}${/s$/i.test(name) ? "'" : "'s"}`;
   /** A dApp's Safe as a line names it: "Field Notes' safe"; `kind` says which ("previous-build"). */
@@ -356,6 +366,7 @@
           'Approved the ',
           DAPP,
           ` update${versions(d) ? `, ${versions(d)}` : ''}${d.added?.length ? `; granted ${list(d.added)}` : ''}${d.removed?.length ? `; it no longer has ${list(d.removed)}` : ''}`,
+          ...releaseNoteParts(d.releaseNote),
         ];
       case 'notice-declined':
         return d.kind === 'update'
@@ -558,6 +569,7 @@
   function plainWords(parts, row) {
     return parts
       .map((p, n) => {
+        if (isAuthorWords(p)) return `“${p.author}”`;
         if (p !== DAPP && p !== DAPP_S && p !== MARKS) return p;
         const d = dappWords(row);
         const marks = `${d.dev ? ' (DEV)' : ''}${d.removed ? ' (removed)' : ''}`;
@@ -593,6 +605,7 @@
   function appendWords(into, parts, row, nameClass = 'dlog-name') {
     parts.forEach((p, n) => {
       if (p === MARKS) appendMarks(into, row);
+      else if (isAuthorWords(p)) into.appendChild(el('span', 'dlog-author', p.author));
       else if (p === DAPP || p === DAPP_S) {
         const name = el('span', nameClass, nameAt(row, p, n === 0));
         if (row.dapp) name.title = row.dapp.added === false ? `${row.dapp.key} (removed)` : row.dapp.key;

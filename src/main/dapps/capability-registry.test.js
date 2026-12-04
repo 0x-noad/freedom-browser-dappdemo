@@ -3,7 +3,42 @@
 // The registry's words as this host draws them (capability-registry.js;
 // SPEC.md §10.10, §12.6).
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 const registry = require('./capability-registry');
+const kit = require('../../renderer/pages/scripts/dapps-page-kit.js');
+
+const RENDERER = path.join(__dirname, '..', '..', 'renderer');
+
+describe('the registry’s provider icons (SPEC.md §12.2)', () => {
+  const icons = Object.entries(registry.providers)
+    .filter(([, p]) => p.icon)
+    .map(([id, p]) => [id, p.icon]);
+
+  test('Swarm and Radicle have one; Safe and Files have none', () => {
+    expect(icons).toEqual([
+      ['swarm', 'providers/icons/swarm.svg'],
+      ['radicle', 'providers/icons/radicle.svg'],
+    ]);
+  });
+
+  test('each is shipped under the renderer’s assets, and the pane and the pages draw that file', () => {
+    const sheet = fs.readFileSync(path.join(RENDERER, 'lib', 'dapps-sheet.js'), 'utf8');
+    for (const [id, file] of icons) {
+      const shipped = path.join(RENDERER, 'assets', 'dapps', file);
+      expect([id, fs.existsSync(shipped)]).toEqual([id, true]);
+      // The pages' kit (a classic script) and the pane's sheet (a module) name the same file.
+      expect(kit.SPEC_ICONS[id]).toBe(file);
+      expect(sheet).toContain(`${id}: '${file}',`);
+      // The file is the specification's, byte for byte, wherever its checkout is beside this one.
+      const spec = path.join(__dirname, '..', '..', '..', '..', 'FreedomBrowserDappSpec', file);
+      if (fs.existsSync(spec))
+        expect(fs.readFileSync(shipped).equals(fs.readFileSync(spec))).toBe(true);
+    }
+    expect(Object.keys(kit.SPEC_ICONS)).toEqual(icons.map(([id]) => id));
+  });
+});
 
 describe('the registry’s prompt words', () => {
   test('a plain apostrophe is drawn typographically; identifiers stay as written', () => {

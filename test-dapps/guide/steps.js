@@ -1192,8 +1192,9 @@
           ],
           do: ['Reload, **Review**, press **Decline**. Review again, switch one new row off, **OK**.'],
           see: [
+            'Between the facts and the rows, “From the author”: this build’s release note, the author’s own words in italics behind a bar, on two lines as written, and its address in full, which opens a tab on a click. Version 1.1.0 has no note and shows no such block.',
             '“Requested permissions”: what the new build asks for, tagged, on, with its reason. “Relinquished permissions”: what it gave up, struck through, with no toggle.',
-            'After **OK** the row left on is held and the one switched off is not.',
+            'After **OK** the row left on is held and the one switched off is not; the details page’s About tile shows the note as “Release note”, and the log’s “Approved the … update” line keeps it.',
             'After Decline the notice can be reviewed again and calls still fail.',
           ],
         },
@@ -1329,6 +1330,7 @@
           ],
           see: [
             '“Signing key changed”, “is signed by a new key…” under the name; Action “Update dApp” and Signing “New key, un-signed” with a red cross; a red box: “This dApp’s latest build is signed by a different key. This new build will have no access to the previous build’s data.”',
+            'Under the facts, “From the new signer”: the new build’s release note as its own words, then Freedom’s line “Freedom cannot confirm this is the same author.”. It is beneath the red box, never above it.',
             '“Revoked permissions”: every grant it held, struck through.',
             '**Remove…** opens the Remove dApp sheet in the pane; Cancel leaves the warning waiting.',
             'Re-add shows the sheet from scratch.',
@@ -1372,7 +1374,7 @@
           ],
           do: ['Reload, **Review**, look. Press **Re-add…** if you want to go on with it.'],
           see: [
-            'The same warning as for another key; once re-added, the sheet carries the **unsigned** tag and the warning box.',
+            'The same warning as for another key, with the note headed “From the new build”; once re-added, the sheet carries the **unsigned** tag and the warning box, and no note.',
             'The second action changes nothing while the warning waits: it stays until it is answered.',
           ],
         },

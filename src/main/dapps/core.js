@@ -1185,10 +1185,38 @@ function scopeFor(gov, id, answered) {
 // Update notices (§5.3–§5.7)
 // ---------------------------------------------------------------------------
 
+// §5.3, §5.7: the headings a build's release note is shown under, and the
+// host's own line after it on the signing-key warning.
+const NOTE_FROM_AUTHOR = 'From the author';
+const NOTE_FROM_SIGNER = 'From the new signer';
+const NOTE_FROM_BUILD = 'From the new build';
+const NOTE_NOT_CONFIRMED = 'Freedom cannot confirm this is the same author.';
+
+/** A manifest's release note as the host keeps and shows it: `{ text, url? }`, or null. */
+function releaseNoteOf(manifest) {
+  const note = manifest?.releaseNote;
+  if (!note || typeof note.text !== 'string' || !note.text) return null;
+  return { text: note.text, ...(typeof note.url === 'string' && note.url ? { url: note.url } : {}) };
+}
+
+/**
+ * §5.3: a pending build's note, when it is new: its text differs from the
+ * text of the note in the manifest the user last approved. A build with the
+ * same note, or none, has nothing to show; neither has a build that cannot
+ * be read (§5.6).
+ */
+function newReleaseNote(rec, pending) {
+  if (pending.kind !== 'update' && pending.kind !== 'key-change') return null;
+  const note = releaseNoteOf(pending.manifest);
+  if (!note || note.text === releaseNoteOf(rec.manifest)?.text) return null;
+  return note;
+}
+
 function pendingModel(key) {
   const rec = dappsStore.get(key);
   if (!rec || !rec.pending) return null;
   const p = rec.pending;
+  const note = newReleaseNote(rec, p);
   const oldIds = rec.capabilityIds || [];
   const newIds = p.capabilityIds || [];
   const held = grants.getGrant(key);
@@ -1224,6 +1252,15 @@ function pendingModel(key) {
     needsNewerHost: newer,
     minSpecVersion: p.manifest?.minSpecVersion || null,
     requires: newer ? requiresFreedomLine(p.manifest?.minSpecVersion) : null,
+    // §5.3: the author's words about this build, under the host's heading.
+    // §5.7: on the signing-key warning they are the new signer's (the new
+    // build's, when it is unsigned), and the host says so after them.
+    releaseNote: note && {
+      ...note,
+      heading:
+        p.kind === 'key-change' ? (p.publicKey ? NOTE_FROM_SIGNER : NOTE_FROM_BUILD) : NOTE_FROM_AUTHOR,
+      ...(p.kind === 'key-change' ? { caution: NOTE_NOT_CONFIRMED } : {}),
+    },
     // §5.3: the rows the new build asks for start on, like every requested
     // row; the user switches off what they refuse before OK.
     addedRows: [
@@ -1325,6 +1362,8 @@ function resolvePending(key, outcome, answeredRows = []) {
     return { ok: false };
   }
   if (outcome !== 'approve') return { ok: false };
+  // Read before the record takes the new manifest: what the notice showed.
+  const noteShown = newReleaseNote(rec, p);
   if (p.kind === 'missing' || p.kind === 'invalid') {
     // OK only acknowledges: the grants, the recorded reference and manifest
     // stay as they were, and no call works until a valid build is approved (§5.6).
@@ -1388,13 +1427,14 @@ function resolvePending(key, outcome, answeredRows = []) {
     name: p.manifest?.name || rec.name,
     pending: null,
   });
-  // §6.12: approved, with the old and new version and any capability added;
-  // a rotation accepted (§5.7).
+  // §6.12: approved, with the old and new version, any capability added and
+  // the release note the notice showed; a rotation accepted (§5.7).
   logChange('update-approved', key, {
     detail: {
       ...versions,
       ...(rows.length ? { added: rows.map((r) => r.id) } : {}),
       ...(heldRemoved.length ? { removed: heldRemoved } : {}),
+      ...(noteShown ? { releaseNote: noteShown } : {}),
     },
   });
   if (p.keyRotated) logChange('rotation-accepted', key);
@@ -3131,6 +3171,8 @@ function detailsFor(key) {
     ...tileFor(rec),
     description: rec.manifest?.description || '',
     homepage: rec.manifest?.homepage || null,
+    // §10.4: the approved build's release note, when it has one.
+    releaseNote: releaseNoteOf(rec.manifest),
     source: rec.manifest?.source || null,
     author: rec.manifest?.author || null,
     reference: rec.reference,

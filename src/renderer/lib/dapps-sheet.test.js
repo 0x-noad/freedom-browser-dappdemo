@@ -124,6 +124,7 @@ const {
   permList,
   readToggles,
   kvTable,
+  releaseNote,
   warnBox,
   allowanceSlider,
   removeTable,
@@ -188,11 +189,29 @@ describe('the parts of a dApps sheet', () => {
   });
 
   test('a provider is a tag with its icon; one this host does not have is Other', () => {
-    const tag = providerTag('swarm', 'Swarm');
-    expect(tag.dataset.provider).toBe('swarm');
-    expect(tag.textContent).toBe('Swarm');
+    const tag = providerTag('safe', 'Safe');
+    expect(tag.dataset.provider).toBe('safe');
+    expect(tag.textContent).toBe('Safe');
     expect(tag.querySelector('svg')).not.toBeNull();
     expect(providerTag('nostr', 'Other').dataset.provider).toBe('other');
+    expect(providerTag('nostr', 'Other').querySelector('svg')).not.toBeNull();
+  });
+
+  test('Swarm and Radicle are marked with the specification’s icon files, not a drawing of this host’s (SPEC §12.2)', () => {
+    for (const [id, name] of [
+      ['swarm', 'Swarm'],
+      ['radicle', 'Radicle'],
+    ]) {
+      const tag = providerTag(id, name);
+      expect(tag.dataset.provider).toBe(id);
+      expect(tag.textContent).toBe(name);
+      // An image of the file: nothing of it is redrawn, so nothing can be recoloured.
+      expect(tag.querySelector('svg')).toBeNull();
+      const img = tag.querySelector('img');
+      expect(img.src).toBe(`assets/dapps/providers/icons/${id}.svg`);
+      expect(img.alt).toBe('');
+      expect(img.dataset.icon).toBe(id);
+    }
   });
 
   test('a permission row: the tag, the words, an (i) that opens its note, the reason, a toggle on', () => {
@@ -431,5 +450,80 @@ describe('the parts of a dApps sheet', () => {
     expect(readRemoveOptions(table)).toEqual({ removeShared: false, unseed: false });
     table.querySelector('[data-test="dapp-remove-shared"]').click();
     expect(readRemoveOptions(table)).toEqual({ removeShared: true, unseed: false });
+  });
+});
+
+describe('a build’s release note (SPEC §5.3, §5.7)', () => {
+  const draw = (note, opts) => {
+    const [heading, box] = releaseNote(note, opts);
+    return { heading, box, one: (test) => box.querySelector(`[data-test="${test}"]`) };
+  };
+
+  test('the host’s heading, then the author’s words as plain text with their line breaks', () => {
+    const text = 'Fixes the export.\nSee <b>https://example.org</b> for more.';
+    const { heading, box, one } = draw({ heading: 'From the author', text });
+    expect(heading.textContent).toBe('From the author');
+    const words = one('dapp-release-note-text');
+    // Plain text: one text node, nothing read as markup, no address made a link.
+    expect(words.textContent).toBe(text);
+    expect(words.children).toHaveLength(1);
+    expect(words.classList.contains('dapps-author-text')).toBe(true);
+    expect(box.querySelectorAll('a')).toEqual([]);
+    // No address, no cut, no line of the host's: nothing else in the box.
+    expect(box.querySelectorAll('button')).toEqual([]);
+    expect(one('dapp-release-note-caution')).toBeNull();
+  });
+
+  test('the address is shown in full and opens on a click, not before', () => {
+    const url = `https://example.org/${'release-notes/'.repeat(12)}2`;
+    const onOpen = jest.fn();
+    const { one } = draw({ heading: 'From the author', text: 'Notes.', url }, { onOpen });
+    const link = one('dapp-release-note-url');
+    expect(link.textContent).toBe(url);
+    expect(onOpen).not.toHaveBeenCalled();
+    link.click();
+    expect(onOpen.mock.calls).toEqual([[url]]);
+  });
+
+  test('on the signing-key warning the host’s own line follows the note', () => {
+    const { heading, box, one } = draw({
+      heading: 'From the new signer',
+      text: 'We rotated our key.',
+      caution: 'Freedom cannot confirm this is the same author.',
+    });
+    expect(heading.textContent).toBe('From the new signer');
+    expect(box.children.map((c) => c.dataset.test)).toEqual([
+      'dapp-release-note-text',
+      'dapp-release-note-caution',
+    ]);
+    expect(one('dapp-release-note-caution').textContent).toBe(
+      'Freedom cannot confirm this is the same author.'
+    );
+    // The host's line is not set as the author's words.
+    expect(one('dapp-release-note-caution').classList.contains('dapps-author-text')).toBe(false);
+  });
+
+  test('a long note, or one of many lines, is cut behind Show more', () => {
+    const long = 'x'.repeat(500);
+    const a = draw({ heading: 'From the author', text: long });
+    const words = a.one('dapp-release-note-text');
+    const more = a.one('dapp-release-note-more');
+    expect(words.textContent).toBe(`${'x'.repeat(280)}…`);
+    expect([more.textContent, more.getAttribute('aria-expanded')]).toEqual(['Show more', 'false']);
+    more.click();
+    expect(words.textContent).toBe(long);
+    expect([more.textContent, more.getAttribute('aria-expanded')]).toEqual(['Show less', 'true']);
+    more.click();
+    expect(words.textContent).toBe(`${'x'.repeat(280)}…`);
+
+    // 250 line breaks cannot push the notice's rows away: six lines are shown.
+    const tall = Array.from({ length: 250 }, (_, n) => `${n}`).join('\n');
+    const b = draw({ heading: 'From the author', text: tall });
+    expect(b.one('dapp-release-note-text').textContent).toBe('0\n1\n2\n3\n4\n5…');
+
+    // Six lines and 280 characters are shown whole.
+    const six = draw({ heading: 'From the author', text: 'a\nb\nc\nd\ne\nf' });
+    expect(six.one('dapp-release-note-more')).toBeNull();
+    expect(draw({ heading: 'From the author', text: 'y'.repeat(280) }).one('dapp-release-note-more')).toBeNull();
   });
 });

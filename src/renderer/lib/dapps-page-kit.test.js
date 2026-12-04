@@ -101,6 +101,14 @@ describe('a row’s menu, placed against the window (freedom://files)', () => {
     expect(kit.PLACES.swarm).toEqual({ icon: 'swarm', label: 'Swarm', provider: 'swarm' });
     expect(kit.PLACES.radicle).toEqual({ icon: 'radicle', label: 'Radicle', provider: 'radicle' });
   });
+
+  test('Swarm and Radicle have no drawing of this host’s: theirs are the specification’s files (SPEC §12.2)', () => {
+    expect(kit.SPEC_ICONS).toEqual({
+      swarm: 'providers/icons/swarm.svg',
+      radicle: 'providers/icons/radicle.svg',
+    });
+    for (const id of Object.keys(kit.SPEC_ICONS)) expect(kit.ICONS[id]).toBeUndefined();
+  });
 });
 
 describe('the icon of a file, from its type and its name (freedom://files)', () => {

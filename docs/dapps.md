@@ -1246,6 +1246,52 @@ that draws a prompt keeps words of its own.
   every fact to a row of its method's registry entry, so a label the
   specification renames fails there and not on screen.
 
+## After the spec's S21 and S22 (2026-12-03): provider icons and the release note
+
+**S21, provider icons (SPEC §12.2).** Swarm and Radicle are marked with the
+specification's own files, copied unchanged to
+`src/renderer/assets/dapps/providers/icons/` (the registry's
+`providers.<id>.icon` path under `assets/dapps/`). The pane's `providerTag`
+(`lib/dapps-sheet.js`) and the pages' `icon()` (`pages/scripts/dapps-page-kit.js`)
+draw them as `<img>` of the file, so nothing of them is redrawn and no theme or
+state colour reaches them; the fork's own stroke drawings for the two are gone.
+That covers every place the two were drawn: a permission row and a prompt's
+Provider row in the pane; a provider tile's header and a permission row on the
+details page; the Location column, the Location filter and **Publish to Swarm**
+in a row's menu on `freedom://files` (whose CSP now allows `img-src 'self'`).
+Swarm's is scaled to the height of the stroke icons beside it; Radicle's is
+pixel art eleven squares a side and is drawn 11 px high wherever it appears, a
+whole number of pixels a square. Safe and Files have no icon in the
+specification and keep the fork's.
+
+**S22, the release note (SPEC §4.2, §5.3, §5.7, §6.12, §10.4).**
+
+- `manifest-validator.js` accepts `releaseNote: { text, url? }`: `text` 1 to
+  500 characters, `url` like `homepage` and at most 256, any other key an
+  error (so the build is the invalid-manifest notice).
+- `core.js` `pendingModel` carries `releaseNote` only when it is new (its
+  `text` differs from the text in the recorded, last approved manifest), with
+  the heading main chose: "From the author" on an update notice; on the
+  signing-key warning "From the new signer", or "From the new build" when the
+  new build is unsigned, with the caution "Freedom cannot confirm this is the
+  same author.". A missing or invalid build has none. A change to the note
+  alone raises the ordinary notice with no rows to tick.
+- The pane (`releaseNote` in `lib/dapps-sheet.js`) draws the heading, the
+  text as one text node (`white-space: pre-wrap`, italics, behind the
+  description's bar), the address in full as a button that opens a tab on a
+  click, and the caution upright after them. On the update notice the block
+  is after the facts table and before the requested rows; on the warning it
+  is after the red box and the facts. A note of more than six lines or 280
+  characters is cut behind **Show more**.
+- On OK the `update-approved` change keeps `releaseNote` when the notice
+  showed one; the log line ends "… . From the author: “…” (address)".
+  Re-add after a key change logs no note.
+- The details page's About tile shows the approved build's note as
+  **Release note**, last, with its address in full.
+- No method returns it: `dapp_getManifest` is unchanged.
+- The guide's version 2.0.0, its build under another key and its unsigned
+  build carry a note; version 1.1.0 has none.
+
 ## Running the suite
 
 `npm run test:dapps` (scripts/test-dapps.js) runs every automated check in

@@ -31,6 +31,19 @@ const cap = (id) => registry.capabilities.find((c) => c.id === id);
 // A registry string as the host draws it: words between backticks as code,
 // without the backticks, and a plain apostrophe typographically.
 const drawn = (text) => text.replaceAll('`', '').replaceAll("'", '’');
+/**
+ * SPEC §12.2: Swarm and Radicle are marked with the specification's own
+ * icon: an image of the registry's file, loaded, with nothing laid over its
+ * colours. What `within` holds: `[provider, file, loaded, filter]`.
+ */
+const specIconIn = (within) =>
+  within.locator('img').evaluate((img) => [
+    img.dataset.icon,
+    new URL(img.src).pathname.split('/assets/dapps/')[1],
+    img.complete && img.naturalWidth > 0,
+    getComputedStyle(img).filter,
+  ]);
+const specIcon = (id) => [id, registry.providers[id].icon, true, 'none'];
 
 let server;
 let port;
@@ -913,8 +926,12 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   // The same drawings as the column's and the provider tags', in the same colours.
   const lockShapes = await lock.locator('svg').evaluate((n) => n.innerHTML);
   expect(await choiceIcon('place:private').evaluate((n) => n.innerHTML)).toBe(lockShapes);
-  await expect(choiceIcon('place:swarm')).toHaveCSS('color', await tokenColour('--dapp-provider-swarm'));
-  await expect(choiceIcon('place:radicle')).toHaveCSS('color', await tokenColour('--dapp-provider-radicle'));
+  // Swarm and Radicle carry the specification's own icons, as they are: no
+  // drawing of this page's, and so no colour of its own.
+  for (const id of ['swarm', 'radicle']) {
+    await expect(choiceIcon(`place:${id}`)).toHaveCount(0);
+    expect(await specIconIn(choice(`place:${id}`))).toEqual(specIcon(id));
+  }
   // A place with the author: both are on, the button reads both, and the
   // menu closes on the pick.
   await choice('place:private').click();
@@ -1062,9 +1079,11 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   expect(codeStyle.mono).toBe(true);
   expect(codeStyle.differs).toBe(true);
   expect(codeStyle.ground).not.toBe('rgba(0, 0, 0, 0)');
-  await expect(
-    filesPage.locator('.dp-menu [data-test="files-row-publish"] svg')
-  ).toHaveCSS('color', await tokenColour('--dapp-provider-swarm'));
+  // Publish to Swarm carries the specification's Swarm icon, as it is.
+  await expect(filesPage.locator('.dp-menu [data-test="files-row-publish"] svg')).toHaveCount(0);
+  expect(await specIconIn(filesPage.locator('.dp-menu [data-test="files-row-publish"]'))).toEqual(
+    specIcon('swarm')
+  );
   // The menu is the page's own (the kit's), drawn whole inside the window:
   // the table's rounded edge does not clip it.
   const placed = await filesPage.locator('.dp-menu').evaluate((n) => {
@@ -1507,12 +1526,12 @@ test('files: Add is green; a row’s Copy puts the file on the clipboard; Publis
   expect(held.files).toEqual(['s.json']);
 
   // The file in the pool is on Swarm now: the explorer redraws by itself,
-  // with the Swarm icon in the provider's colour beside the padlock.
+  // with the specification's Swarm icon beside the padlock.
   await expect(rowOf('p.txt')).toHaveAttribute('data-location', 'swarm private');
   const onSwarm = whereOf('p.txt').locator('.dp-place[data-place="swarm"]');
   await expect(onSwarm).toHaveAttribute('aria-label', 'On Swarm');
   await expect(onSwarm).toHaveAttribute('title', 'On Swarm');
-  await expect(onSwarm).toHaveCSS('color', await tokenColour(filesPage, '--dapp-provider-swarm'));
+  expect(await specIconIn(onSwarm)).toEqual(specIcon('swarm'));
   await expect(whereOf('p.txt').locator('.dp-place')).toHaveCount(2);
   await expect(whereOf('p.txt')).toHaveText('');
   await expect(rowOf('p.txt').locator('td:nth-child(2) .dp-name-text')).toHaveAttribute(
@@ -1801,7 +1820,12 @@ test('files: the repositories a dApp seeded are folders (name, author, Location,
   await expect(place).toHaveCount(1);
   await expect(place).toHaveAttribute('data-place', 'radicle');
   await expect(place).toHaveAttribute('aria-label', 'On Radicle');
-  await expect(place).toHaveCSS('color', await tokenColour('--dapp-provider-radicle'));
+  // The specification's Radicle icon: pixel art eleven squares a side, drawn
+  // at a whole number of pixels a square.
+  expect(await specIconIn(place)).toEqual(specIcon('radicle'));
+  expect(await place.locator('img').evaluate((img) => [img.clientWidth, img.clientHeight])).toEqual([
+    11, 11,
+  ]);
   await expect(named.locator('td').nth(4)).toHaveText('');
   await expect(named.locator('td').nth(5)).toHaveText('');
   await expect(named.locator('button')).toHaveCount(1);

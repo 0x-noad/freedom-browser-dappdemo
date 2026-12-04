@@ -308,6 +308,12 @@ test.describe('window.dapp in the development realm', () => {
       const bumped = JSON.parse(original);
       bumped.version = '1.1.0';
       bumped.capabilities.files.read = { why: 'New in 1.1.0.' };
+      // §4.2, §5.3: the author's note on this build.
+      const note = {
+        text: 'Reads your shared files now.\nNothing you saved <b>changes</b>: see example.org.',
+        url: 'https://example.org/core/1.1.0',
+      };
+      bumped.releaseNote = note;
       fs.writeFileSync(manifestPath, JSON.stringify(bumped, null, 2));
       await navigate(window, url);
       await waitForGuest(electronApp, url);
@@ -335,6 +341,31 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('[data-test="dapp-notice-version"]')).toContainText(
         '1.0.0 → 1.1.0'
       );
+      // §5.3: the note is new, so it is shown under the host's heading, after
+      // the facts and before the rows the build asks for: the author's words
+      // as plain text with their line breaks, and the address in full.
+      const noteBox = window.locator('[data-test="dapp-release-note"]');
+      await expect(noteBox.locator('xpath=preceding-sibling::*[1]')).toHaveText('From the author');
+      const noteText = noteBox.locator('[data-test="dapp-release-note-text"]');
+      expect(await noteText.evaluate((n) => [n.textContent, n.childElementCount])).toEqual([
+        note.text,
+        0,
+      ]);
+      await expect(noteText).toHaveCSS('white-space', 'pre-wrap');
+      await expect(noteBox.locator('[data-test="dapp-release-note-url"]')).toHaveText(note.url);
+      await expect(noteBox.locator('a')).toHaveCount(0);
+      await expect(noteBox.locator('[data-test="dapp-release-note-caution"]')).toHaveCount(0);
+      expect(
+        await window.evaluate(() => {
+          const one = (t) => document.querySelector(`[data-test="${t}"]`);
+          const before = (a, b) =>
+            Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+          return [
+            before(one('dapp-notice-facts'), one('dapp-release-note')),
+            before(one('dapp-release-note'), one('dapp-sheet-list-requested')),
+          ];
+        })
+      ).toEqual([true, true]);
       const newRow = window.locator(
         '[data-test="dapp-sheet-list-requested"] .dapps-perm[data-id="files:read"] input[data-role="grant"]'
       );
@@ -357,6 +388,23 @@ test.describe('window.dapp in the development realm', () => {
       const g = await evalInGuest(window, url, 'window.dapp.getCapabilities()');
       expect(g.capabilities.map((c) => c.id)).toEqual(['files:own']);
       expect((await evalInGuest(window, url, 'window.dapp.getManifest()')).version).toBe('1.1.0');
+
+      // §10.4: the approved build's note on the details page, with its address.
+      await navigate(window, `freedom://dapps/${encodeURIComponent(`dev:core:${port}`)}`);
+      const details = await pageFor(electronApp, '/pages/dapps.html');
+      const kept = details.locator('[data-test="dapp-release-note"]');
+      await expect(kept).toBeVisible();
+      expect(
+        await kept.locator('[data-test="dapp-release-note-text"]').evaluate((n) => n.textContent)
+      ).toBe(note.text);
+      await expect(kept.locator('[data-test="dapp-release-note-url"]')).toHaveText(note.url);
+      // §6.12: the approval keeps the note it showed, as the author's words.
+      await navigate(window, 'freedom://dapps/log');
+      const approved = details.locator('[data-test="dlog-row"]', { hasText: 'Approved the' });
+      await expect(approved).toHaveCount(1);
+      expect(await approved.locator('.dlog-author').evaluate((n) => n.textContent)).toBe(note.text);
+      await expect(approved).toContainText(`. From the author: `);
+      await expect(approved).toContainText(`(${note.url})`);
     } finally {
       fs.writeFileSync(manifestPath, original);
     }
@@ -556,7 +604,14 @@ test.describe('window.dapp in the development realm', () => {
       // A different key with no endorsement: the warning withdraws every grant; Re-add shows the full sheet.
       fs.writeFileSync(
         manifestPath,
-        JSON.stringify(signManifest({ ...unsigned, version: '2.0.0' }, seedB), null, 2)
+        JSON.stringify(
+          signManifest(
+            { ...unsigned, version: '2.0.0', releaseNote: { text: 'We moved to a new signing key.' } },
+            seedB
+          ),
+          null,
+          2
+        )
       );
       await navigate(window, url);
       await waitForGuest(electronApp, url);
@@ -607,6 +662,27 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-bad svg')).toHaveCount(1);
       // The header agrees: a key the previous one did not endorse is unsigned.
       await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
+      // §5.7: the new build's note, beneath the host's warning and never
+      // above it, as the new signer's words, with the host's line after them.
+      const signerNote = window.locator('[data-test="dapp-release-note"]');
+      await expect(signerNote.locator('xpath=preceding-sibling::*[1]')).toHaveText(
+        'From the new signer'
+      );
+      await expect(signerNote.locator('[data-test="dapp-release-note-text"]')).toHaveText(
+        'We moved to a new signing key.'
+      );
+      await expect(signerNote.locator('[data-test="dapp-release-note-caution"]')).toHaveText(
+        'Freedom cannot confirm this is the same author.'
+      );
+      expect(
+        await window.evaluate(() => {
+          const one = (t) => document.querySelector(`[data-test="${t}"]`);
+          return Boolean(
+            one('dapp-notice-key-change').compareDocumentPosition(one('dapp-release-note')) &
+              Node.DOCUMENT_POSITION_FOLLOWING
+          );
+        })
+      ).toBe(true);
       // What the change withdrew, struck, with no toggle.
       const revoked = window.locator('[data-test="dapp-sheet-list-revoked"] .dapps-perm');
       await expect(revoked).toHaveCount(1);

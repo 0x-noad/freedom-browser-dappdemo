@@ -129,6 +129,36 @@ describe('validateManifest', () => {
     expect(validateManifest({ ...base(), minSpecVersion: '0' }).ok).toBe(false);
   });
 
+  test('releaseNote: `{ text, url? }` and no other key (§4.2, §5.3)', () => {
+    const withNote = (releaseNote) => validateManifest({ ...base(), releaseNote });
+    expect(withNote({ text: 'Fixes the export.' }).ok).toBe(true);
+    // Line breaks are part of the text; the limit is 500 characters.
+    expect(withNote({ text: 'One.\nTwo.' }).ok).toBe(true);
+    expect(withNote({ text: 'x'.repeat(500) }).ok).toBe(true);
+    expect(withNote({ text: 'x'.repeat(501) }).errors).toEqual([
+      'releaseNote.text: longer than 500 characters',
+    ]);
+    expect(withNote({ text: '' }).errors).toEqual(['releaseNote.text: must not be empty']);
+    expect(withNote({}).errors).toEqual(['releaseNote.text: required']);
+    expect(withNote({ url: 'https://example.org/notes' }).errors).toEqual([
+      'releaseNote.text: required',
+    ]);
+    expect(withNote({ text: 7 }).errors).toEqual(['releaseNote.text: must be a string']);
+    expect(withNote('Fixes the export.').errors).toEqual(['releaseNote: must be an object']);
+    // The address follows `homepage`'s pattern and limit.
+    expect(withNote({ text: 'a', url: 'https://example.org/notes' }).ok).toBe(true);
+    expect(withNote({ text: 'a', url: 'not a url' }).errors).toEqual([
+      'releaseNote.url: must be a URL',
+    ]);
+    expect(withNote({ text: 'a', url: `https://example.org/${'x'.repeat(240)}` }).errors).toEqual([
+      'releaseNote.url: longer than 256 characters',
+    ]);
+    // Nothing for the host to act on: no flag of urgency, no kind.
+    expect(withNote({ text: 'a', urgent: true }).errors).toEqual([
+      'releaseNote.urgent: unknown field',
+    ]);
+  });
+
   test('publicKey and signature are required together', () => {
     expect(validateManifest({ ...base(), publicKey: 'z' + 'A'.repeat(44) }).ok).toBe(false);
     expect(

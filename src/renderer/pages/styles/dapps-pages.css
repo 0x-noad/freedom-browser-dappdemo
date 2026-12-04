@@ -379,6 +379,20 @@ code,
   height: 12px;
   flex-shrink: 0;
 }
+/* The specification's own icon (SPEC §12.2): its file as it is, scaled
+   evenly, in its own colours whatever the theme or the row's state. Radicle's
+   is pixel art eleven squares a side, so it is drawn at a whole number of
+   pixels a square, wherever it is drawn. */
+.dp-spec-icon {
+  width: auto;
+  flex-shrink: 0;
+}
+.dp-spec-icon[data-icon='radicle'] {
+  height: 11px;
+}
+.dp-ptag .dp-spec-icon[data-icon='swarm'] {
+  height: 12px;
+}
 .dp-ptag[data-provider='safe'],
 .dp-menu-i[data-provider='safe'] svg:not(.dp-menu-check) {
   color: var(--dapp-provider-safe);
@@ -743,6 +757,22 @@ code,
 }
 .dp-why::after {
   content: '\201D';
+}
+/* A release note keeps its line breaks; its address is shown in full. */
+.dp-f.col > .dp-release {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dp-f.col > .dp-release-url {
+  align-self: flex-start;
+  align-items: flex-start;
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.dp-release-url svg {
+  margin-top: 2px;
+  flex-shrink: 0;
 }
 .dp-author {
   font-style: italic;
@@ -1424,6 +1454,14 @@ code,
   flex-shrink: 0;
   color: var(--dapp-state-grey);
 }
+/* The specification's icon in the stroke icons' column: the same width kept
+   for it, so the labels stay in line. */
+.dp-menu-i .dp-spec-icon[data-icon='swarm'] {
+  height: 14px;
+}
+.dp-menu-i .dp-spec-icon[data-icon='radicle'] {
+  margin: 0 1.5px;
+}
 .dp-menu-i .dp-menu-check {
   margin-left: auto;
   color: var(--accent);
@@ -1768,6 +1806,12 @@ td[data-who='agent'] .dp-mini.glyph {
   width: 15px;
   height: 15px;
 }
+.dp-place .dp-spec-icon[data-icon='swarm'] {
+  height: 15px;
+}
+.dp-place .dp-spec-icon[data-icon='radicle'] {
+  margin: 2px;
+}
 .dp-place[data-place='private'] {
   color: var(--dapp-state-blue);
 }
@@ -1911,6 +1955,18 @@ button.dlog-row-head:hover .dlog-what {
 }
 .dlog-bad {
   color: var(--dapp-state-red);
+}
+/* The author's own words in a line (an approved update's release note): in
+   quotation marks and italics, their line breaks kept. */
+.dlog-author {
+  font-style: italic;
+  white-space: pre-wrap;
+}
+.dlog-author::before {
+  content: '\201C';
+}
+.dlog-author::after {
+  content: '\201D';
 }
 /* A visit's or an Agent row's opened lines, indented under the second column. */
 .dlog-detail {

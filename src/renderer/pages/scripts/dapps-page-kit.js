@@ -102,11 +102,6 @@
       ['path', { d: 'm17 6 3 3' }],
       ['path', { d: 'm14 9 2 2' }],
     ],
-    swarm: [['path', { d: 'M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z' }]],
-    radicle: [
-      ['circle', { cx: 12, cy: 12, r: 3 }],
-      ['path', { d: 'M12 3v6M12 15v6M3 12h6M15 12h6' }],
-    ],
     other: [
       [
         'path',
@@ -217,7 +212,29 @@
   // The Safe's tag is the padlock; the Files tag is the folder.
   const PROVIDER_ICONS = { safe: 'lock', files: 'folder', swarm: 'swarm', radicle: 'radicle' };
 
+  // SPEC §12.2: Swarm and Radicle are marked with the specification's own
+  // icons (its registry's `providers.<id>.icon`): the files as they are, never
+  // redrawn and never recoloured for a theme or a state. Safe and Files have
+  // none there, so theirs are this host's.
+  const SPEC_ICON_DIR = '../assets/dapps/';
+  const SPEC_ICONS = {
+    swarm: 'providers/icons/swarm.svg',
+    radicle: 'providers/icons/radicle.svg',
+  };
+
+  /** A provider's icon from the specification: an image of its file. */
+  function specIcon(provider) {
+    const img = document.createElement('img');
+    img.className = 'dp-spec-icon';
+    img.dataset.icon = provider;
+    img.src = `${SPEC_ICON_DIR}${SPEC_ICONS[provider]}`;
+    img.alt = '';
+    img.draggable = false;
+    return img;
+  }
+
   function icon(name, { strokeWidth = 2, cls } = {}) {
+    if (Object.prototype.hasOwnProperty.call(SPEC_ICONS, name)) return specIcon(name);
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('fill', 'none');
@@ -825,6 +842,7 @@
   const kit = {
     el,
     ICONS,
+    SPEC_ICONS,
     icon,
     fmtBytes,
     plural,
