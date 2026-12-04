@@ -605,7 +605,8 @@ says which part that is.
 
 Three things in a saved page are not as the app held them, so that two runs
 save the same page: a session’s id (\`data-session\` in the Session log) ends
-in six characters drawn at random, saved as \`000000\`; the address bar’s
+in six characters drawn at random, saved as \`000000\` (and so in a visit’s
+\`data-visit\` on the details page); the address bar’s
 closed list of suggestions is saved empty; and under a sheet the pane’s
 Session log, which is not on screen, is saved without its rows. A screenshot
 that differs from the last run’s in no more than 16 pixels (not counting a

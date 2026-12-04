@@ -1372,7 +1372,8 @@ is. The tool is `test-dapps/_tools/gallery/`:
   the computer and no postage is bought. `90-other` uses a test vault made
   for the run and a scripted model in place of Freedom Agent's.
 - Two runs save the same files. `capture.js` makes it so in four places: a
-  session's id (`data-session` in the Session log) ends in six characters
+  session's id (`data-session` in the Session log, and the start of a
+  visit's `data-visit` on the details page) ends in six characters
   drawn at random, saved as `000000`; the address bar's closed list of
   suggestions is saved empty; under a sheet the pane's Session log, which is
   not on screen and may or may not have its latest row yet, is saved without

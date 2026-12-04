@@ -103,6 +103,11 @@ function snapshotInPage({ root: rootSelector, keep, underSheet }) {
     const id = c.getAttribute('data-session');
     if (id) c.setAttribute('data-session', id.replace(/-[0-9a-f]{6}$/, '-000000'));
   }
+  // A visit's id begins with its session's (the details page's activity).
+  for (const c of clone.querySelectorAll('[data-visit]')) {
+    const id = c.getAttribute('data-visit');
+    c.setAttribute('data-visit', id.replace(/^(\d+)-[0-9a-f]{6}\//, '$1-000000/'));
+  }
   clone.setAttribute('data-gallery-root', '');
 
   const attrs = (n) => Object.fromEntries([...n.attributes].map((a) => [a.name, a.value]));
