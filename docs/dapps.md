@@ -1284,7 +1284,8 @@ specification and keep the fork's.
   click, and the caution upright after them. On the update notice the block
   is after the facts table and before the requested rows; on the warning it
   is after the red box and the facts. A note of more than six lines or 280
-  characters is cut behind **Show more**.
+  characters is cut behind **Show more**. (All of this changed on
+  2026-12-04: see below.)
 - On OK the `update-approved` change keeps `releaseNote` when the notice
   showed one; the log line ends "… . From the author: “…” (address)".
   Re-add after a key change logs no note.
@@ -1293,6 +1294,90 @@ specification and keep the fork's.
 - No method returns it: `dapp_getManifest` is unchanged.
 - The guide's version 2.0.0, its build under another key and its unsigned
   build carry a note; version 1.1.0 has none.
+
+**Changed on 2026-12-04, at the user's word** (not on the details page or in
+the log):
+
+- The signing-key warning shows no release note (FEEDBACK row 162):
+  `newReleaseNote` in `core.js` answers only for an ordinary update, so
+  `pendingModel.releaseNote` is null on a key change, whether the new build
+  is signed by another key, by none, or signed where there was no key. The
+  headings "From the new signer" and "From the new build" and the caution
+  "Freedom cannot confirm this is the same author." are gone. An unsigned
+  dApp's ordinary update still shows its note.
+- On the update notice the note is no longer a block of its own under the
+  heading "From the author". It is the last row of the facts table,
+  **Release notes:**, one tall row: the label on a line of its own, the
+  author's words under it behind the bar, and at the bottom of the row a
+  link in the host's words, "More from the author", with the new-tab arrow,
+  in place of the address in full. The link's tooltip is the address.
+- The note is shown whole: the cut behind **Show more** is gone (a note is
+  500 characters at most, about fourteen lines of prose in the pane). A note
+  of more than fourteen lines, which line breaks can make, scrolls inside
+  its own block (`max-height` on `.dapps-release-text`), so it cannot push
+  the rows under it out of sight. The scroll was the fork's own guard; the
+  user kept it.
+- `pendingModel` sends the link's words as `releaseNote.more` (it sent
+  `heading`); `kvTable` draws a row with `block` in place of `value` as a
+  tall row; the row is `dapp-notice-release-note`.
+- The row's layout differs from SPEC §5.3 (a heading; the address in full)
+  and is to be handed back once the look is settled.
+
+## The surface gallery (the spec's S24, 2026-12-04)
+
+`npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the
+dApps surfaces into `docs/dapps-gallery/`, which is committed: the
+specification describes the surfaces from it. Its README says what each file
+is. The tool is `test-dapps/_tools/gallery/`:
+
+- `fixtures.js` launches Freedom under the Playwright harness with a clock
+  that moves only when a state file says so (`clock.js`, from 2026-11-02 09:30
+  UTC), a 1200×800 window at device scale 1, no network, and the cast of
+  `cast.js`: the same dApps, keys, versions and signing keys on every run,
+  served by the content stubs (production dApps) or from port 8790 (`dev:`).
+- `states/*.gallery.js` reach the states, one test per group, and call
+  `g.capture` or `g.captureSheet` for each. A capture is the surface's
+  screenshot in both themes and its DOM saved as a page with the app's
+  stylesheets beside it (`capture.js`); the page is then opened on its own
+  and screenshot again, and the run fails when the two differ beyond the
+  tolerance of `test-e2e/renderer-screenshots.spec.js`. A sheet taller than
+  the window is captured a second time, whole, on a taller window
+  (`<state>-whole`).
+- `build.js` writes the index from the saved pages alone (each carries its
+  entry in a `<meta>`): `index.json` with `unreached.js`, the contact sheet,
+  `strings.json` from `strings.js` and the registry, `controls.json` from
+  `controls.js`, and the README with whose each stylesheet is (compared with
+  `v0.8.8`). It fails when a page shows words that are in neither catalogue
+  nor among the gallery's own, when a hand-written string is no longer in the
+  file it names, or when a control has no `data-test` or no description. So a
+  string or a control added to these surfaces has to be added there too.
+- `npm run dapps:gallery -- --index` rebuilds the index alone;
+  `-- 30-sheets` or `-- -g "Remove"` runs part of it. A full run takes about
+  four minutes and removes the files of states it no longer produces.
+- Two runs save the same files. Two things had to be made so in
+  `capture.js`: a session's id (`data-session` in the Session log) ends in six
+  characters drawn at random, saved as `000000`; and a screenshot can differ
+  from the last run's in a few pixels on the edge of an icon or a switch, so
+  a picture that differs from the one on disk in 16 pixels or fewer is not
+  written again.
+
+Where a state cannot be reached by a user's steps the state's `reach` says
+what was set from the main process: the vault's state, Freedom Agent's hold on
+a tab, an allowance of 1 KB (to raise the storage prompt without writing
+gigabytes), the total storage, the seed records, the answers about Touch ID.
+Every prompt is rejected after its capture; nothing is published.
+
+Done so far: the label in the address bar, the pane, the five sheets, the
+three kinds of prompt and the unlock prompt. To come, each with its strings
+and controls: the details page, freedom://files, the log (with the Session
+log's line formats, which the pane shares), the launcher, and the rest.
+
+For the catalogue, these controls gained a `data-test` (no other change):
+the sheet's Back (`dapp-sheet-back`), the (i) of a permission row
+(`dapp-sheet-info-<id>`), of a notice's Build row, of Remove dApp's Action,
+of a prompt's Action and Auto-approve rows and of the storage heading, the X
+of a standing note (`dapps-note-dismiss`), and the copy buttons of a build
+and of a long value.
 
 ## Running the suite
 
