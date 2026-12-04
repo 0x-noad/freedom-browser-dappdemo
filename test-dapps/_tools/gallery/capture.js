@@ -22,12 +22,14 @@ const ENTRIES = path.join(WORK, 'entries');
 const THRESHOLD = 0.15;
 const MAX_DIFF_RATIO = 0.002;
 const SHOT = { animations: 'disabled', caret: 'hide' };
-// Two screenshots of one state can differ in a few pixels on the edge of an
-// icon or a switch, or by one shade in a tinted box (seen: one to eight
-// pixels, in one picture in ten). A picture that differs from the one on disk
-// in no more than this many pixels is the same picture, and the one on disk
-// is kept.
+// Two screenshots of one state are not the same bytes every time: a pixel or
+// a few on the edge of an icon or a switch come out another colour, and a
+// tinted box or a line of grey text can come out one shade off in a few
+// hundred pixels (seen: one picture in ten). A picture is the same as the
+// one on disk when no more than SAME_PICTURE of its pixels differ from it by
+// more than SAME_SHADE (of 255) in a channel; the one on disk is then kept.
 const SAME_PICTURE = 16;
+const SAME_SHADE = 2;
 
 /** The window's content size, the same for every state. */
 const WINDOW = { width: 1200, height: 800 };
@@ -39,7 +41,7 @@ const WINDOW = { width: 1200, height: 800 };
  * written into attributes, what was not drawn outside `keep` taken out, the
  * chain of ancestors, the stylesheets and the images.
  */
-function snapshotInPage({ root: rootSelector, keep }) {
+function snapshotInPage({ root: rootSelector, keep, underSheet }) {
   const root = document.querySelector(rootSelector);
   if (!root) throw new Error(`no element ${rootSelector}`);
   const kept = keep.flatMap((s) => [...document.querySelectorAll(s)]);
@@ -86,6 +88,15 @@ function snapshotInPage({ root: rootSelector, keep }) {
   // A session's id is its start and six characters drawn at random
   // (activity-log.js newSession). The start is the gallery clock's; the
   // random half is written as zeros, or no two runs would save the same page.
+  // Two things that are not on screen and depend on when the capture falls:
+  // the address bar's list of suggestions, closed, keeps what it last held;
+  // and under a sheet the pane's Session log may or may not have its latest
+  // row yet. Both are saved empty.
+  for (const c of clone.querySelectorAll('#autocomplete-dropdown')) {
+    c.replaceChildren();
+    c.removeAttribute('style');
+  }
+  if (underSheet) for (const c of clone.querySelectorAll('#dapps-log')) c.replaceChildren();
   for (const c of [clone, ...clone.querySelectorAll('[data-session]')]) {
     const id = c.getAttribute('data-session');
     if (id) c.setAttribute('data-session', id.replace(/-[0-9a-f]{6}$/, '-000000'));
@@ -156,6 +167,30 @@ async function compareInPage({ a, b, threshold }) {
     if (0.5053 * dy * dy + 0.299 * di * di + 0.1957 * dq * dq > max) differing++;
   }
   return { differing, total: x.width * x.height };
+}
+
+/** Runs in the check page: how many pixels of two PNGs differ by more than `shade` in a channel; -1 when their sizes differ. */
+async function differInPage({ a, b, shade }) {
+  const load = async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+  };
+  const [x, y] = await Promise.all([load(a), load(b)]);
+  if (x.width !== y.width || y.height !== x.height) return -1;
+  let differing = 0;
+  for (let i = 0; i < x.data.length; i += 4) {
+    if (
+      Math.abs(x.data[i] - y.data[i]) > shade ||
+      Math.abs(x.data[i + 1] - y.data[i + 1]) > shade ||
+      Math.abs(x.data[i + 2] - y.data[i + 2]) > shade
+    )
+      differing++;
+  }
+  return differing;
 }
 
 // -- on disk -----------------------------------------------------------------
@@ -321,7 +356,12 @@ class Gallery {
     let snap = null;
     for (const theme of ['dark', 'light']) {
       await setTheme(theme);
-      if (theme === 'dark') snap = await page.evaluate(snapshotInPage, { root, keep });
+      if (theme === 'dark')
+        snap = await page.evaluate(snapshotInPage, {
+          root,
+          keep,
+          underSheet: def.underSheet === true,
+        });
       backgrounds[theme] = await page.evaluate(backgroundInPage, root);
       shots[theme] = await locator.screenshot(SHOT);
     }
@@ -408,12 +448,12 @@ ${snap.isBody ? html : `<body${attrText(snap.bodyAttrs)}>${open}${html}${close}<
       const file = `${base}.${theme}.png`;
       const onDisk = fs.existsSync(file) ? fs.readFileSync(file) : null;
       if (onDisk && !onDisk.equals(shots[theme])) {
-        const r = await check.evaluate(compareInPage, {
+        const differing = await check.evaluate(differInPage, {
           a: onDisk.toString('base64'),
           b: shots[theme].toString('base64'),
-          threshold: 0,
+          shade: SAME_SHADE,
         });
-        if (r.differing >= 0 && r.differing <= SAME_PICTURE) {
+        if (differing >= 0 && differing <= SAME_PICTURE) {
           // Kept, and marked as made by this run (a full run removes what it did not make).
           const now = new Date();
           fs.utimesSync(file, now, now);

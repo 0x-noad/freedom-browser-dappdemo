@@ -564,12 +564,16 @@ fails when a page shows words that strings.json does not have, or a control
 that controls.json does not describe.
 
 A state’s \`reach\` says how it is produced. Where a step is not one a user
-takes (a vault state or Freedom Agent’s hold set from the main process, an
-allowance below the lowest a user can choose), it says so.
+takes (a vault state or Freedom Agent’s hold set from the main process, a
+gigabyte of files held as a record with no bytes behind it), it says so.
 
-One thing in a saved page is not as the app drew it: a session’s id
-(\`data-session\` in the Session log) ends in six characters drawn at random,
-and they are saved as \`000000\`.
+Three things in a saved page are not as the app held them, so that two runs
+save the same page: a session’s id (\`data-session\` in the Session log) ends
+in six characters drawn at random, saved as \`000000\`; the address bar’s
+closed list of suggestions is saved empty; and under a sheet the pane’s
+Session log, which is not on screen, is saved without its rows. A screenshot
+that differs from the last run’s in no more than 16 pixels (not counting a
+difference of a shade or two) is not written again.
 
 ## Licence of the stylesheets
 

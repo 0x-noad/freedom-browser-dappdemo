@@ -627,13 +627,33 @@ test('prompts on a tab Freedom Agent holds', async ({ g }) => {
 
 test('the storage prompt', async ({ g }) => {
   const { window } = g;
-  const setAllowance = (bytes) =>
-    g.main((req, a) => req('src/main/dapps/grants-store.js').setAllowance(a.key, a.bytes), {
-      key: g.key('notes'),
-      bytes,
-    });
+  const MiB = 1024 ** 2;
+  const GiB = 1024 ** 3;
+  // What the dApp already holds, as the store counts it: one file's record
+  // with no bytes behind it, so that no gigabyte has to be written.
+  const hold = (bytes) =>
+    g.main(
+      (req, a) => {
+        const { filesService } = req('src/main/dapps/files-service.js');
+        const { authors } = filesService.load('web');
+        const files = authors[a.key] || (authors[a.key] = Object.create(null));
+        files['archive.bin'] = {
+          id: 'gallery-no-bytes',
+          name: 'archive.bin',
+          visibility: 'private',
+          size: a.bytes,
+          type: 'application/octet-stream',
+          cid: 'gallery-no-bytes',
+          mtime: Date.now(),
+          ctime: Date.now(),
+          publications: {},
+        };
+        filesService.save('web');
+      },
+      { key: g.key('notes'), bytes }
+    );
   const write = (name) =>
-    `window.dapp.files.write({ name: '${name}', data: new Uint8Array(2048), type: 'application/octet-stream' })`;
+    `window.dapp.files.write({ name: '${name}', data: new Uint8Array(${64 * MiB}), type: 'application/octet-stream' })`;
   const s = (state, title, how, extra = {}) => ({
     surface: 'prompt-storage',
     state,
@@ -643,20 +663,20 @@ test('the storage prompt', async ({ g }) => {
     rows: [106, 108, 143],
     ...extra,
   });
-  const small =
-    'Its allowance is 1 KB (set from the main process: a user’s lowest figure is 1 GB, which a dApp reaches by filling it). After a click on its page it writes a file of 2 KB.';
+  const full =
+    'Its allowance is the 1 GB every dApp starts with, and it holds 1,014 MB (as one file’s record, set from the main process with no bytes behind it). After a click on its page it writes a file of 64 MB.';
 
   await g.add('notes');
   await g.pane();
-  await setAllowance(1024);
+  await hold(1014 * MiB);
   await clickGuest(g, 'notes');
   await g.call('notes', write('big.bin'));
   await g.prompt();
   await g.captureSheet(
     s(
       'several',
-      'More storage: several figures to pick, the cap (8 GB) the last; the slider rests on the smallest that lets the write through',
-      small
+      'More storage: the current allowance (1 GB) first, then the figures to pick, the cap (8 GB) the last; the slider rests on the smallest that lets the write through',
+      full
     )
   );
   await window.locator('[data-test="dapp-storage-range"]').fill('0');
@@ -665,19 +685,19 @@ test('the storage prompt', async ({ g }) => {
     s(
       'at-current',
       'More storage with the slider moved back to the current allowance: Allow is disabled',
-      `${small} Move the slider to its first stop.`,
+      `${full} Move the slider to its first stop.`,
       {
         variantOf: 'several',
       }
     )
   );
-  await window.locator('[data-test="dapp-storage-range"]').fill('3');
+  await window.locator('[data-test="dapp-storage-range"]').fill('2');
   await window.locator('#sidebar-dapp-sheet .dapps-sheet-heading .dapps-info').click();
   await g.captureSheet(
     s(
       'info-open',
       'More storage with the heading’s (i) open, the slider on 4 GB',
-      `${small} Move the slider to 4 GB; click the (i) of Storage allowance.`,
+      `${full} Move the slider to 4 GB; click the (i) of Storage allowance.`,
       {
         variantOf: 'several',
       }
@@ -689,15 +709,14 @@ test('the storage prompt', async ({ g }) => {
   // Total dApp storage at 16 GB: one more stop.
   await g.open('notes');
   await g.main((req) => req('src/main/dapps/grants-store.js').setPoolCap(16 * 1024 ** 3));
-  await setAllowance(1024);
   await clickGuest(g, 'notes');
   await g.call('notes', write('bigger.bin'));
   await g.prompt();
   await g.captureSheet(
     s(
       'cap-16',
-      'More storage with Total dApp storage at 16 GB: five figures',
-      `Total dApp storage is 16 GB. ${small}`,
+      'More storage with Total dApp storage at 16 GB: one more figure, the cap the last',
+      `Total dApp storage is 16 GB (the pane’s Settings). ${full}`,
       { variantOf: 'several' }
     )
   );
@@ -706,8 +725,12 @@ test('the storage prompt', async ({ g }) => {
 
   // One figure to pick: the cap itself.
   await g.open('notes');
-  await g.main((req) => req('src/main/dapps/grants-store.js').setPoolCap(1024 ** 3));
-  await setAllowance(1024);
+  await g.main((req) => req('src/main/dapps/grants-store.js').setPoolCap(8 * 1024 ** 3));
+  await g.main((req, a) => req('src/main/dapps/grants-store.js').setAllowance(a.key, a.bytes), {
+    key: g.key('notes'),
+    bytes: 4 * GiB,
+  });
+  await hold(4 * GiB - 10 * MiB);
   await clickGuest(g, 'notes');
   await g.call('notes', write('biggest.bin'));
   await g.prompt();
@@ -715,7 +738,7 @@ test('the storage prompt', async ({ g }) => {
     s(
       'one',
       'More storage with one figure to pick, which is the cap',
-      `Total dApp storage is 1 GB (set from the main process: the pane offers 4 GB and up). ${small}`
+      'Total dApp storage is 8 GB. Its allowance is 4 GB (a figure of its details page), and it holds 4,086 MB (as one file’s record, set from the main process with no bytes behind it). After a click on its page it writes a file of 64 MB.'
     )
   );
   await g.reject();

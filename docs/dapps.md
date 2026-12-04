@@ -1354,18 +1354,22 @@ is. The tool is `test-dapps/_tools/gallery/`:
 - `npm run dapps:gallery -- --index` rebuilds the index alone;
   `-- 30-sheets` or `-- -g "Remove"` runs part of it. A full run takes about
   four minutes and removes the files of states it no longer produces.
-- Two runs save the same files. Two things had to be made so in
-  `capture.js`: a session's id (`data-session` in the Session log) ends in six
-  characters drawn at random, saved as `000000`; and a screenshot can differ
-  from the last run's in a few pixels on the edge of an icon or a switch, so
-  a picture that differs from the one on disk in 16 pixels or fewer is not
-  written again.
+- Two runs save the same files. `capture.js` makes it so in four places: a
+  session's id (`data-session` in the Session log) ends in six characters
+  drawn at random, saved as `000000`; the address bar's closed list of
+  suggestions is saved empty; under a sheet the pane's Session log, which is
+  not on screen and may or may not have its latest row yet, is saved without
+  its rows; and a screenshot that differs from the one on disk in 16 pixels
+  or fewer, not counting a difference of a shade or two, is not written
+  again.
 
 Where a state cannot be reached by a user's steps the state's `reach` says
 what was set from the main process: the vault's state, Freedom Agent's hold on
-a tab, an allowance of 1 KB (to raise the storage prompt without writing
-gigabytes), the total storage, the seed records, the answers about Touch ID.
-Every prompt is rejected after its capture; nothing is published.
+a tab, what a dApp already holds (one file's record of about a gigabyte with
+no bytes behind it, so that a write of 64 MB raises the storage prompt against
+the 1 GB every dApp starts with), the total storage, the seed records, the
+answers about Touch ID. Every prompt is rejected after its capture; nothing is
+published.
 
 Done so far: the label in the address bar, the pane, the five sheets, the
 three kinds of prompt and the unlock prompt. To come, each with its strings

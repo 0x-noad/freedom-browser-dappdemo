@@ -238,7 +238,7 @@ async function bind(app, { builds, counter, orderBase }) {
      * made tall enough to show all of it.
      */
     async captureSheet(def) {
-      await steps.capture(def);
+      await steps.capture({ ...def, underSheet: true });
       const over = await window.evaluate(() => {
         const box = document.querySelector('#sidebar-dapp-sheet .subscreen-content');
         return box ? box.scrollHeight - box.clientHeight : 0;
@@ -251,6 +251,7 @@ async function bind(app, { builds, counter, orderBase }) {
       await steps.resize(tall);
       await steps.capture({
         ...def,
+        underSheet: true,
         state: `${def.state}-whole`,
         title: `${def.title} (the whole sheet, on a window ${tall.height.toLocaleString('en-US')} px tall)`,
         variantOf: def.state,

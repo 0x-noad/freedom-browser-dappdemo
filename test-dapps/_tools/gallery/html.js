@@ -96,11 +96,14 @@ const tidy = (text) => text.replace(/\s+/g, ' ').trim();
 // The glyph of an (i) button is drawn, but it is not a word of the line the button sits in.
 const isGlyph = (node) => classes(node).includes('dapps-info');
 
-/** The words of an element as a reader has them: its text, without its (i) glyphs. */
+/** The words of an element as a reader has them: its text, without its (i) glyphs and without what is hidden inside it. */
 function wordsOf(node) {
   if (typeof node === 'string') return node;
   if (RAW.has(node.tag) || node.tag === 'svg' || isGlyph(node)) return '';
-  return node.children.map(wordsOf).join('');
+  return node.children
+    .filter((c) => typeof c === 'string' || !isHidden(c))
+    .map(wordsOf)
+    .join('');
 }
 
 /** The element a surface's words and controls are read under: the gallery's root, or the element `test` names in it. */
@@ -149,13 +152,21 @@ function walkWords(root, visit, skip = () => false) {
       const text = (node.attrs[name] || '').trim();
       if (text) visit({ kind: 'attribute', text, as, node, test: next.test, drawn: next.drawn });
     }
-    const parts = node.children.filter((c) => typeof c !== 'string' || c.trim());
+    // The parts that have words, hidden ones apart: one part is read as itself.
+    const parts = node.children.filter((c) =>
+      typeof c === 'string' ? c.trim() : !isHidden(c) && tidy(wordsOf(c))
+    );
     if (!next.covered && !next.pre && parts.length > 1) {
       const text = tidy(wordsOf(node));
       if (text && visit({ kind: 'element', text, node, test: next.test, drawn: next.drawn }))
         next.covered = true;
     }
-    for (const child of node.children) walk(child, next);
+    // A hidden part is no part of its element's line: it is read on its own.
+    for (const child of node.children)
+      walk(
+        child,
+        typeof child !== 'string' && isHidden(child) ? { ...next, covered: false } : next
+      );
   };
   if (root) walk(root, { node: null, test: null, drawn: true, pre: false, covered: false });
 }
