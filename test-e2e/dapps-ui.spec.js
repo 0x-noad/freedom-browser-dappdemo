@@ -1820,11 +1820,11 @@ test('files: the repositories a dApp seeded are folders (name, author, Location,
   await expect(place).toHaveCount(1);
   await expect(place).toHaveAttribute('data-place', 'radicle');
   await expect(place).toHaveAttribute('aria-label', 'On Radicle');
-  // The specification's Radicle icon: pixel art eleven squares a side, drawn
-  // at a whole number of pixels a square.
+  // The specification's Radicle icon, square as its file is, a little
+  // smaller than the stroke icons of the column.
   expect(await specIconIn(place)).toEqual(specIcon('radicle'));
   expect(await place.locator('img').evaluate((img) => [img.clientWidth, img.clientHeight])).toEqual([
-    11, 11,
+    10, 10,
   ]);
   await expect(named.locator('td').nth(4)).toHaveText('');
   await expect(named.locator('td').nth(5)).toHaveText('');

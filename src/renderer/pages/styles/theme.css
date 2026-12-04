@@ -68,8 +68,8 @@ html {
      session log's terminal ground; the bar beside an author's own words. */
   --dapp-provider-safe: #68a88c;
   --dapp-provider-files: #7492be;
-  --dapp-provider-swarm: #be985c;
-  --dapp-provider-radicle: #9284be;
+  --dapp-provider-swarm: #c08459;
+  --dapp-provider-radicle: #7676c6;
   --dapp-term-bg: #1f2020;
   --dapp-quote-bar: rgba(255, 255, 255, 0.7);
   /* freedom://files: a muted tint for each family of file in the list's icon

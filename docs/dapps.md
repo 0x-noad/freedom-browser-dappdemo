@@ -1259,9 +1259,11 @@ That covers every place the two were drawn: a permission row and a prompt's
 Provider row in the pane; a provider tile's header and a permission row on the
 details page; the Location column, the Location filter and **Publish to Swarm**
 in a row's menu on `freedom://files` (whose CSP now allows `img-src 'self'`).
-Swarm's is scaled to the height of the stroke icons beside it; Radicle's is
-pixel art eleven squares a side and is drawn 11 px high wherever it appears, a
-whole number of pixels a square. Safe and Files have no icon in the
+Both fill their box edge to edge, so they are drawn a little smaller than the
+stroke icons beside them: 10 px high in a tag, and Swarm's 12 px in a menu and
+13 px in the Location column, Radicle's 10 px everywhere. The tags' text
+colours (`--dapp-provider-swarm`, `--dapp-provider-radicle`) are the icons' own
+hues, muted. Safe and Files have no icon in the
 specification and keep the fork's.
 
 **S22, the release note (SPEC §4.2, §5.3, §5.7, §6.12, §10.4).**

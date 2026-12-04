@@ -380,18 +380,13 @@ code,
   flex-shrink: 0;
 }
 /* The specification's own icon (SPEC §12.2): its file as it is, scaled
-   evenly, in its own colours whatever the theme or the row's state. Radicle's
-   is pixel art eleven squares a side, so it is drawn at a whole number of
-   pixels a square, wherever it is drawn. */
+   evenly, in its own colours whatever the theme or the row's state. Both fill
+   their box edge to edge, so they are drawn a little smaller than the stroke
+   icons beside them. */
 .dp-spec-icon {
   width: auto;
+  height: 10px;
   flex-shrink: 0;
-}
-.dp-spec-icon[data-icon='radicle'] {
-  height: 11px;
-}
-.dp-ptag .dp-spec-icon[data-icon='swarm'] {
-  height: 12px;
 }
 .dp-ptag[data-provider='safe'],
 .dp-menu-i[data-provider='safe'] svg:not(.dp-menu-check) {
@@ -1457,10 +1452,11 @@ code,
 /* The specification's icon in the stroke icons' column: the same width kept
    for it, so the labels stay in line. */
 .dp-menu-i .dp-spec-icon[data-icon='swarm'] {
-  height: 14px;
+  height: 12px;
+  margin: 0 1px;
 }
 .dp-menu-i .dp-spec-icon[data-icon='radicle'] {
-  margin: 0 1.5px;
+  margin: 0 2px;
 }
 .dp-menu-i .dp-menu-check {
   margin-left: auto;
@@ -1807,10 +1803,11 @@ td[data-who='agent'] .dp-mini.glyph {
   height: 15px;
 }
 .dp-place .dp-spec-icon[data-icon='swarm'] {
-  height: 15px;
+  height: 13px;
+  margin: 1px;
 }
 .dp-place .dp-spec-icon[data-icon='radicle'] {
-  margin: 2px;
+  margin: 2.5px;
 }
 .dp-place[data-place='private'] {
   color: var(--dapp-state-blue);
