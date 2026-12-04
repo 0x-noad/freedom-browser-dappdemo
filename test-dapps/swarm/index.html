@@ -37,9 +37,9 @@
   <section class="card">
     <h2>Manual checks</h2>
     <ol class="manual">
-      <li>The consent sheet showed four Swarm rows, each with an always-allow toggle (off by default), and the line <i>Publishing spends your Swarm postage.</i></li>
-      <li>With every row ticked and always-allow <b>on</b>: the run’s publish, feed and send steps showed no prompt.</li>
-      <li>Re-add with always-allow <b>off</b>: each publish, feed write and send prompted in the Dapps pane, naming size and content type, feed name and payload size, or kind, topic and payload size.</li>
+      <li>The consent sheet showed four rows tagged Swarm, with the strings and (i) lines of <code>providers/swarm.md</code> §3 and no Auto-approve control.</li>
+      <li>With every row ticked: each publish, feed write and send prompted in the dApps pane as <code>providers/swarm.md</code> §9.6 gives it (title, the “wants to…” line, Provider, Action with its (i), the call’s rows, an <b>Auto-approve</b> row, <b>Reject</b> and <b>Allow</b>).</li>
+      <li><b>Allow</b> with <b>Auto-approve</b> on, once per kind: the next run’s publish, feed and send steps showed no prompt, and the details page showed Auto-approve on for those rows and switched it off again.</li>
       <li>With no Swarm row ticked, <code>swarm_requestAccess</code> opened the unified sheet again with the four Swarm rows, never the shipped connect prompt (providers/swarm.md §3).</li>
       <li>With the identity vault locked, the first <code>swarm_createFeed</code> showed the unlock prompt, then completed.</li>
       <li>The details page’s <b>Swarm</b> tile shows what was published, the postage used and the feed identity (its mode, app-scoped, on hover); under them a terminal box lists the feed <code>spec-check</code> once it points at something (its name, the word “feed”, and <code>[copy | view]</code>) and a bullet per completed publish of this run: the shortened reference, its size, and <code>[copy | view]</code>, where <b>view</b> opens it on <code>bzz://</code>. A failed publish is not listed.</li>

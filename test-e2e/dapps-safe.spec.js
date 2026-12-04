@@ -334,7 +334,7 @@ test('on a tab Freedom Agent holds: safe reads ask once, safe writes show no key
   ]);
   await window.locator('[data-test="dapp-custody-read"] .dapps-info').click();
   await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
-    'If granted, reads will be allowed for the full duration that Freedom Agent holds the tab.'
+    'If granted, reads are allowed until this page is closed or Freedom Agent lets go of the tab.'
   );
   await expect(window.locator('#dapp-sheet-approve')).toHaveText('Allow');
   await expect(window.locator('#dapp-sheet-reject')).toHaveText('Reject');
@@ -433,6 +433,27 @@ test('on a tab Freedom Agent holds: a file write shows its content, mark and tar
   // Reads are not prompted; the next write is.
   await call(window, url, 'window.dapp.files.readText({ name: "note.txt" })');
   await outcome(window, url).toEqual({ ok: 'what the dapp writes' });
+  // A write onto a name the dApp already has says what it replaces, after File.
+  await call(
+    window,
+    url,
+    'window.dapp.files.write({ name: "note.txt", data: "other words", type: "text/plain" }).then((r) => r.name)'
+  );
+  await expect(sheet).toBeVisible({ timeout: 10000 });
+  await expect(facts.locator('.dapps-kv-row')).toHaveText([
+    'ProviderFiles',
+    'ActionWrite a file*with Freedom Agent in control',
+    'Filenote.txt',
+    'ReplacesExisting file (20 B)',
+    'Typetext/plain',
+    'Size11 B',
+    // It names no mark, so the file keeps the one it has.
+    'Visibilityprivate',
+    /^Auto-approvei/,
+  ]);
+  await expect(window.locator('[data-test="dapp-custody-replaces"]')).toHaveCount(1);
+  await window.locator('#dapp-sheet-reject').click();
+  await outcome(window, url).toEqual({ err: '4100 agent_custody' });
   await call(
     window,
     url,

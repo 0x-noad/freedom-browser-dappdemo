@@ -434,11 +434,8 @@ describe('Agent custody and site auto-approve', () => {
       expect(window.dapps.perCallPrompt).toHaveBeenCalledWith(41, {
         provider: 'swarm',
         method: 'swarm_publishData',
+        // The call's facts; the prompt's words are main's, from the registry.
         view: {
-          title: 'Confirm publish',
-          wants: 'wants to publish',
-          action: 'Publish a file',
-          info: expect.stringContaining('Swarm postage'),
           facts: [
             { label: 'Name', value: 'a.txt', mono: true },
             { label: 'Type', value: 'text/plain' },
@@ -608,11 +605,7 @@ describe('feed writes with a locked vault', () => {
       expect(window.dapps.perCallPrompt).toHaveBeenCalledWith(41, {
         provider: 'swarm',
         method: 'swarm_writeFeedEntry',
-        view: expect.objectContaining({
-          title: 'Confirm feed',
-          action: 'Write a Feed entry',
-          facts: [{ label: 'Feed', value: 'blog', mono: true }],
-        }),
+        view: { facts: [{ label: 'Feed', value: 'blog', mono: true }] },
       });
       expect(window.dapps.awaitUnlock.mock.invocationCallOrder[0]).toBeLessThan(
         window.dapps.perCallPrompt.mock.invocationCallOrder[0]

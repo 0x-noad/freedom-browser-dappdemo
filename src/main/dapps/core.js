@@ -847,7 +847,7 @@ function consentRowFor(id, manifestRow, scope, held) {
     scope: scope || null,
     disclosure: other
       ? `The installed version of Freedom does not support the \`${provider || id}\` provider. As a result, this dApp may not work as intended.`
-      : cap.mandatoryDisclosure || null,
+      : registry.infoOf(id),
     alwaysAllowEligible: registry.alwaysAllowEligible(id),
     held: Boolean(held),
     alwaysAllow: Boolean(held?.alwaysAllow),
@@ -1950,6 +1950,8 @@ function custodyModel(guest, desc, extra) {
     version: rec?.manifest?.version || '',
     icon: rec?.icon || null,
     signed: Boolean(rec?.publicKey),
+    // The words every prompt for a call shares (SPEC §10.10).
+    strings: registry.promptStrings,
     ...extra,
   };
 }
@@ -2007,7 +2009,11 @@ async function custodySafeRead(guest, desc) {
   if (safeReadAnswer(guest) === null) {
     // Reads that arrive while the prompt is up wait for the one answer.
     if (!s.safeReadPrompt) {
-      s.safeReadPrompt = promptInTurn(guest, 'custody-safe-read', custodyModel(guest, desc))
+      s.safeReadPrompt = promptInTurn(
+        guest,
+        'custody-safe-read',
+        custodyModel(guest, desc, { words: registry.promptWords('custody', 'safe_get') })
+      )
         .then((answer) => {
           s.safeRead = { epoch: custodyEpoch(guest), allow: answer?.outcome === 'allow' };
           // §9.2, §6.12: every answer given for an added dapp on such a tab is recorded.
@@ -2033,7 +2039,7 @@ async function custodySafeRead(guest, desc) {
 // with the dapp's record beside Agent control: adding files (write,
 // writeJson) and copying files. Each holds only for the files:own grant it
 // was set under, so a grant withdrawn and given again starts with both off.
-const AGENT_AUTO_OF = { write: 'add', writeJson: 'add', copy: 'copy' };
+// Which prompt offers which is the registry's (`autoApprove` on its entry).
 const AGENT_AUTO_KINDS = ['add', 'copy'];
 
 /** `{ add, copy }`: which of the Agent's file writes run unasked for this dapp. */
@@ -2103,17 +2109,23 @@ async function autoApproveFromPrompt(guest, desc, id) {
  * A write on a tab Freedom Agent holds: shown, and Allow runs that one. A
  * file write and a file copy each offer **Auto-approve**, off by default;
  * once it is on for the dapp, those run unasked on such a tab. Resolves
- * `{ auto: true }` for a write Auto-approve answered.
+ * `{ auto: true }` for a write Auto-approve answered. The prompt's words are
+ * the registry's entry for the write's method (`write.words`).
  */
 async function custodyWrite(guest, desc, write) {
   if (!isAgentPage(guest)) return {};
   const { key } = desc;
   const off = agentControlRefusal(guest, key);
   if (off) throw off;
-  const kind = write.provider === 'files' ? AGENT_AUTO_OF[write.action] || null : null;
+  const words = registry.promptWords('custody', `${write.provider}_${write.action}`);
+  const kind = AGENT_AUTO_KINDS.includes(words?.autoApprove) ? words.autoApprove : null;
   if (kind && agentAutoApprove(key)[kind]) return { auto: true };
   const model = custodyModel(guest, desc, {
-    write: kind ? { ...write, autoApprove: kind } : write,
+    write: {
+      ...write,
+      words,
+      ...(kind ? { autoApprove: kind, autoApproveInfo: registry.custodySettings[kind].info } : {}),
+    },
   });
   const answer = await promptInTurn(guest, 'custody-write', model);
   if (answer?.outcome !== 'allow') throw E.unauthorized('agent_custody');
@@ -2137,7 +2149,6 @@ function perCallCapabilityFor(provider, method) {
 }
 
 const VIEW_TEXT = 240;
-const VIEW_INFO = 400;
 const VIEW_VALUE = 2000;
 const VIEW_FACTS = 16;
 // A signed write is shown whole: what the prompt leaves out is what the page
@@ -2145,27 +2156,41 @@ const VIEW_FACTS = 16;
 const VIEW_CONTENT = 100000;
 const clip = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 
-/** What the chrome worked out of a call's parameters, bounded for drawing. */
-function perCallView(view) {
+/**
+ * What a per-call prompt says of one call, or null when the registry has no
+ * prompt for the method. The words are the registry's (SPEC §10.10: title,
+ * line, action, the action's (i), the rows and their order, the content
+ * block's label); the chrome worked the values out of the call's parameters
+ * (`view.facts` by label, `view.content`), bounded here for drawing. A fact
+ * the entry has no row for is not drawn.
+ */
+function perCallView(view, { method, capability, byHand }) {
   const v = view && typeof view === 'object' ? view : {};
+  const given = (Array.isArray(v.facts) ? v.facts : [])
+    .filter((f) => f && typeof f.label === 'string' && typeof f.value === 'string')
+    .slice(0, VIEW_FACTS)
+    .map((f) => ({
+      label: clip(f.label, 40),
+      value: clip(f.value, VIEW_VALUE),
+      ...(f.mono ? { mono: true } : {}),
+    }));
+  const words = registry.promptWords('per-call', method, {
+    capability,
+    rows: given.map((f) => f.label),
+  });
+  if (!words) return null;
   const out = {
-    title: clip(v.title, VIEW_TEXT),
-    wants: clip(v.wants, VIEW_TEXT),
-    action: clip(v.action, VIEW_TEXT),
-    facts: (Array.isArray(v.facts) ? v.facts : [])
-      .filter((f) => f && typeof f.label === 'string' && typeof f.value === 'string')
-      .slice(0, VIEW_FACTS)
-      .map((f) => ({
-        label: clip(f.label, 40),
-        value: clip(f.value, VIEW_VALUE),
-        ...(f.mono ? { mono: true } : {}),
-      })),
+    title: words.title,
+    wants: words.line,
+    action: words.action.replace('{method}', clip(method, VIEW_TEXT)),
+    // What this one action does, for the Action's (i), and why a hand-seeded
+    // unseed always asks (providers/radicle.md §3). An entry without a line
+    // has no (i).
+    info: [words.info, byHand ? words.infoWhenSeededByHand : null].filter(Boolean).join(' '),
+    facts: words.rows.map((label) => given.find((f) => f.label === label)).filter(Boolean),
   };
-  // What this one action does, for the Action's (i); the capability's own
-  // line stands in where the chrome has none.
-  if (clip(v.info, VIEW_INFO)) out.info = clip(v.info, VIEW_INFO);
-  if (typeof v.content === 'string' && v.content) {
-    out.contentLabel = clip(v.contentLabel, 40) || 'Content';
+  if (words.content && typeof v.content === 'string' && v.content) {
+    out.contentLabel = words.content;
     out.content = v.content.slice(0, VIEW_CONTENT);
     out.total = v.content.length;
     out.cut = v.content.length > VIEW_CONTENT;
@@ -2206,6 +2231,8 @@ async function perCallPrompt(guest, desc, { provider, method, view, rid } = {}) 
   // The chrome records the refusal as it does a declined custody prompt.
   if (agent && !agentControlAllowed(key)) throw E.unauthorized('agent_custody');
   const byHand = method === 'radicle_unseed' && seededByHand(key, rid);
+  const said = perCallView(view, { method, capability: cap.id, byHand });
+  if (!said) throw E.invalidParams('invalid_params');
   const eligible = registry.alwaysAllowEligible(cap.id) && !agent && !byHand;
   const model = custodyModel(guest, desc, {
     perCall: {
@@ -2213,11 +2240,11 @@ async function perCallPrompt(guest, desc, { provider, method, view, rid } = {}) 
       providerName: registry.providers[provider]?.displayName || provider,
       capability: cap.id,
       method,
-      disclosure: cap.mandatoryDisclosure || null,
       agent,
       seededByHand: byHand,
       autoApprove: eligible,
-      ...perCallView(view),
+      ...(eligible ? { autoApproveInfo: registry.autoApproveInfoOf(cap.id) } : {}),
+      ...said,
     },
   });
   docState(guest);
@@ -2475,20 +2502,29 @@ async function runFiles(guest, desc, method, p, s, base) {
     // The log says who answered: Auto-approve, not the user at a prompt.
     if (auto && base) base.via = 'always-allow';
   };
-  /** The mark an own file carries now, or null when there is no such file. */
-  const markOf = (name) => {
+  /** The dapp's own file of that name as it stands now, or null when there is none. */
+  const ownFile = (name) => {
     try {
-      return filesService.stat(ctx, { name })?.visibility || null;
+      return filesService.stat(ctx, { name }) || null;
     } catch {
       return null;
     }
   };
-  const existed = (name) => {
-    try {
-      return Boolean(filesService.stat(ctx, { name }));
-    } catch {
-      return false;
-    }
+  const markOf = (name) => ownFile(name)?.visibility || null;
+  /**
+   * The mark a written file will carry, for its prompt (providers/files.md
+   * §9.7): the one the call names, else the mark of the file it replaces,
+   * else `shared`.
+   */
+  const markAfter = (name, visibility) => visibility || markOf(name) || 'shared';
+  const existed = (name) => Boolean(ownFile(name));
+  /**
+   * For a write's prompt: the size of the file it would replace (§9.2), where
+   * there is one. A call that asks to fail on an existing file replaces none.
+   */
+  const replacing = (name, ifNoneMatch) => {
+    const size = ifNoneMatch === undefined ? ownFile(name)?.size : null;
+    return Number.isFinite(size) ? { replaces: size } : {};
   };
 
   switch (method) {
@@ -2540,9 +2576,10 @@ async function runFiles(guest, desc, method, p, s, base) {
       filesService.requireVisibility(p.visibility);
       await write('write', {
         target: p.name,
+        ...replacing(p.name, p.ifNoneMatch),
         type: p.type,
         size,
-        mark: p.visibility,
+        mark: markAfter(p.name, p.visibility),
         ...contentPreview(p.type, p.data),
       });
       await offerStorage(guest, desc, ctx, p.name, size);
@@ -2568,9 +2605,10 @@ async function runFiles(guest, desc, method, p, s, base) {
       filesService.requireVisibility(p.visibility);
       await write('write', {
         target: p.name,
+        ...replacing(p.name, p.ifNoneMatch),
         type: 'application/json',
         size,
-        mark: p.visibility,
+        mark: markAfter(p.name, p.visibility),
         ...contentPreview('application/json', text || ''),
       });
       await offerStorage(guest, desc, ctx, p.name, size);
@@ -2606,9 +2644,11 @@ async function runFiles(guest, desc, method, p, s, base) {
       await write('copy', {
         source,
         target: p.to.name,
+        ...replacing(p.to.name, p.ifNoneMatch),
         type: src.entry.type,
         size,
-        mark: p.visibility,
+        // An own source's mark goes with the copy unless the call names one.
+        mark: p.visibility || (src.own ? src.entry.visibility : markAfter(p.to.name)),
       });
       await offerStorage(guest, desc, ctx, p.to.name, size);
       chargeRead(key, size);
@@ -2689,6 +2729,8 @@ async function offerStorage(guest, desc, ctx, name, size) {
     needed: info.needed,
     cap: info.cap,
     presets,
+    words: registry.promptWords('storage', 'files_write'),
+    strings: registry.promptStrings,
   };
   let answer;
   try {
@@ -3099,6 +3141,8 @@ function detailsFor(key) {
     agentControl: agentControlAllowed(key),
     // The two Auto-approve boxes under it: the Agent's file adds and copies.
     agentAutoApprove: agentAutoApprove(key),
+    // The three settings' labels and help (SPEC §9.2).
+    agentSettings: registry.custodySettings,
     wallet: shipped.walletConnection(key),
     seeds: seedsOf(key),
     // §10.4: the dapp's entries since it was last added or its list last
@@ -3715,7 +3759,7 @@ function registerDappsIpc(deps = {}) {
     }
     const was = agentControlAllowed(key);
     if (on && !was) {
-      const gate = await gateWidening(event.sender, 'Allow Freedom Agent control');
+      const gate = await gateWidening(event.sender, registry.custodySettings.control.label);
       if (gate) return refused(key, { ok: false, ...state() }, gate);
     }
     if (was !== Boolean(on)) {

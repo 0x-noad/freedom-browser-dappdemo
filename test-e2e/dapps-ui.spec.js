@@ -28,6 +28,9 @@ const registry = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', 'src/main/dapps/registry.json'), 'utf8')
 );
 const cap = (id) => registry.capabilities.find((c) => c.id === id);
+// A registry string as the host draws it: words between backticks as code,
+// without the backticks, and a plain apostrophe typographically.
+const drawn = (text) => text.replaceAll('`', '').replaceAll("'", '’');
 
 let server;
 let port;
@@ -211,7 +214,7 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
     await expect(row.locator('.dapps-perm-text')).toContainText(cap(id).consentString);
     // Words between backticks are drawn as code, without the backticks.
     await expect(row.locator('.dapps-note')).toHaveText(
-      cap(id).mandatoryDisclosure.replaceAll('`', '')
+      drawn(cap(id).info)
     );
     await expect(row.locator('input[data-role="grant"]')).toBeChecked();
   }
@@ -384,9 +387,9 @@ test('files: sheet header, launcher tile, details sections, explorer marks and f
   await expect(permissions.locator('.dp-note:visible')).toHaveCount(0);
   await ownRow.locator('[data-test="cap-info"]').click();
   await expect(permissions.locator('.dp-note:visible')).toHaveText(
-    cap('files:own').mandatoryDisclosure.replaceAll('`', '')
+    drawn(cap('files:own').info)
   );
-  await expect(permissions.locator('.dp-note:visible code')).toHaveText(['private', 'shared']);
+  await expect(permissions.locator('.dp-note:visible code')).toHaveText(['shared', 'private']);
   await ownRow.locator('[data-test="cap-info"]').click();
   await expect(permissions.locator('.dp-note:visible')).toHaveCount(0);
   // The switch, off: the grant is revoked now, the row stays (muted), and the

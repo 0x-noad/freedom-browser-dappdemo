@@ -928,18 +928,21 @@
     // Blocked (§5.6): the permissions and Agent control are kept but do
     // nothing until a valid build arrives, so they are greyed and inert.
     const blocked = isBlocked(d);
-    for (const part of [
-      $('d-permissions'),
-      document.querySelector('[data-test="dapp-agent-control-row"]'),
-    ]) {
+    const agentRow = document.querySelector('[data-test="dapp-agent-control-row"]');
+    for (const part of [$('d-permissions'), agentRow]) {
       part.classList.toggle('dp-blocked', blocked);
       part.inert = blocked;
     }
 
+    // The three Freedom Agent settings are worded by the specification's
+    // registry (`custodySettings`), which main sends with the details.
+    const agentWords = d.agentSettings;
+    agentRow.querySelector('.dp-st').textContent = agentWords.control.label;
+    agentRow.querySelector('.dp-help').textContent = agentWords.control.help;
     $('d-agent-control').replaceChildren(
       toggle({
         checked: d.agentControl !== false,
-        label: 'Allow Freedom Agent control',
+        label: agentWords.control.label,
         test: 'dapp-agent-control',
         onChange: async (on) => {
           await api().dappsSetAgentControl(d.key, on);
@@ -969,8 +972,8 @@
     };
     $('d-agent-auto').hidden = !agentOn;
     $('d-agent-auto').replaceChildren(
-      autoLine('add', 'Auto-approve adding files'),
-      autoLine('copy', 'Auto-approve copying files')
+      autoLine('add', agentWords.add.label),
+      autoLine('copy', agentWords.copy.label)
     );
     $('d-export-cell').replaceChildren(
       act('Export', 'export', () => api().dappsExport(d.key), { test: 'dapp-export' })

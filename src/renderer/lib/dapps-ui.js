@@ -28,6 +28,8 @@ import {
   ICONS,
   icon,
   compactBytes,
+  fillWords,
+  richText,
   providerTag,
   infoPair,
   toggle,
@@ -715,9 +717,10 @@ function showConsentSheet(prompt) {
  */
 function showStoragePrompt(prompt) {
   const { model } = prompt;
-  fillHeader(model, { title: 'More storage', sub: 'needs more storage' });
+  const { words, strings } = model;
+  fillHeader(model, { title: words.title, sub: words.line });
   const total = infoPair(
-    `Total dApp storage is ${compactBytes(model.cap)}. Raise it in the dApps pane, under Settings.`,
+    fillWords(words.headingInfo, { cap: compactBytes(model.cap) }),
     'About total storage'
   );
   let chosen = null;
@@ -727,6 +730,7 @@ function showStoragePrompt(prompt) {
     cap: model.cap,
     needed: model.needed,
     format: compactBytes,
+    words,
     onChange: (bytes) => {
       chosen = bytes;
       approveBlocked = bytes === null;
@@ -736,18 +740,18 @@ function showStoragePrompt(prompt) {
   setBody([
     ...kvTable(
       [
-        { label: 'Provider', value: providerTag('files', 'Files') },
-        { label: 'Action', value: 'Increase storage' },
+        { label: strings.provider, value: providerTag('files', 'Files') },
+        { label: strings.action, value: words.action },
       ],
       { test: 'dapp-storage-facts' }
     ),
-    listHeading('Storage allowance', { info: total.button }),
+    listHeading(words.heading, { info: total.button }),
     total.note,
     slider,
   ]);
   setActions({
-    reject: { label: 'Reject', onClick: () => answer({ outcome: 'decline' }) },
-    approve: { label: 'Allow', onClick: () => answer({ outcome: 'set', bytes: chosen }) },
+    reject: { label: strings.reject, onClick: () => answer({ outcome: 'decline' }) },
+    approve: { label: strings.allow, onClick: () => answer({ outcome: 'set', bytes: chosen }) },
   });
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
@@ -929,60 +933,26 @@ async function settleLocalUnlock() {
 }
 
 const PROVIDER_NAMES = { safe: 'Safe', files: 'Files' };
-// SPEC §9.2: what a custody prompt says of each write.
-const FILE_WRITES = {
-  write: { title: 'Write a file', sub: 'wants to write a file' },
-  writeJson: { title: 'Write a file', sub: 'wants to write a file' },
-  delete: { title: 'Delete a file', sub: 'wants to delete a file' },
-  rename: { title: 'Rename a file', sub: 'wants to rename one of its files', target: 'To' },
-  copy: { title: 'Copy a file', sub: 'wants to copy a file' },
-  setVisibility: {
-    title: 'Change visibility',
-    sub: 'wants to change who can read a file',
-    action: 'Change a file’s visibility',
-    // The blue box above the buttons.
-    note: {
-      id: 'visibility-own-files',
-      text: 'A dApp can only change the visibility of its own files.',
-    },
-  },
-  setPublication: {
-    title: 'Record a publication',
-    sub: 'wants to record a publication',
-    action: 'Record a publication on a file',
-  },
-};
-const SAFE_WRITES = {
-  set: {
-    title: 'Safe write',
-    sub: 'wants to write to its Safe',
-    action: 'Write a value',
-    info: 'Freedom Agent can’t see the key or the value being written, only the size.',
-  },
-  delete: {
-    title: 'Safe delete',
-    sub: 'wants to delete from its Safe',
-    action: 'Delete a value',
-    info: 'Freedom Agent can’t see the key of the value being deleted.',
-  },
-};
+
+// Every prompt for a call draws the specification's words (SPEC §10.10):
+// main sends them with the prompt, the shared ones as `strings` and the
+// prompt's own as `words`, both from its copy of the registry.
 
 // Under the Action of every prompt raised on a tab Freedom Agent holds.
-const AGENT_LINE = '*with Freedom Agent in control';
-const agentLine = { sub: AGENT_LINE, subTest: 'dapp-agent-line' };
+const agentLine = (strings) => ({ sub: strings.agentLine, subTest: 'dapp-agent-line' });
 
 const count = (n) => Number(n).toLocaleString('en-US');
 
 /** "First 2,000 of 4,612 characters." under content that is shown cut. */
-function cutCaption(shownChars, total) {
+function cutCaption(strings, shownChars, total) {
   return Number.isFinite(total)
-    ? `First ${count(shownChars)} of ${count(total)} characters.`
-    : `First ${count(shownChars)} characters.`;
+    ? fillWords(strings.cut, { shown: count(shownChars), total: count(total) })
+    : fillWords(strings.cutUnknownTotal, { shown: count(shownChars) });
 }
 
-const custodyActions = () => ({
-  reject: { label: 'Reject', onClick: () => answer({ outcome: 'deny' }) },
-  approve: { label: 'Allow', onClick: () => answer({ outcome: 'allow' }) },
+const custodyActions = (strings) => ({
+  reject: { label: strings.reject, onClick: () => answer({ outcome: 'deny' }) },
+  approve: { label: strings.allow, onClick: () => answer({ outcome: 'allow' }) },
 });
 
 /**
@@ -998,22 +968,28 @@ function markValue(write) {
   return span;
 }
 
-// What Auto-approve allows, for each capability that offers it and for the
-// two file writes of a tab Freedom Agent holds.
-const AUTO_APPROVE_ALLOWS = {
-  'swarm:publish': 'upload to the Swarm network without asking each time',
-  'swarm:feeds': 'create and update its Feeds without asking each time',
-  'swarm:signing': 'sign and publish data without asking each time',
-  'swarm:messaging': 'send messages over Swarm without asking each time',
-  'radicle:node': 'seed and unseed repositories without asking each time',
-  'radicle:signing': 'create or update issues and comments as you without asking each time',
-  add: 'add files without asking while Freedom Agent is in control',
-  copy: 'copy files without asking while Freedom Agent is in control',
+// A file prompt's rows (providers/files.md §9.7), each under the label the
+// registry gives it: how the value is worked out of the write. A Safe prompt
+// has the size alone (providers/safe.md §9.6).
+const CUSTODY_ROWS = {
+  From: (write) => ({ value: write.source, mono: true }),
+  To: (write) => ({ value: write.target, mono: true }),
+  File: (write) => ({ value: write.target, mono: true }),
+  // Only on a write that replaces a file the dApp already has under the name.
+  Replaces: (write, words) => ({
+    value: Number.isFinite(write.replaces)
+      ? fillWords(words.replaces, { size: compactBytes(write.replaces) })
+      : null,
+    test: 'dapp-custody-replaces',
+  }),
+  Type: (write) => ({ value: write.type }),
+  Size: (write) => ({ value: Number.isFinite(write.size) ? compactBytes(write.size) : null }),
+  Visibility: (write) => ({ value: markValue(write) }),
+  Publication: (write) => ({ value: write.detail }),
 };
 
-/** The Auto-approve row's (i): what it allows, and where it is turned off. */
-const autoApproveNote = (what) =>
-  `Allows this dApp to ${AUTO_APPROVE_ALLOWS[what] || 'do this without asking each time'}. Turn it off in this dApp’s settings.`;
+// The standing note of a prompt is dismissed by id (Settings, Dismissed messages).
+const CUSTODY_NOTE_IDS = { setVisibility: 'visibility-own-files' };
 
 /**
  * SPEC §9.2: a write on a tab Freedom Agent holds. The prompt shows the
@@ -1024,51 +1000,34 @@ const autoApproveNote = (what) =>
 function showCustodyWrite(prompt) {
   const { model } = prompt;
   const { write } = model;
-  const safe = write.provider === 'safe';
-  const words = (safe ? SAFE_WRITES : FILE_WRITES)[write.action] || {
-    title: 'Write',
-    sub: 'wants to make a change',
-    action: write.action,
-  };
-  fillHeader(model, { title: words.title, sub: words.sub });
+  const { words } = write;
+  const { strings } = model;
+  fillHeader(model, { title: words.title, sub: words.line });
   // A file write and a file copy offer Auto-approve, off; Allow with it on
   // keeps it for the dApp (main says which of the two this prompt sets).
   const auto = write.autoApprove
-    ? toggle({ on: false, label: 'Auto-approve', test: 'dapp-custody-auto' })
+    ? toggle({ on: false, label: strings.autoApprove, test: 'dapp-custody-auto' })
     : null;
   const facts = kvTable(
     [
       {
-        label: 'Provider',
+        label: strings.provider,
         value: providerTag(write.provider, PROVIDER_NAMES[write.provider] || write.provider),
       },
       {
-        label: 'Action',
-        value: words.action || words.title,
-        ...agentLine,
+        label: strings.action,
+        value: words.action,
+        ...agentLine(strings),
         info: words.info,
         infoOn: 'value',
         infoLabel: 'What this prompt shows',
       },
-      ...(safe
-        ? []
-        : [
-            { label: 'From', value: write.source, mono: true },
-            { label: words.target || 'File', value: write.target, mono: true },
-            { label: 'Type', value: write.type },
-          ]),
-      { label: 'Size', value: Number.isFinite(write.size) ? compactBytes(write.size) : null },
-      ...(safe
-        ? []
-        : [
-            { label: 'Visibility', value: markValue(write) },
-            { label: 'Publication', value: write.detail },
-          ]),
+      ...words.rows.map((label) => ({ label, ...CUSTODY_ROWS[label]?.(write, words) })),
       auto
         ? {
-            label: 'Auto-approve',
+            label: strings.autoApprove,
             value: auto.wrap,
-            info: autoApproveNote(write.autoApprove),
+            info: write.autoApproveInfo,
             infoLabel: 'About auto-approve',
             test: 'dapp-custody-auto-row',
           }
@@ -1077,17 +1036,18 @@ function showCustodyWrite(prompt) {
     { test: 'dapp-custody-write' }
   );
   const content =
-    !safe && typeof write.content === 'string'
-      ? contentBlock('Content', write.content, {
-          caption: write.cut ? cutCaption(write.content.length, write.total) : null,
+    words.content && typeof write.content === 'string'
+      ? contentBlock(words.content, write.content, {
+          caption: write.cut ? cutCaption(strings, write.content.length, write.total) : null,
           test: 'dapp-custody-content',
         })
       : [];
-  setBody([...facts, ...content, words.note ? standingNote(words.note.id, words.note.text) : null]);
+  const noteId = CUSTODY_NOTE_IDS[write.action];
+  setBody([...facts, ...content, words.note && noteId ? standingNote(noteId, words.note) : null]);
   setActions({
-    ...custodyActions(),
+    ...custodyActions(strings),
     approve: {
-      label: 'Allow',
+      label: strings.allow,
       onClick: () => answer({ outcome: 'allow', autoApprove: Boolean(auto?.input.checked) }),
     },
   });
@@ -1097,17 +1057,17 @@ function showCustodyWrite(prompt) {
 /** SPEC §9.2: the first safe read of a document on a tab Freedom Agent holds. */
 function showCustodySafeRead(prompt) {
   const { model } = prompt;
-  fillHeader(model, { title: 'Safe read', sub: 'wants to read its Safe' });
-  const strong = el('b', null, 'while the tab is under Freedom Agent control');
+  const { words, strings } = model;
+  fillHeader(model, { title: words.title, sub: words.line });
   setBody([
     ...kvTable(
       [
-        { label: 'Provider', value: providerTag('safe', 'Safe') },
+        { label: strings.provider, value: providerTag('safe', PROVIDER_NAMES.safe) },
         {
-          label: 'Action',
-          value: 'Read values',
-          ...agentLine,
-          info: 'If granted, reads will be allowed for the full duration that Freedom Agent holds the tab.',
+          label: strings.action,
+          value: words.action,
+          ...agentLine(strings),
+          info: words.info,
           infoOn: 'value',
           infoLabel: 'How long the answer holds',
         },
@@ -1115,18 +1075,11 @@ function showCustodySafeRead(prompt) {
       { test: 'dapp-custody-read' }
     ),
     warnBox(
-      [
-        [
-          document.createTextNode('If a dApp reads and displays data from its Safe '),
-          strong,
-          document.createTextNode(', Freedom Agent may be able to view the data.'),
-        ],
-        'If this dApp displays sensitive data on-screen, it is recommended that you reject this request.',
-      ],
+      words.warning.map((line) => richText(line)),
       { long: true, test: 'dapp-custody-warning' }
     ),
   ]);
-  setActions(custodyActions());
+  setActions(custodyActions(strings));
   if (promptIsForActiveTab(prompt)) presentSheet();
 }
 
@@ -1152,38 +1105,30 @@ function factValue(fact) {
 function showPerCall(prompt) {
   const { model } = prompt;
   const call = model.perCall;
-  fillHeader(model, {
-    title: call.title || 'Confirm',
-    sub: call.wants || null,
-  });
+  const { strings } = model;
+  fillHeader(model, { title: call.title, sub: call.wants });
   const auto = call.autoApprove
-    ? toggle({ on: false, label: 'Auto-approve', test: 'dapp-percall-auto' })
+    ? toggle({ on: false, label: strings.autoApprove, test: 'dapp-percall-auto' })
     : null;
-  const about = [
-    // What this one action does; the capability's own line where it has none.
-    call.info || call.disclosure,
-    // providers/radicle.md §3: never auto-approvable, so the prompt says why it asks.
-    call.seededByHand ? 'You seeded this repository yourself, so stopping it always asks.' : null,
-  ]
-    .filter(Boolean)
-    .join(' ');
   const facts = kvTable(
     [
-      { label: 'Provider', value: providerTag(call.provider, call.providerName) },
+      { label: strings.provider, value: providerTag(call.provider, call.providerName) },
       {
-        label: 'Action',
+        label: strings.action,
         value: call.action,
-        ...(call.agent ? agentLine : {}),
-        info: about || null,
+        ...(call.agent ? agentLine(strings) : {}),
+        // What this one action does and, for a repository the user seeded by
+        // hand, why unseeding it always asks: main composes both.
+        info: call.info || null,
         infoOn: 'value',
         infoLabel: 'About this action',
       },
       ...(call.facts || []).map((f) => ({ label: f.label, value: factValue(f), mono: f.mono })),
       auto
         ? {
-            label: 'Auto-approve',
+            label: strings.autoApprove,
             value: auto.wrap,
-            info: autoApproveNote(call.capability),
+            info: call.autoApproveInfo,
             infoLabel: 'About auto-approve',
             test: 'dapp-percall-auto-row',
           }
@@ -1192,16 +1137,16 @@ function showPerCall(prompt) {
     { test: 'dapp-percall-facts' }
   );
   const content = call.content
-    ? contentBlock(call.contentLabel || 'Content', call.content, {
-        caption: call.cut ? cutCaption(call.content.length, call.total) : null,
+    ? contentBlock(call.contentLabel, call.content, {
+        caption: call.cut ? cutCaption(strings, call.content.length, call.total) : null,
         test: 'dapp-percall-content',
       })
     : [];
   setBody([...facts, ...content]);
   setActions({
-    reject: { label: 'Reject', onClick: () => answer({ outcome: 'deny' }) },
+    reject: { label: strings.reject, onClick: () => answer({ outcome: 'deny' }) },
     approve: {
-      label: 'Allow',
+      label: strings.allow,
       onClick: () => answer({ outcome: 'allow', autoApprove: Boolean(auto?.input.checked) }),
     },
   });

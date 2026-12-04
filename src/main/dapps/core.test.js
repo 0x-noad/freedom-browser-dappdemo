@@ -1406,6 +1406,17 @@ describe('window.dapp core', () => {
       needed: 2048,
       cap: 8 * GiB,
       presets: [GiB, 2 * GiB, 4 * GiB, 8 * GiB],
+      // The prompt's words are the registry's (providers/files.md §9.7).
+      words: {
+        title: 'More storage',
+        line: 'needs more storage',
+        action: 'Increase storage',
+        heading: 'Storage allowance',
+        headingInfo: 'Total dApp storage is {cap}. Raise it in the dApps pane, under Settings.',
+        needs: 'needs {size}',
+        marks: { current: 'current', cap: 'max' },
+      },
+      strings: { provider: 'Provider', action: 'Action', reject: 'Reject', allow: 'Allow' },
     });
     await handlers['dapps:prompt-answer']({}, { token: prompt.token, answer: { outcome: 'set', bytes: GiB } });
     expect((await p1).result.size).toBe(2048);
@@ -1840,6 +1851,56 @@ describe('Agent custody (SPEC.md §9.2)', () => {
     expect(promptsSent()).toEqual([]);
   });
 
+  test('a write or a copy over a file the dapp already has says what it replaces (providers/files.md §9.7)', async () => {
+    const guest = await add();
+    const write = (name, data, more = {}) => request(guest, 'files_write', { name, data, type: 'text/plain', ...more });
+    let pending = write('a.txt', 'hello');
+    const fresh = await answerPrompt({ outcome: 'allow' });
+    // A new name replaces nothing. The prompt's words are the registry's.
+    expect(fresh.model.write.replaces).toBeUndefined();
+    expect(fresh.model.write.words).toMatchObject({
+      title: 'Write a file',
+      line: 'wants to write a file',
+      action: 'Write a file',
+      rows: ['File', 'Replaces', 'Type', 'Size', 'Visibility'],
+      replaces: 'Existing file ({size})',
+      content: 'Content',
+    });
+    expect(fresh.model.write.autoApproveInfo).toBe(
+      'Allows this dApp to add files without asking while Freedom Agent is in control. Turn it off in this dApp’s settings.'
+    );
+    expect((await pending).error).toBeUndefined();
+    // Visibility is the mark the file will carry: a new file that names none is shared.
+    expect(fresh.model.write.mark).toBe('shared');
+    pending = request(guest, 'files_setVisibility', { name: 'a.txt', visibility: 'private' });
+    await answerPrompt({ outcome: 'allow' });
+    await pending;
+    // The same name again: the size of the file that is there now, and the mark it keeps.
+    pending = write('a.txt', 'hello again');
+    expect((await answerPrompt({ outcome: 'allow' })).model.write).toMatchObject({ target: 'a.txt', replaces: 5, size: 11, mark: 'private' });
+    expect((await pending).error).toBeUndefined();
+    // A write that asks to fail on an existing file replaces none.
+    pending = write('a.txt', 'x', { ifNoneMatch: '*' });
+    expect((await answerPrompt({ outcome: 'allow' })).model.write.replaces).toBeUndefined();
+    expect((await pending).error).toMatchObject({ data: { reason: 'exists' } });
+    pending = request(guest, 'files_writeJson', { name: 'j.json', value: { a: 1 } });
+    await answerPrompt({ outcome: 'allow' });
+    await pending;
+    pending = request(guest, 'files_writeJson', { name: 'j.json', value: { a: 22 } });
+    expect((await answerPrompt({ outcome: 'allow' })).model.write).toMatchObject({ target: 'j.json', replaces: 7 });
+    await pending;
+    // A copy onto a name that is taken.
+    pending = request(guest, 'files_copy', { from: { name: 'a.txt' }, to: { name: 'j.json' } });
+    const cp = await answerPrompt({ outcome: 'allow' });
+    // A copy of an own file carries the source's mark.
+    expect(cp.model.write).toMatchObject({ source: 'a.txt', target: 'j.json', replaces: 8, size: 11, mark: 'private' });
+    expect(cp.model.write.words.rows).toEqual(['From', 'File', 'Replaces', 'Type', 'Size', 'Visibility']);
+    expect((await pending).error).toBeUndefined();
+    pending = request(guest, 'files_copy', { from: { name: 'a.txt' }, to: { name: 'new.txt' } });
+    expect((await answerPrompt({ outcome: 'allow' })).model.write.replaces).toBeUndefined();
+    await pending;
+  });
+
   test('a file write and a file copy each offer Auto-approve; Allow with it on keeps it for the dapp, and those then run unasked', async () => {
     const guest = await add();
     const auto = () => core._internals.agentAutoApprove(KEY);
@@ -1888,7 +1949,20 @@ describe('Agent custody (SPEC.md §9.2)', () => {
     const guest = await add();
     let pending = request(guest, 'safe_set', { key: 'the-key', json: '"the-value"' });
     const prompt = await answerPrompt({ outcome: 'allow' });
-    expect(prompt.model.write).toEqual({ provider: 'safe', action: 'set', size: 11 });
+    // The write's facts, and its words from the registry (providers/safe.md §9.6).
+    expect(prompt.model.write).toEqual({
+      provider: 'safe',
+      action: 'set',
+      size: 11,
+      words: expect.objectContaining({
+        title: 'Safe write',
+        line: 'wants to write to its Safe',
+        action: 'Write a value',
+        info: 'Freedom Agent can’t see the key or the value being written, only the size.',
+        rows: ['Size'],
+      }),
+    });
+    expect(prompt.model.strings).toMatchObject({ reject: 'Reject', allow: 'Allow', agentLine: '*with Freedom Agent in control' });
     expect(JSON.stringify(prompt)).not.toMatch(/the-key|the-value/);
     expect((await pending).result.key).toBe('the-key');
     pending = request(guest, 'safe_delete', { key: 'the-key' });
@@ -1902,7 +1976,19 @@ describe('Agent custody (SPEC.md §9.2)', () => {
     // Two reads while the prompt is up share the one answer.
     let first = request(guest, 'safe_get', { key: 'k' });
     const second = request(guest, 'safe_keys');
-    expect((await answerPrompt({ outcome: 'allow' })).kind).toBe('custody-safe-read');
+    const read = await answerPrompt({ outcome: 'allow' });
+    expect(read.kind).toBe('custody-safe-read');
+    // The prompt's words are the registry's (providers/safe.md §9.6).
+    expect(read.model.words).toMatchObject({
+      title: 'Safe read',
+      line: 'wants to read its Safe',
+      action: 'Read values',
+      info: 'If granted, reads are allowed until this page is closed or Freedom Agent lets go of the tab.',
+      warning: [
+        'If a dApp reads and displays data from its Safe **while the tab is under Freedom Agent control**, Freedom Agent may be able to view the data.',
+        'If this dApp displays sensitive data on-screen, it is recommended that you reject this request.',
+      ],
+    });
     expect((await first).result.json).toBe('1');
     expect((await second).result.items).toHaveLength(1);
     expect(promptsSent()).toHaveLength(1);
@@ -2953,14 +3039,15 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
     const PUBLISH = {
       provider: 'swarm',
       method: 'swarm_publishData',
+      // The chrome sends the call's facts. Words it sends are not drawn: the
+      // prompt's are the registry's, and so is which rows there are.
       view: {
-        title: 'Confirm publish',
-        wants: 'wants to publish',
-        action: 'Publish a file',
-        info: 'Uploads this to the Swarm network.',
+        title: 'Not from the registry',
+        info: 'Nor this.',
         facts: [
-          { label: 'Name', value: 'a.txt', mono: true },
           { label: 'Size', value: '5 B' },
+          { label: 'Name', value: 'a.txt', mono: true },
+          { label: 'Colour', value: 'no such row' },
           { label: 7, value: 'dropped' },
         ],
       },
@@ -2985,15 +3072,15 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
         providerName: 'Swarm',
         capability: 'swarm:publish',
         method: 'swarm_publishData',
-        disclosure: 'Allows this dApp to upload files to the Swarm network, through your node. Spends your Swarm postage.',
         agent: false,
         seededByHand: false,
         autoApprove: true,
+        autoApproveInfo: 'Allows this dApp to upload to the Swarm network without asking each time. Turn it off in this dApp’s settings.',
+        // The entry for a publish with a name (providers/swarm.md §9.6), rows in its order.
         title: 'Confirm publish',
         wants: 'wants to publish',
         action: 'Publish a file',
-        // What this one action does, as the chrome worded it.
-        info: 'Uploads this to the Swarm network.',
+        info: 'Uploads data to the Swarm network through your node. Spends your Swarm postage.',
         facts: [
           { label: 'Name', value: 'a.txt', mono: true },
           { label: 'Size', value: '5 B' },
@@ -3052,6 +3139,14 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
       let pending = ask(unseed('rad:zByHand'));
       const byHand = await answer({ outcome: 'allow', autoApprove: true });
       expect(byHand.model.perCall).toMatchObject({ seededByHand: true, autoApprove: false });
+      // The Action's (i) says why it asks (providers/radicle.md §9.5).
+      expect(byHand.model.perCall).toMatchObject({
+        title: 'Confirm unseeding',
+        wants: 'wants to unseed a repository',
+        action: 'Unseed a repository',
+        info: 'Your node stops sharing this repository and stops fetching its updates. You seeded this repository yourself, so unseeding it always asks.',
+      });
+      expect(byHand.model.perCall.autoApproveInfo).toBeUndefined();
       expect((await pending).result).toEqual({ approved: true, autoApprove: false });
       expect(held()).toEqual({ 'radicle:node': false });
       // The dapp's own seed, and any seed: offered.
@@ -3059,10 +3154,43 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
       expect((await answer({ outcome: 'deny' })).model.perCall).toMatchObject({
         seededByHand: false,
         autoApprove: true,
+        info: 'Your node stops sharing this repository and stops fetching its updates.',
+        autoApproveInfo: 'Allows this dApp to seed and unseed repositories without asking each time. Turn it off in this dApp’s settings.',
       });
       await pending;
       pending = ask({ provider: 'radicle', method: 'radicle_seed', rid: 'rad:zByHand', view: {} });
       expect((await answer({ outcome: 'deny' })).model.perCall.autoApprove).toBe(true);
+      await pending;
+    });
+
+    test('a method the registry has no prompt for is not asked; a signed write without an entry of its own is asked under its name', async () => {
+      serve({
+        ...manifestV1,
+        capabilities: {
+          ...manifestV1.capabilities,
+          radicle: { node: { why: 'Seeds.' }, signing: { why: 'Signs.' } },
+        },
+      });
+      await addCore(guest, [{ id: 'radicle:node' }, { id: 'radicle:signing' }]);
+      chromeSent.length = 0;
+      // radicle_sync is radicle:node's and never prompts (providers/radicle.md §3).
+      expect((await ask({ provider: 'radicle', method: 'radicle_sync', view: {} })).error).toMatchObject({ code: -32602 });
+      expect(chromeSent).toHaveLength(0);
+      const pending = ask({
+        provider: 'radicle',
+        method: 'radicle_getIdentity',
+        view: { facts: [{ label: 'Repository', value: 'rad:z1', mono: true }], content: '{"rid":"rad:z1"}' },
+      });
+      expect((await answer({ outcome: 'deny' })).model.perCall).toMatchObject({
+        title: 'Confirm write',
+        wants: 'wants to write as you',
+        action: 'radicle_getIdentity',
+        // The entry has no (i) line (providers/radicle.md §9.5).
+        info: '',
+        facts: [{ label: 'Repository', value: 'rad:z1', mono: true }],
+        contentLabel: 'Parameters',
+        content: '{"rid":"rad:z1"}',
+      });
       await pending;
     });
 

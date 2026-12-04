@@ -118,6 +118,8 @@ global.document = {
 const {
   compactBytes,
   providerTag,
+  richText,
+  fillWords,
   permRow,
   permList,
   readToggles,
@@ -128,6 +130,9 @@ const {
   readRemoveOptions,
   meterWidth,
 } = require('./dapps-sheet.js');
+
+const { prompts } = require('../../main/dapps/registry.json');
+const storageWords = prompts.find((p) => p.kind === 'storage');
 
 afterAll(() => {
   delete global.Node;
@@ -303,6 +308,22 @@ describe('the parts of a dApps sheet', () => {
     ]);
   });
 
+  test('registry text: `code`, **bold** and {braces} filled in', () => {
+    const nodes = richText('Files are `shared` **while held**, then not.');
+    expect(nodes.map((n) => [n.tag || 'text', n.textContent])).toEqual([
+      ['text', 'Files are '],
+      ['code', 'shared'],
+      ['text', ' '],
+      ['b', 'while held'],
+      ['text', ', then not.'],
+    ]);
+    expect(
+      fillWords('First {shown} of {total} characters.', { shown: '2,000', total: '4,612' })
+    ).toBe('First 2,000 of 4,612 characters.');
+    // A figure nothing was given for stays as written.
+    expect(fillWords('needs {size}')).toBe('needs {size}');
+  });
+
   test('the allowance slider starts from the current allowance and offers what main named', () => {
     const GiB = 1024 ** 3;
     const heard = [];
@@ -312,6 +333,8 @@ describe('the parts of a dApps sheet', () => {
       cap: 8 * GiB,
       needed: 1.2 * GiB,
       format: compactBytes,
+      // The storage prompt's words, from the registry (main sends them).
+      words: storageWords,
       onChange: (bytes) => heard.push(bytes),
     });
     const input = slider.querySelector('input[type="range"]');

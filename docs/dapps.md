@@ -479,7 +479,7 @@ look; only their wording and what the changes below needed was touched.
   included; `registry.json` is the spec's with the agreed consent strings
   ("Store private data for this dApp", "Publish from your node", "Create and
   update Feeds", "Read, write and comment as you", …) and their (i) lines as
-  `mandatoryDisclosure`. Method names, reasons and error messages to pages are
+  `info` (the registry called it `mandatoryDisclosure` until S23). Method names, reasons and error messages to pages are
   unchanged.
 - **Tokens** (`variables.css`): `--dapp-state-*` for the six colours,
   `--dapp-term-bg`, and `--hover`, `--badge-warn-bg`, `--warn-accent`, which
@@ -1193,6 +1193,58 @@ store's types, the three places and the one shared drawing are as they were.
   no `visit` on a change entry; §10.2 has no actor column and no Safe
   label; §10.9 offers filters by dApp, by type and by provider, where the
   page has Type (by label), Who and the search.
+
+## After the spec's S23 (2026-12-03): prompt wording from the registry
+
+The specification now words every prompt for a call (SPEC §10.10, each
+provider document's Prompts tables) and lists the strings in its
+`registry.json`. The fork's copy is the specification's again, and nothing
+that draws a prompt keeps words of its own.
+
+- **`registry.json`** is copied whole. `mandatoryDisclosure` is `info`;
+  `sheetNote` is gone; eligible capabilities carry `autoApproveInfo`; new
+  `promptStrings`, `custodySettings` and `prompts` (28 entries).
+- **`capability-registry.js`** reads them: `infoOf`, `autoApproveInfoOf`,
+  `promptStrings`, `custodySettings` and `promptWords(kind, method, …)`,
+  which finds a call's entry. A publish has two entries and takes the
+  shortest whose rows hold every fact the call has (with a Name: *Publish a
+  file*; without: *Publish data*). A Radicle signed write with no entry of
+  its own takes the entry of `radicle:signing` that names no method. The
+  registry writes a plain apostrophe; this module draws it typographically,
+  so every string reaches the screen with `’`.
+- **Main sends the words with the prompt.** Every prompt model carries
+  `strings` (Provider, Action, Auto-approve, Reject, Allow, the agent line,
+  the two cut captions). A per-call prompt's `title`, `wants`, `action`,
+  `info`, the rows it draws and their order, and its content block's label
+  are the entry's (`perCallView`); the chrome (`dapps-percall.js`) only works
+  the values out of the call's parameters, each under its row's label, and a
+  fact the entry has no row for is not drawn. A custody prompt has its
+  entry as `write.words` (the safe read: `words`), the storage prompt as
+  `words`. The Auto-approve (i) is `autoApproveInfo` on the model. Which
+  custody prompt offers Auto-approve is the entry's `autoApprove`
+  (`AGENT_AUTO_OF` is gone). The details page's three Agent settings are
+  worded from `agentSettings` on its model.
+- **The pane** (`dapps-ui.js`) has no `FILE_WRITES`, `SAFE_WRITES` or
+  `AUTO_APPROVE_ALLOWS`. `CUSTODY_ROWS` says how each row's value is worked
+  out, by label. `richText` draws `` `code` `` and `**bold**`; `fillWords`
+  fills `{braces}`.
+- **Replaces** (new): the Agent's *Write a file* and *Copy a file* prompts
+  show "Existing file (1.2 MB)" after File when the dApp already has a file
+  under that name. A write that asks to fail on an existing file
+  (`ifNoneMatch: "*"`) replaces none and has no such row.
+- **Visibility on a write or a copy** is the mark the file will carry
+  (providers/files.md §9.7), so the row is always there: the mark the call
+  names, else the mark of the file it replaces (for a copy of an own file,
+  the source's), else `shared`. It was drawn only when the call named one.
+- **A signed write with no entry of its own** (*Confirm write*) has no (i):
+  it showed the permission's line.
+- **Wording that changed on screen**: the (i) lines of `files:own`,
+  `files:read`, `swarm:publish`, `swarm:feeds` and `radicle:signing`;
+  *Create a Feed* says it spends postage; the safe read's (i); the unseed
+  prompt's title, **Confirm unseeding**, and "…so unseeding it always asks."
+- **Tests**: `capability-registry.test.js`; `dapps-percall.test.js` holds
+  every fact to a row of its method's registry entry, so a label the
+  specification renames fails there and not on screen.
 
 ## Running the suite
 

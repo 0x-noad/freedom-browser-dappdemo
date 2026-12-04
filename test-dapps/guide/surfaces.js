@@ -929,7 +929,7 @@
             say('seed it with the button on Freedom’s own page'),
             press('prompts', 'radicle-unseed', 'Stop seeding it'),
           ],
-          see: 'The unseed prompt has no Auto-approve row, and its Action’s (i) says you seeded this repository yourself, so stopping it always asks.',
+          see: 'The unseed prompt has no Auto-approve row, and its Action’s (i) says you seeded this repository yourself, so unseeding it always asks.',
           covers: ['prompt.per-call-radicle', 'prompt.per-call-auto'],
           guide: 'radicle-user-seeded',
         },

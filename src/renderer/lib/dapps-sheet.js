@@ -125,11 +125,27 @@ export function providerTag(provider, name) {
   return tag;
 }
 
-/** Text for a note: a `backticked` run becomes code, the rest stays text. */
+/**
+ * Text as the specification's registry writes it: a `backticked` run becomes
+ * code, a **starred** run bold, the rest stays text.
+ */
 export function richText(text) {
   return String(text)
     .split('`')
-    .map((part, i) => (i % 2 ? el('code', null, part) : document.createTextNode(part)));
+    .flatMap((part, i) =>
+      i % 2
+        ? [el('code', null, part)]
+        : part
+            .split('**')
+            .map((run, j) => (j % 2 ? el('b', null, run) : document.createTextNode(run)))
+    );
+}
+
+/** A registry string with its `{braces}` filled in: `fillWords('needs {size}', { size: '2 MB' })`. */
+export function fillWords(text, values = {}) {
+  return String(text ?? '').replace(/\{(\w+)\}/g, (whole, name) =>
+    Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole
+  );
 }
 
 let noteSeq = 0;
@@ -358,7 +374,7 @@ export function contentBlock(title, content, { caption = null, test } = {}) {
  * null while the thumb rests on the current allowance, where there is
  * nothing to allow.
  */
-export function allowanceSlider({ current, stops, cap, needed, format, onChange }) {
+export function allowanceSlider({ current, stops, cap, needed, format, words, onChange }) {
   const values = [current, ...stops];
   const last = values.length - 1;
   const wrap = el('div', 'dapps-slider');
@@ -366,7 +382,10 @@ export function allowanceSlider({ current, stops, cap, needed, format, onChange 
   const head = el('div', 'dapps-slider-head');
   const value = el('span', 'dapps-slider-value');
   value.dataset.test = 'dapp-storage-value';
-  head.append(value, el('span', 'dapps-slider-sub', `needs ${format(needed)}`));
+  head.append(
+    value,
+    el('span', 'dapps-slider-sub', fillWords(words.needs, { size: format(needed) }))
+  );
   const track = el('div', 'dapps-slider-track');
   const fill = el('span', 'dapps-slider-fill');
   const thumb = el('span', 'dapps-slider-thumb');
@@ -383,8 +402,8 @@ export function allowanceSlider({ current, stops, cap, needed, format, onChange 
   const tickEls = values.map((bytes, i) => {
     const tick = el('span', null, format(bytes));
     tick.style.left = `${last ? (i / last) * 100 : 0}%`;
-    if (i === 0) tick.appendChild(el('small', null, 'current'));
-    else if (bytes === cap) tick.appendChild(el('small', null, 'max'));
+    if (i === 0) tick.appendChild(el('small', null, words.marks.current));
+    else if (bytes === cap) tick.appendChild(el('small', null, words.marks.cap));
     ticks.appendChild(tick);
     return tick;
   });

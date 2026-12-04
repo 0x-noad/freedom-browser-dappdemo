@@ -5,11 +5,14 @@
  * sheet are asked in the dApps pane, as one table: the provider, the action,
  * the call's own facts and, where the capability allows it, Auto-approve.
  *
- * This module works out what the prompt says of a call from its parameters
- * and asks main for the prompt (`dapps:per-call-prompt`), which names the
- * dApp, decides whether Auto-approve is offered and records it when the user
- * allows with it switched on. A site without a dApp record never comes here:
- * it keeps the provider's shipped approval screens.
+ * This module works out a call's facts from its parameters, each under the
+ * label of its row in the specification's registry (`prompts[].rows`), and
+ * asks main for the prompt (`dapps:per-call-prompt`). Main takes the prompt's
+ * words from the registry (title, line, action, the action's (i), which rows
+ * are drawn and in what order), names the dApp, decides whether Auto-approve
+ * is offered and records it when the user allows with it switched on. A site
+ * without a dApp record never comes here: it keeps the provider's shipped
+ * approval screens.
  */
 
 import { compactBytes as formatBytes } from './dapps-sheet.js';
@@ -40,10 +43,6 @@ function describeSwarm(method, p) {
   switch (method) {
     case 'swarm_publishData':
       return {
-        title: 'Confirm publish',
-        wants: 'wants to publish',
-        action: p.name ? 'Publish a file' : 'Publish data',
-        info: 'Uploads data to the Swarm network through your node. Spends your Swarm postage.',
         facts: [
           fact('Name', p.name, true),
           fact('Type', p.contentType || 'unknown'),
@@ -56,10 +55,6 @@ function describeSwarm(method, p) {
       const more = paths.length > 3 ? ` …and ${paths.length - 3} more` : '';
       const total = files.reduce((n, f) => n + (byteSize(f?.bytes?.data ?? f?.bytes) || 0), 0);
       return {
-        title: 'Confirm publish',
-        wants: 'wants to publish',
-        action: 'Publish files',
-        info: 'Uploads these files to the Swarm network through your node. Spends your Swarm postage.',
         facts: [
           fact('Files', `${files.length} file${files.length === 1 ? '' : 's'}`),
           fact('Paths', paths.slice(0, 3).join(', ') + more, true),
@@ -70,58 +65,30 @@ function describeSwarm(method, p) {
     }
     case 'swarm_publishChunk':
       return {
-        title: 'Confirm publish',
-        wants: 'wants to publish',
-        action: 'Publish a chunk',
-        info: 'Uploads data to the Swarm network through your node. Spends your Swarm postage.',
         facts: [fact('Type', 'Swarm chunk'), sizeFact(p.data)],
       };
     case 'swarm_createFeed':
       return {
-        title: 'Confirm feed',
-        wants: 'wants to create a Feed',
-        action: 'Create a Feed',
-        info: 'Creates a static address that points to this dApp’s latest content.',
         facts: [fact('Feed', p.name, true)],
       };
     case 'swarm_updateFeed':
       return {
-        title: 'Confirm feed',
-        wants: 'wants to update a Feed',
-        action: 'Update a Feed',
-        info: 'Points the Feed at this reference, so the Feed’s address shows the new content. Spends your Swarm postage.',
         facts: [fact('Feed', p.feedId || p.name, true), fact('Reference', p.reference, true)],
       };
     case 'swarm_writeFeedEntry':
       return {
-        title: 'Confirm feed',
-        wants: 'wants to write to a Feed',
-        action: 'Write a Feed entry',
-        info: 'Adds this data to the Feed as a new entry. Spends your Swarm postage.',
         facts: [fact('Feed', p.name || p.feedId, true), fact('Index', p.index), sizeFact(p.data)],
       };
     case 'swarm_writeSingleOwnerChunk':
       return {
-        title: 'Confirm signing',
-        wants: 'wants to sign a chunk',
-        action: 'Sign a chunk',
-        info: 'Signs data with this dApp’s signing identity and publishes it, so others can verify who published it. Spends your Swarm postage.',
         facts: [fact('Identifier', p.identifier, true), sizeFact(p.data)],
       };
     case 'swarm_getSigningIdentity':
       return {
-        title: 'Confirm signing',
-        wants: 'wants to read its signing identity',
-        action: 'Read the signing identity',
-        info: 'Tells the dApp the public address of its own signing identity.',
         facts: [],
       };
     case 'swarm_sendPss':
       return {
-        title: 'Confirm message',
-        wants: 'wants to send a message',
-        action: 'Send a private message',
-        info: 'Sends this data over Swarm to one recipient, encrypted for them. Spends your Swarm postage.',
         facts: [
           fact('Topic', p.topic, true),
           fact('Recipient', p.recipient, true),
@@ -135,10 +102,6 @@ function describeSwarm(method, p) {
       };
     case 'swarm_sendGsoc':
       return {
-        title: 'Confirm message',
-        wants: 'wants to send a message',
-        action: 'Broadcast a message',
-        info: 'Sends this data over Swarm to everyone listening on the topic. Spends your Swarm postage.',
         facts: [fact('Topic', p.topic, true), sizeFact(p.data)],
       };
     default:
@@ -156,59 +119,32 @@ function describeRadicle(method, p) {
   switch (method) {
     case 'radicle_seed':
       return {
-        title: 'Confirm seeding',
-        wants: 'wants to seed a repository',
-        action: 'Seed a repository',
-        info: 'Keeps a copy of this repository on your node, shares it with other peers and fetches its updates. Uses your device’s storage and bandwidth.',
         facts: [repo],
       };
     case 'radicle_unseed':
       return {
-        title: 'Confirm seeding',
-        wants: 'wants to unseed a repository',
-        action: 'Unseed a repository',
-        info: 'Your node stops sharing this repository and stops fetching its updates.',
         facts: [repo],
       };
     case 'radicle_createIssue': {
       const labels = p.labels === undefined ? [] : [].concat(p.labels);
       return {
-        title: 'Confirm issue',
-        wants: 'wants to open an issue as you',
-        action: 'Open an issue',
-        info: 'Opens an issue on the repository, signed with your Radicle identity. It can’t be recalled once announced.',
         facts: [repo, fact('Title', p.title), fact('Labels', labels.map(shown).join(', '))],
-        contentLabel: 'Description',
         content: shown(p.description),
       };
     }
     case 'radicle_commentIssue':
       return {
-        title: 'Confirm comment',
-        wants: 'wants to comment as you',
-        action: 'Comment on an issue',
-        info: 'Posts a comment on the issue, signed with your Radicle identity. It can’t be recalled once announced.',
         facts: [repo, fact('Issue', p.issueId, true), fact('In reply to', p.replyTo, true)],
-        contentLabel: 'Comment',
         content: shown(p.body),
       };
     case 'radicle_editIssueState':
       return {
-        title: 'Confirm change',
-        wants: 'wants to change an issue as you',
-        action: 'Change an issue’s state',
-        info: 'Changes an issue’s state, signed with your Radicle identity. The change can’t be recalled once announced.',
         facts: [repo, fact('Issue', p.issueId, true), fact('New state', p.state)],
       };
     case 'radicle_commentPatch':
       return {
-        title: 'Confirm comment',
-        wants: 'wants to comment as you',
-        action: 'Comment on a patch',
-        info: 'Posts a comment on a patch, signed with your Radicle identity. It can’t be recalled once announced.',
         // Main signs against revisionId when one is given, not patchId: both are named.
         facts: [repo, fact('Patch', p.patchId, true), fact('Revision', p.revisionId, true)],
-        contentLabel: 'Comment',
         content: shown(p.body),
       };
     default: {
@@ -220,11 +156,7 @@ function describeRadicle(method, p) {
         detail = '(unreadable parameters)';
       }
       return {
-        title: 'Confirm write',
-        wants: 'wants to write as you',
-        action: shown(method),
         facts: [repo],
-        contentLabel: 'Parameters',
         content: detail,
       };
     }
@@ -232,9 +164,9 @@ function describeRadicle(method, p) {
 }
 
 /**
- * What a per-call prompt says of one call: `{ title, wants, action, info?,
- * facts, contentLabel?, content? }`, or null for a method no prompt is drawn
- * for. `info` is what the Action's (i) opens: what this one action does.
+ * What the chrome knows of one call: `{ facts, content? }`, or null for a
+ * Swarm method no prompt is drawn for. `content` is the text of the prompt's
+ * content block, where the call has one.
  */
 export function describePerCall(provider, method, params) {
   const p = params && typeof params === 'object' ? params : {};

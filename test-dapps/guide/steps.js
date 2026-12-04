@@ -1549,7 +1549,7 @@
             'Press **Run** on Radicle check.',
           ],
           see: [
-            'The unseed prompt has no Auto-approve row, and its Action’s (i) says you seeded this repository yourself, so stopping it always asks. It asks even with Auto-approve ticked.',
+            'The unseed prompt has no Auto-approve row, and its Action’s (i) says you seeded this repository yourself, so unseeding it always asks. It asks even with Auto-approve ticked.',
           ],
         },
         {
@@ -1691,7 +1691,7 @@
           see: [
             'On the tab the Agent holds, the **dApp** label and the banner are blue: “Agent in control”, with no other line.',
             'The read prompt is titled “Safe read”: Provider (the Safe tag), Action “Read values” with “*with Freedom Agent in control” under it, and an amber box of two sentences, each with its sign: “If a dApp reads and displays data from its Safe **while the tab is under Freedom Agent control**, Freedom Agent may be able to view the data.” and “If this dApp displays sensitive data on-screen, it is recommended that you reject this request.”',
-            'Its (i): “If granted, reads will be allowed for the full duration that Freedom Agent holds the tab.”',
+            'Its (i): “If granted, reads are allowed until this page is closed or Freedom Agent lets go of the tab.”',
             'Refused: `4100 agent_custody`, and the next read does not ask. Allowed: the next read does not ask either.',
             'The write prompt, “Safe write”, shows Provider, Action “Write a value” and Size, never the key or the value; its (i) says so.',
           ],

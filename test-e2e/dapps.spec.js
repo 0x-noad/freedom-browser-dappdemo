@@ -84,12 +84,12 @@ test.describe('window.dapp in the development realm', () => {
       [
         'files:own',
         'Store files on this device',
-        'Allows this dApp to create and manage its own files. Files may be marked private (ie: visible only to you) or, shared (ie: visible to your other dApps).',
+        'Allows this dApp to create and manage its own files. Files are shared (visible to your other dApps) unless the dApp marks them private (visible only to you).',
       ],
       [
         'files:read',
         'Read files other dApps shared',
-        'Allows this dApp to read shared files added by you, your other dApps or the Agent. It cannot read other dApps’ private files.',
+        'Allows this dApp to read shared files added by you, your other dApps or Freedom Agent. It cannot read other dApps’ private files.',
       ],
     ]) {
       const row = window.locator(`.dapps-perm[data-id="${id}"]`);
@@ -703,7 +703,7 @@ test.describe('window.dapp in the development realm', () => {
       window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-provider')
     ).toHaveText('Swarm');
     await expect(window.locator('.dapps-perm[data-id="swarm:publish"] .dapps-note')).toHaveText(
-      'Allows this dApp to upload files to the Swarm network, through your node. Spends your Swarm postage.'
+      'Allows this dApp to upload files to the Swarm network through your node. Spends your Swarm postage.'
     );
     await expect(window.locator('#dapp-sheet-body')).not.toContainText('Publishing spends');
     expect(await window.locator('#dapp-sheet-body input').count()).toBe(3);
@@ -884,6 +884,7 @@ test.describe('window.dapp in the development realm', () => {
     // repository, so its unseed is never auto-approvable: no such row.
     await call(`window.radicle.request({ method: "radicle_unseed", params: { rid: "${rid}" } })`);
     await expect(sheet).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Confirm unseeding');
     await expect(rows).toHaveText([
       'ProviderRadicle',
       /^ActionUnseed a repositoryi/,
@@ -893,7 +894,7 @@ test.describe('window.dapp in the development realm', () => {
     await rows.nth(1).locator('.dapps-info').click();
     // What this action does, then why this one always asks.
     await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
-      'Your node stops sharing this repository and stops fetching its updates. You seeded this repository yourself, so stopping it always asks.'
+      'Your node stops sharing this repository and stops fetching its updates. You seeded this repository yourself, so unseeding it always asks.'
     );
     await window.locator('#dapp-sheet-reject').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__r')).toBe('4001 undefined');
