@@ -113,6 +113,21 @@ function rootOf(doc, test = null) {
 }
 
 /**
+ * The parts of a saved page a state names as the dApps work's (each by its id
+ * or its data-test), as one root: the rest of such a page is upstream's.
+ */
+function partsOf(doc, names) {
+  const root = rootOf(doc);
+  if (!root) return null;
+  const children = names.map((name) =>
+    find(root, (n) => n.attrs.id === name || n.attrs['data-test'] === name)
+  );
+  const missing = names.filter((_, i) => !children[i]);
+  if (missing.length) throw new Error(`the saved page has no ${missing.join(', ')}`);
+  return { tag: '#parts', attrs: {}, children };
+}
+
+/**
  * Walks the words under `root`. `visit` hears, top down:
  *
  *   { kind: 'element', text, node, test, drawn }  an element of several parts, with its words as one line
@@ -218,6 +233,7 @@ module.exports = {
   textOf,
   classes,
   rootOf,
+  partsOf,
   walkWords,
   controls,
   entryOf,

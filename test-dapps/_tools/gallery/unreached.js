@@ -88,12 +88,89 @@ module.exports = [
     why: 'It needs the disk to refuse the move of the previous build’s data; the harness has no way to make it.',
   },
   {
-    surface: 'sheet-remove',
-    state: 'previous-identity',
-    what: 'The row “Previous identity” of the Remove dApp sheet.',
+    surface: 'details',
+    state: 'confirmations',
+    what: 'What the page asks before it deletes: “Delete everything {name} keeps in its safe? This cannot be undone.”, “Delete the safe of the previous build? This cannot be undone.”, “Delete what a previous identity left of this safe? This cannot be undone.”',
     drawnBy:
-      'removeModel (src/main/dapps/core.js), drawn by removeTable (src/renderer/lib/dapps-sheet.js)',
-    why: 'It needs a Safe kept from an identity that was replaced by another. Not produced in this batch; it is to be tried with details/, which shows the same data.',
+      'confirmThen, from safeTile (src/renderer/pages/scripts/dapps.js), with window.confirm',
+    why: 'Dialogs of the system, outside the page: they have no DOM to save and a screenshot of the window does not hold them. The run reads their words and checks them; they are in strings.json.',
+  },
+  {
+    surface: 'details',
+    state: 'copied',
+    what: 'A copy link of the Safe or Swarm tile reading “copied”, and a copy button’s tooltip “Copied”, just after a click.',
+    drawnBy:
+      'safeKeyLine and swarmTile (src/renderer/pages/scripts/dapps.js); copyButton (src/renderer/pages/scripts/dapps-page-kit.js)',
+    why: 'It lasts about a second and nothing holds it. The words are in strings.json.',
+  },
+  {
+    surface: 'details',
+    state: 'activity-filtered',
+    what: 'The activity log of a dApp, filtered.',
+    drawnBy: 'renderActivity (src/renderer/pages/scripts/dapps.js)',
+    why: 'The details page has no filter and no search: it shows the dApp’s rows of the latest sessions, and History opens freedom://dapps/log in a new tab with no filter set. The log page filters by Type and by Who and searches (log/type-*, log/who-*, log/search); typing the dApp’s name in its search finds the dApp’s rows.',
+    rows: [167],
+  },
+  {
+    surface: 'details',
+    state: 'safe-damaged',
+    what: 'The Safe tile’s line “This safe is damaged and could not be opened.”',
+    drawnBy:
+      'safeTile (src/renderer/pages/scripts/dapps.js), from the Safe section’s unavailable (src/main/dapps/core.js)',
+    why: 'It needs a Safe file on disk that cannot be read as one; the run writes none by hand.',
+  },
+  {
+    surface: 'files',
+    state: 'damaged',
+    what: 'The notice “The files store is damaged and could not be opened.”',
+    drawnBy: 'renderIdentity (src/renderer/pages/scripts/files.js), for the state “unavailable”',
+    why: 'It needs a files store on disk that cannot be read as one; the run writes none by hand.',
+  },
+  {
+    surface: 'files',
+    state: 'confirmations',
+    what: 'What the page asks before it deletes (“Delete {name}? This cannot be undone.”, with a second sentence for a shared file; “Delete {name}? This unseeds the repository on this node.”; “Delete {name} of the previous build? …”; “Delete the files a previous identity left? …”) and what it says when something is refused (a publish in a private window, a file gone, a clipboard that takes no file, a repository still seeded, the files Add could not take).',
+    drawnBy:
+      'confirmDelete, confirmUnseed, heldRow, renderIdentity, refusalText, publishToSwarm, copyFile, copyRepositoryId and the Add handler of wire (src/renderer/pages/scripts/files.js), with window.confirm and window.alert',
+    why: 'Dialogs of the system, outside the page. Their words are in strings.json; the run reads and checks the confirmations it raises.',
+  },
+  {
+    surface: 'files',
+    state: 'pickers',
+    what: 'The system’s boxes for choosing files or a folder: “Add files to your shared folder”, “Export files to a folder”; on the details page “Export a safe to a folder”, “Export dApp data to a folder”; on the log page “Export the session log”.',
+    drawnBy: 'dialog.showOpenDialog and dialog.showSaveDialog, called from src/main/dapps/core.js',
+    why: 'Drawn by the system, outside the window. The run answers them with a stand-in; their titles are in strings.json (picker.*).',
+  },
+  {
+    surface: 'files',
+    state: 'copied',
+    what: 'A row’s ⋯ button just after Copy: a tick in place of the dots, its tooltip “Copied”.',
+    drawnBy: 'showCopied and paintMore (src/renderer/pages/scripts/files.js)',
+    why: 'It lasts about a second and nothing holds it. The words are in strings.json.',
+  },
+  {
+    surface: 'files',
+    state: 'publish-progress',
+    what: 'freedom://publish while a staged file is sent: “Uploading file…”, then “Sending file…” with its bar; and “Upload failed.” when the node refuses.',
+    drawnBy:
+      'handlePublishStaged, setProgress and showError (src/renderer/pages/scripts/publish.js)',
+    why: 'The node is stood in for and answers at once, so the progress view is gone before a capture; a refusal would need the node to fail. The page’s other views are upstream Freedom’s (files/publish-not-ready, files/publish-result).',
+  },
+  {
+    surface: 'log',
+    state: 'clear-confirm',
+    what: 'The question before Clear all: “Clear the whole log? Every session and every dApp’s activity is deleted. This cannot be undone.”',
+    drawnBy:
+      'the Clear all handler of wire (src/renderer/pages/scripts/dapps.js), with window.confirm',
+    why: 'A dialog of the system, outside the page. The run reads its words and checks them; they are in strings.json.',
+  },
+  {
+    surface: 'log',
+    state: 'nothing-logged',
+    what: 'The log page reading “Nothing is logged yet”.',
+    drawnBy: 'renderLog (src/renderer/pages/scripts/dapps.js), when the log holds no session',
+    why: 'Opening Freedom starts a session and writes its first line, so the log is never without one: a new profile shows log/empty, and Clear all leaves log/cleared.',
+    rows: [168],
   },
   {
     surface: 'unlock',

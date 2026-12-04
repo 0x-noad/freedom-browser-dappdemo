@@ -21,6 +21,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { STATES, ACTION_LABELS } = require('../../../src/main/dapps/dapp-state');
+const PAGES = require('./strings-pages');
 
 const UI = 'src/renderer/lib/dapps-ui.js';
 const SHEET = 'src/renderer/lib/dapps-sheet.js';
@@ -47,7 +48,7 @@ for (const row of STATES) {
       `state.${row.id}.label`,
       row.label,
       STATE,
-      `a tab in the state ${row.id}: the banner’s label, and the tooltip and accessible name of the label in the address bar. For an added dApp in that state: after its key in the tooltip of its row in the pane’s list, after its name in the row’s accessible name, and as the accessible name of the row’s dot`
+      `a tab in the state ${row.id}: the banner’s label, and the tooltip and accessible name of the label in the address bar. For an added dApp in that state: after its key in the tooltip of its row in the pane’s list, after its name in the row’s accessible name, and as the accessible name of the row’s dot; on freedom://dapps, the tooltip and accessible name of the dot on its tile’s icon and on the icon at the head of its details page`
     )
   );
   // update-freedom's line is host-releases.js's, in three forms: below.
@@ -169,6 +170,7 @@ const UNLOCK_REASONS = [
     'src/renderer/pages/scripts/files.js',
     'Unlock on the locked screen of freedom://files',
   ],
+  ...PAGES.UNLOCK_REASONS,
 ].map(([id, text, source, what]) =>
   s(
     `unlock.reason.${id}`,
@@ -1144,6 +1146,7 @@ const STRINGS = [
   }),
 
   ...validatorStrings(),
+  ...PAGES.STRINGS,
 ];
 
 // Where two strings read the same, the places each one stands for.
@@ -1165,13 +1168,21 @@ const IN = {
   'remove.info-name': ['dapp-remove-table', 'dapp-remove-info'],
   'prompt.action.info-name': ['dapp-percall-facts', 'dapp-percall-action-info'],
   'prompt.fact.type-unknown': ['dapp-percall-facts'],
+  'unlock.reason.dapps-page': ['dapp-unlock-for'],
 };
 for (const row of STATES)
-  IN[`state.${row.id}.label`] = ['dapp-indicator', 'dapps-banner-label', 'dapps-list-dot'];
+  IN[`state.${row.id}.label`] = [
+    'dapp-indicator',
+    'dapps-banner-label',
+    'dapps-list-dot',
+    'dapp-tile',
+    'dapp-about-head',
+  ];
 for (const action of Object.keys(ACTION_LABELS)) IN[`state.action.${action}`] = ['dapps-banner-go'];
 for (const [id, tests] of Object.entries(IN)) {
   const entry = STRINGS.find((e) => e.id === id);
   if (!entry) throw new Error(`strings.js: IN names ${id}, which is not an entry`);
+  if (entry.in) throw new Error(`strings.js: ${id} names its places itself`);
   entry.in = tests;
 }
 
@@ -1186,6 +1197,7 @@ const FIXTURE = [
   /^https:\/\/[a-z]+\.example\/\S*$/,
   // what the gallery's calls carry: names, types, paths, values
   /^[a-z0-9-]+\.(md|txt|png|json|html)$/,
+  ...PAGES.FIXTURE,
   /^(text|image|application)\/[a-z]+$/,
   'notebook',
   'notebooks/shared',
@@ -1209,10 +1221,23 @@ const FIXTURE_PLACES = new Set([
   'dapp-release-note-text',
   'dapp-sheet-description',
   'dapp-sheet-name',
+  ...PAGES.FIXTURE_PLACES,
 ]);
-const FIXTURE_CLASSES = new Set(['dapps-perm-why', 'dapps-banner-name-text', 'dapps-list-name']);
+const FIXTURE_CLASSES = new Set([
+  'dapps-perm-why',
+  'dapps-banner-name-text',
+  'dapps-list-name',
+  ...PAGES.FIXTURE_CLASSES,
+]);
 
 // Text drawn as lines, each a string of its own.
 const LINES = new Set(['dapp-notice-errors']);
 
-module.exports = { STRINGS, FIXTURE, FIXTURE_PLACES, FIXTURE_CLASSES, LINES };
+module.exports = {
+  STRINGS,
+  FIXTURE,
+  FIXTURE_PLACES,
+  FIXTURE_CLASSES,
+  LINES,
+  JOINED: PAGES.JOINED,
+};

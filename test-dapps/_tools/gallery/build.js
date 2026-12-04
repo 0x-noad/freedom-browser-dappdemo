@@ -16,7 +16,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { parse, rootOf, walkWords, controls, classes, entryOf } = require('./html');
+const { parse, rootOf, partsOf, walkWords, controls, classes, entryOf } = require('./html');
 const scope = require('./scope');
 const cast = require('./cast');
 
@@ -62,7 +62,7 @@ function readStates() {
         throw new Error(`${surface}/${file} carries no entry: it was not written by this gallery`);
       for (const f of Object.values(entry.files))
         if (!fs.existsSync(path.join(OUT, f))) throw new Error(`${entry.id}: ${f} is missing`);
-      const root = rootOf(doc, scope.ROOTS[entry.surface]);
+      const root = entry.own ? partsOf(doc, entry.own) : rootOf(doc, scope.ROOTS[entry.surface]);
       if (!root)
         throw new Error(
           `${entry.id}: the saved page has no ${scope.ROOTS[entry.surface] || 'root'}`
@@ -195,8 +195,14 @@ const BRACE = /\{([a-zA-Z]+)\}/g;
  * the entries that read `text`. A text with nothing to fill in is itself; one
  * with {braces} is a pattern; one that is only {braces} is recognised nowhere
  * unless its entry says how (`pattern`). Where an entry names its places
- * (`in`), it stands for the text there before any entry that names none.
+ * (`in`), it stands for the text there before any entry that names none. A
+ * place is a data-test (`dlog-entry`), a class of the element the text is in
+ * (`.dlog-text`), or both (`dlog-entry.dlog-dim`).
  */
+const placesOf = (w) => {
+  const own = w.node ? classes(w.node) : [];
+  return new Set([w.test, ...own.map((c) => `.${c}`), ...own.map((c) => `${w.test || ''}.${c}`)]);
+};
 function recogniser(entries) {
   const exact = new Map();
   const patterns = [];
@@ -216,7 +222,7 @@ function recogniser(entries) {
     BRACE.lastIndex = 0;
   }
   const cache = new Map();
-  return (text, test) => {
+  return (text, w) => {
     if (!cache.has(text)) {
       // A line under a sheet's header is drawn with "…" after it.
       const bare = text.endsWith('…') ? text.slice(0, -1) : null;
@@ -227,7 +233,8 @@ function recogniser(entries) {
       ]);
     }
     const hits = cache.get(text);
-    const placed = hits.filter((e) => e.in && e.in.includes(test));
+    const places = placesOf(w);
+    const placed = hits.filter((e) => e.in && e.in.some((p) => places.has(p)));
     return placed.length ? placed : hits.filter((e) => !e.in);
   };
 }
@@ -390,11 +397,11 @@ function buildStrings(states, catalogue) {
   }
   const find = recogniser(entries);
   const isFixture = fixtureRules(catalogue);
-  const skip = (node) => scope.upstream(node) || scope.later(node);
+  const skip = scope.upstream;
   const unmatched = new Map();
   for (const { entry, root } of states) {
     const note = (w, text) => {
-      const hits = find(text, w.test);
+      const hits = find(text, w);
       if (!hits.length) return false;
       const place = `${w.test || ''}|${w.kind === 'attribute' ? w.as : 'text'}`;
       for (const e of hits) {
@@ -416,6 +423,20 @@ function buildStrings(states, catalogue) {
           return false;
         }
         if (note(w, text)) return true;
+        // Facts set side by side with a mark between them: each is a string of its own.
+        const joined = catalogue.JOINED.find((j) => j.kind === w.kind && placesOf(w).has(j.in));
+        if (joined) {
+          // The mark also ends the facts before an outcome set apart from them.
+          const mark = joined.by.trim();
+          const parts = text.split(joined.by).map((p) => p.trim());
+          for (const whole of parts) {
+            const part = mark && whole.endsWith(mark) ? whole.slice(0, -mark.length).trim() : whole;
+            if (!part || note(w, part) || isFixture(w, part)) continue;
+            const key = `a part: ${part}`;
+            if (!unmatched.has(key)) unmatched.set(key, `${entry.id} [${w.test}]`);
+          }
+          return false;
+        }
         // An element that is no string of its own: its parts are looked at one by one.
         if (w.kind === 'element' || isFixture(w, text)) return false;
         const key = `${w.kind === 'attribute' ? w.as : 'text'}: ${w.text}`;
@@ -458,7 +479,7 @@ function buildControls(states, catalogue) {
     labels: new Set(),
   }));
   const problems = new Map();
-  const skip = (node) => scope.upstream(node) || scope.later(node);
+  const skip = scope.upstream;
   for (const { entry, root } of states) {
     for (const c of controls(root, skip)) {
       const hit = c.test ? known.find((k) => k.match(c.test)) : null;
@@ -547,10 +568,9 @@ Open [index.html](index.html) to page through it.
 | \`strings.json\` | The message catalogue: every string these surfaces can show, with \`{braces}\` for what the code fills in, where it is drawn, when, and its source. \`registry\` marks a string that comes from the specification’s \`registry.json\`. |
 | \`controls.json\` | Every control by its \`data-test\`: what it does, whether it asks for the unlock, what it confirms, what it logs, when it is hidden or disabled. |
 
-${index.states.length} states so far, of: ${index.surfaces.map((s) => `\`${s.surface}/\` (${s.states})`).join(', ')}.
-The pages (\`launcher/\`, \`details/\`, \`files/\`, \`log/\`) and \`other/\` follow
-in later batches, with their strings, their controls and the Session log’s
-line formats.
+${index.states.length} states, of: ${index.surfaces.map((s) => `\`${s.surface}/\` (${s.states})`).join(', ')}.
+The Session log’s line formats are in strings.json as \`log.line.*\`, one
+entry per action phrase.
 
 ## How it is made
 
@@ -566,6 +586,22 @@ that controls.json does not describe.
 A state’s \`reach\` says how it is produced. Where a step is not one a user
 takes (a vault state or Freedom Agent’s hold set from the main process, a
 gigabyte of files held as a record with no bytes behind it), it says so.
+
+A page (\`launcher/\`, \`details/\`, \`files/\`, \`log/\`) is captured whole:
+where it is taller than the window its screenshot is stitched from the
+window scrolled down it, and \`size\` is the page’s. A state of one part of a
+page (a tile, a row, a menu) is that part alone. What a system dialog shows
+(a confirmation, an alert, a folder or file picker, a tooltip) is not in any
+picture; its words are in strings.json and the picker is answered by a
+stand-in. The clipboard is a stand-in too. In \`files/\` the publish steps
+run against a node that is stood in for: nothing leaves the computer and no
+postage is bought. \`other/\` runs with a test vault (its own, made for the
+run) and, for Freedom Agent, a scripted model in place of a real one.
+
+Where a page of the app is upstream Freedom’s with a dApps part in it (the
+publish page, the Swarm permissions list, Freedom Agent’s approval card),
+strings.json and controls.json cover the dApps part and the state’s \`note\`
+says which part that is.
 
 Three things in a saved page are not as the app held them, so that two runs
 save the same page: a session’s id (\`data-session\` in the Session log) ends
@@ -605,13 +641,13 @@ function build({ strict = true } = {}) {
   const { strings, unmatched, unplaced } = buildStrings(states, require('./strings'));
   json('strings.json', {
     about:
-      'Every string the dApps surfaces of this batch can put on screen. text: {braces} hold what the code fills in; a word between backticks is drawn as code, words between double asterisks in bold. where: the data-test of the element (or of its nearest ancestor that has one) and how the string is given (text, tooltip, accessible name, placeholder, confirm). registry: the string is the specification’s, at that place of registry.json. states: gallery states that show it (none: no state reaches it). The Session log’s line formats come with log/.',
+      'Every string the dApps surfaces can put on screen. text: {braces} hold what the code fills in; a word between backticks is drawn as code, words between double asterisks in bold. where: the data-test of the element (or of its nearest ancestor that has one) and how the string is given (text, tooltip, accessible name, placeholder, confirm). registry: the string is the specification’s, at that place of registry.json. states: gallery states that show it (none: no state reaches it). in: the only places the entry is looked for (a data-test, a class written with a dot, or both). The Session log’s lines are the entries log.line.*, one per action phrase.',
     strings,
   });
   const { controls: described, problems } = buildControls(states, require('./controls'));
   json('controls.json', {
     about:
-      'Every control of the dApps surfaces of this batch, by its data-test (a name ending in * stands for a family: one per permission, per row). unlock: whether it asks for the identity to be unlocked first. confirm: what it asks before acting. log: what it writes to the activity log.',
+      'Every control of the dApps surfaces, by its data-test (a name ending in * stands for a family: one per permission, per row). unlock: whether it asks for the identity to be unlocked first. confirm: what it asks before acting. log: what it writes to the activity log.',
     controls: described,
   });
   fs.writeFileSync(path.join(OUT, 'README.md'), readme(index, provenance()));

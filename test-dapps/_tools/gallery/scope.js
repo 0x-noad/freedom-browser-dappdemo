@@ -15,8 +15,4 @@ const upstream = (node) =>
   node.attrs.id === 'sidebar-close' ||
   (classes(node).includes('sidebar-tab') && node.attrs['data-tab'] !== 'dapps');
 
-// The Session log's rows. Their line formats, phrases and controls are
-// catalogued with log/ (freedom://dapps/log draws the same rows).
-const later = (node) => node.attrs['data-test'] === 'dapps-log' || classes(node).includes('dlog');
-
-module.exports = { ROOTS, upstream, later };
+module.exports = { ROOTS, upstream };

@@ -41,7 +41,7 @@
     </main>
 
     <!-- Launcher (SPEC.md §10.3; board R2-15A) -->
-    <main id="launcher" class="view dp-main hidden">
+    <main id="launcher" class="view dp-main hidden" data-test="dapps-launcher">
       <h1 class="dp-h1">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -85,7 +85,7 @@
 
     <!-- Details (SPEC.md §10.4; board R2-16D): one screen, no tabs, no title band. -->
     <main id="details" class="view dp-details hidden" data-test="dapp-details">
-      <div class="dp-nav"><a href="#" id="back-link" class="dp-back">← All dApps</a></div>
+      <div class="dp-nav"><a href="#" id="back-link" class="dp-back" data-test="dapp-back">← All dApps</a></div>
       <!-- The not-found state keeps the details markup below in place: the page
            is routed again on every dapps:changed, including the one a removal
            broadcasts before the removal resolves. -->
@@ -152,7 +152,7 @@
 
     <!-- The session log's own page (SPEC.md §10.9; board R2-18A): freedom://dapps/log. -->
     <main id="log" class="view dp-main dp-log hidden" data-test="dapps-log-page">
-      <a href="#" class="dp-back" id="log-back">← All dApps</a>
+      <a href="#" class="dp-back" id="log-back" data-test="log-back">← All dApps</a>
       <h1 class="dp-h1">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="4" width="18" height="16" rx="2" />

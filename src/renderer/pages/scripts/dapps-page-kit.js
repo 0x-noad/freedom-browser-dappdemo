@@ -689,14 +689,15 @@
    * `{ heading: 'Author' }` is a small heading that is no item: the items
    * after it, up to the next heading or rule, are a group it names. `float`
    * places the menu against the window instead of inside `root`, for a
-   * trigger whose ancestors would clip it (a table's row).
+   * trigger whose ancestors would clip it (a table's row). `itemTest` is
+   * the `data-test` of an item that names none of its own.
    */
   function showMenu(
     root,
     trigger,
     items,
     onPick,
-    { radio = true, align = 'left', float = false } = {}
+    { radio = true, align = 'left', float = false, itemTest } = {}
   ) {
     if (openMenu && openMenu.trigger === trigger) {
       closeMenu();
@@ -731,7 +732,7 @@
       b.setAttribute('role', radio ? 'menuitemradio' : 'menuitem');
       if (radio) b.setAttribute('aria-checked', String(Boolean(it.on)));
       b.dataset.value = it.value;
-      if (it.test) b.dataset.test = it.test;
+      if (it.test || itemTest) b.dataset.test = it.test || itemTest;
       if (it.title) b.title = it.title;
       if (it.disabled) b.disabled = true;
       if (it.dot) {
@@ -821,7 +822,8 @@
           current = picked;
           paint();
           onChange(picked);
-        }
+        },
+        { itemTest: test ? `${test}-option` : undefined }
       );
     });
     paint();

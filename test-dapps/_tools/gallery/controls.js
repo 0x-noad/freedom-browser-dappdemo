@@ -148,8 +148,9 @@ const CONTROLS = [
   },
   {
     test: 'dapps-open-files',
-    label: 'Files storage, its figure and its bar',
-    does: 'Opens freedom://files.',
+    label:
+      'In the pane: Files storage, its figure and its bar. On freedom://dapps: Files, the second button at the right of the toolbar',
+    does: 'Opens freedom://files (from freedom://dapps, in a new tab).',
     unlock: NO,
     log: 'nothing',
   },
@@ -437,8 +438,9 @@ const CONTROLS = [
   },
   {
     test: 'dapp-release-note-url',
-    label: 'More from the author, with an arrow (tooltip: the note’s address)',
-    does: 'Opens the note’s address in a new tab. The notice stays unanswered on the dApp’s tab.',
+    label:
+      'On an update notice: More from the author, with an arrow (tooltip: the note’s address). On the details page, under Release note: the address itself, whole',
+    does: 'Opens the note’s address in a new tab. A notice stays unanswered on the dApp’s tab.',
     unlock: NO,
     log: 'nothing',
     hidden: 'for a release note with no address',
@@ -569,6 +571,7 @@ const CONTROLS = [
     unlock: 'it is the unlock',
     log: 'nothing',
   },
+  ...require('./controls-pages').CONTROLS,
 ];
 
 module.exports = { CONTROLS };

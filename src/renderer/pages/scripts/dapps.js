@@ -303,17 +303,19 @@
       );
     const host = (url) => String(url).replace(/^https?:\/\//, '').replace(/\/$/, '');
     // §10.4: the author's URLs open in a new tab on a click only.
-    if (d.homepage) box.appendChild(line('Homepage', newTabLink(shorten(host(d.homepage), 28, 0), d.homepage)));
+    if (d.homepage) box.appendChild(line('Homepage', newTabLink(shorten(host(d.homepage), 28, 0), d.homepage, { test: 'dapp-homepage' })));
     // providers/radicle.md §9.2: a `rad:` source opens the repository page.
     if (d.source)
       box.appendChild(
-        line('Source', newTabLink(shorten(host(d.source), d.source.startsWith('rad:') ? 16 : 28, 0), d.source))
+        line('Source', newTabLink(shorten(host(d.source), d.source.startsWith('rad:') ? 16 : 28, 0), d.source, {
+          test: 'dapp-source',
+        }))
       );
     // One value: the author's name, as a link when the manifest gives a URL
     // (the URL itself when it gives no name).
     if (d.author?.name || d.author?.url) {
       let value;
-      if (d.author.url) value = newTabLink(d.author.name || shorten(host(d.author.url), 28, 0), d.author.url);
+      if (d.author.url) value = newTabLink(d.author.name || shorten(host(d.author.url), 28, 0), d.author.url, { test: 'dapp-author-link' });
       else value = el('span', 'dp-author', d.author.name);
       value.classList.add('dp-author');
       if (d.author.name) value.title = d.author.url ? `${d.author.url} · the dApp's own words` : "The dApp's own words";
@@ -467,14 +469,14 @@
       );
       const ctl = el('div', 'dp-apart-ctl');
       ctl.append(
-        act('Export', 'export', () => api().safeExport(d.key, h.id)),
+        act('Export', 'export', () => api().safeExport(d.key, h.id), { test: 'safe-held-export' }),
         act(
           'Delete',
           null,
           confirmThen('Delete the safe of the previous build? This cannot be undone.', () =>
             api().safeDeleteHeld(d.key, h.id)
           ),
-          { danger: true }
+          { danger: true, test: 'safe-held-delete' }
         )
       );
       row2.append(text, ctl);
@@ -500,7 +502,7 @@
           confirmThen('Delete what a previous identity left of this safe? This cannot be undone.', () =>
             api().safePurgePrevious(d.key)
           ),
-          { danger: true }
+          { danger: true, test: 'safe-previous-delete' }
         )
       );
       row2.append(text, ctl);

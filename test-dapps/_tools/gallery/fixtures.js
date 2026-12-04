@@ -199,6 +199,76 @@ async function bind(app, { builds, counter, orderBase }) {
       await steps.nudge(cast.keyOf(id));
     },
     pageFor: (suffix) => pageFor(app, suffix),
+    /** A new tab, fronted: the tabs opened before it keep what they show. */
+    async newTab() {
+      const tabs = () => window.locator('webview').count();
+      const before = await tabs();
+      await window.locator('[data-test="new-tab-btn"]').click();
+      await expect.poll(tabs).toBe(before + 1);
+    },
+    /** Brings forward the tab whose title holds `title` (a tab behind another is not drawn). */
+    async front(title) {
+      const tab = window.locator('.tab', { has: window.locator('.tab-title', { hasText: title }) });
+      await tab.first().click();
+      await expect(tab.first()).toHaveClass(/active/);
+    },
+    /** The pane, closed: an internal page then has the window's whole width. */
+    async closePane() {
+      const open = () =>
+        window.evaluate(() => !document.getElementById('sidebar').classList.contains('collapsed'));
+      if (await open()) await window.locator('#wallet-toggle-btn').click();
+      await expect.poll(open).toBe(false);
+      // The pane slides shut: the page beside it has its width once that ends.
+      await window.waitForFunction(() => {
+        const side = document.getElementById('sidebar');
+        return side.getAnimations({ subtree: true }).every((a) => a.playState !== 'running');
+      });
+      const width = () => window.evaluate(() => document.querySelector('webview').clientWidth);
+      let last = -1;
+      await expect
+        .poll(async () => {
+          const now = await width();
+          const settled = now === last;
+          last = now;
+          return settled;
+        })
+        .toBe(true);
+    },
+    /**
+     * Opens an internal page (`freedom://dapps`, `freedom://dapps/<key>`,
+     * `freedom://dapps/log`, `freedom://files`) in the fronted tab and answers
+     * its Playwright page. One tab at a time shows each of the two documents.
+     */
+    async internal(url) {
+      const file = url.startsWith('freedom://files') ? '/pages/files.html' : '/pages/dapps.html';
+      await navigate(window, url);
+      return pageFor(app, file);
+    },
+    /**
+     * A state of an internal page: the page whole. In its tab it is the
+     * window less the toolbar (1,200 × 712) and scrolls when it holds more;
+     * the picture is then put together from one screenshot per screenful,
+     * without the scrollbar (capture.js).
+     */
+    /** Writes a file of text beside a surface's states (what a control writes outside the app). */
+    text: (surface, name, content) => gallery.text(surface, name, content),
+    capturePage: (page, def) =>
+      gallery.capture({ root: 'body', keep: [], park: [2, 2], ...def, page }),
+    /**
+     * Clicks what raises a confirm of the system (`window.confirm`), answers
+     * Cancel and returns the question: such a box has no DOM and is in no
+     * screenshot, so the gallery keeps its words (unreached.js) and checks them.
+     */
+    async confirmWords(page, click) {
+      const asked = page.waitForEvent('dialog');
+      // The click does not return until the box is answered.
+      const clicking = click();
+      const dialog = await asked;
+      const words = dialog.message();
+      await dialog.dismiss();
+      await clicking;
+      return words;
+    },
     /**
      * Makes the window's page another size (the gallery's own is WINDOW). The
      * size is the page's, set over the window's own: a display shorter than

@@ -1336,7 +1336,12 @@ is. The tool is `test-dapps/_tools/gallery/`:
   `cast.js`: the same dApps, keys, versions and signing keys on every run,
   served by the content stubs (production dApps) or from port 8790 (`dev:`).
 - `states/*.gallery.js` reach the states, one test per group, and call
-  `g.capture` or `g.captureSheet` for each. A capture is the surface's
+  `g.capture`, `g.captureSheet` or, for a page (`freedom://dapps`, a dApp's
+  details, `freedom://files`, the log), `g.capturePage` for each: a page
+  taller than the window is stitched from the window scrolled down it, and a
+  `root` captures one part of it. `world.js` holds what several files set up
+  (three days of the log, a dApp that holds everything, the stand-ins for the
+  system's pickers and clipboard). A capture is the surface's
   screenshot in both themes and its DOM saved as a page with the app's
   stylesheets beside it (`capture.js`); the page is then opened on its own
   and screenshot again, and the run fails when the two differ beyond the
@@ -1345,15 +1350,27 @@ is. The tool is `test-dapps/_tools/gallery/`:
   (`<state>-whole`).
 - `build.js` writes the index from the saved pages alone (each carries its
   entry in a `<meta>`): `index.json` with `unreached.js`, the contact sheet,
-  `strings.json` from `strings.js` and the registry, `controls.json` from
-  `controls.js`, and the README with whose each stylesheet is (compared with
+  `strings.json` from `strings.js` (the pages' in `strings-pages.js`) and the
+  registry, `controls.json` from `controls.js` (the pages' in
+  `controls-pages.js`), and the README with whose each stylesheet is (compared with
   `v0.8.8`). It fails when a page shows words that are in neither catalogue
   nor among the gallery's own, when a hand-written string is no longer in the
   file it names, or when a control has no `data-test` or no description. So a
   string or a control added to these surfaces has to be added there too.
 - `npm run dapps:gallery -- --index` rebuilds the index alone;
   `-- 30-sheets` or `-- -g "Remove"` runs part of it. A full run takes about
-  four minutes and removes the files of states it no longer produces.
+  six minutes and removes the files of states it no longer produces.
+- A catalogue entry can be held to places (`in`): a `data-test`, a class
+  written with a dot, or both (`dlog-entry.dlog-dim`); `JOINED` names the
+  places whose text is several facts joined by a mark, each looked up on its
+  own. The Session log's lines are the entries `log.line.*`.
+- On a page that is upstream Freedom's with a dApps part in it (the publish
+  page, the Swarm permissions list, Freedom Agent's approval card) a state's
+  `own` names the parts the catalogues answer for.
+- In `60-files` the publish steps run against a node that is stood in for
+  (`bee.stamp.getAll`, `bee.file.upload`, the setup state): nothing leaves
+  the computer and no postage is bought. `90-other` uses a test vault made
+  for the run and a scripted model in place of Freedom Agent's.
 - Two runs save the same files. `capture.js` makes it so in four places: a
   session's id (`data-session` in the Session log) ends in six characters
   drawn at random, saved as `000000`; the address bar's closed list of
@@ -1368,13 +1385,18 @@ what was set from the main process: the vault's state, Freedom Agent's hold on
 a tab, what a dApp already holds (one file's record of about a gigabyte with
 no bytes behind it, so that a write of 64 MB raises the storage prompt against
 the 1 GB every dApp starts with), the total storage, the seed records, the
-answers about Touch ID. Every prompt is rejected after its capture; nothing is
-published.
+answers about Touch ID. Every prompt is rejected after its capture, with one
+exception: in the log's three days the user approves a private file write
+while Freedom Agent holds the tab, so that the log has the line. A sheet is
+approved only where a later state needs it (a dApp added or removed, an
+update approved). Nothing is published.
 
-Done so far: the label in the address bar, the pane, the five sheets, the
-three kinds of prompt and the unlock prompt. To come, each with its strings
-and controls: the details page, freedom://files, the log (with the Session
-log's line formats, which the pane shares), the launcher, and the rest.
+Captured: the label in the address bar, the pane, the five sheets, the three
+kinds of prompt and the unlock prompt (batch 1); the launcher, the details
+page, freedom://files with the publish page's staged step, the log page, and
+under `other/` the sidebar's tabs, the Swarm permissions list and Freedom
+Agent's approval card (batch 2). The Session log's line formats, which the
+pane shares, are `log.line.*` in strings.json.
 
 For the catalogue, these controls gained a `data-test` (no other change):
 the sheet's Back (`dapp-sheet-back`), the (i) of a permission row
@@ -1382,6 +1404,18 @@ the sheet's Back (`dapp-sheet-back`), the (i) of a permission row
 of a prompt's Action and Auto-approve rows and of the storage heading, the X
 of a standing note (`dapps-note-dismiss`), and the copy buttons of a build
 and of a long value.
+
+Batch 2 added these (attribute only): on the details page `dapp-back`,
+`dapp-homepage`, `dapp-source`, `dapp-author-link`, `safe-held-export`,
+`safe-held-delete`, `safe-previous-delete`; on the log page `log-back` and
+`dlog-row-head` on a row's first line; on the launcher `dapps-launcher`; on
+freedom://files `files-page`, `files-sort`, `files-held-export`,
+`files-held-delete`, and one for the options of each menu
+(`files-export-choice`, `files-filter-option`, `log-filter-type-option`,
+`log-filter-who-option`: `showMenu` takes an `itemTest`, and `dropdown`
+gives `<its test>-option`); on freedom://publish `publish-staged-submit` and
+`publish-staged-cancel`; in the window `swarm-perms-dapp-open` and Freedom
+Agent's card (`agent-approval-action`, `-origin`, `-approve`).
 
 ## Running the suite
 

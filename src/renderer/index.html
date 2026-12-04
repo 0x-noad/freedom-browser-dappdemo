@@ -2109,8 +2109,8 @@
                     </span>
                     <div class="agent-approval-copy">
                       <h4>Approval needed</h4>
-                      <p id="agent-approval-action" class="agent-approval-action"></p>
-                      <p id="agent-approval-origin" class="agent-approval-origin"></p>
+                      <p id="agent-approval-action" class="agent-approval-action" data-test="agent-approval-action"></p>
+                      <p id="agent-approval-origin" class="agent-approval-origin" data-test="agent-approval-origin"></p>
                       <details id="agent-page-tool-details" class="agent-approval-details" hidden>
                         <summary>Tool arguments</summary>
                         <pre id="agent-page-tool-arguments"></pre>
@@ -2182,6 +2182,7 @@
                         id="agent-approval-approve"
                         class="agent-approval-button primary"
                         type="button"
+                        data-test="agent-approval-approve"
                       >
                         Allow once
                       </button>
@@ -5334,7 +5335,7 @@
                     <span id="swarm-perms-dapp-name"></span> is an added dApp. Its Swarm access, along with
                     everything else it was granted, is managed on its details page.
                   </p>
-                  <button type="button" class="dapps-link-btn" id="swarm-perms-dapp-open">Open dApp details</button>
+                  <button type="button" class="dapps-link-btn" id="swarm-perms-dapp-open" data-test="swarm-perms-dapp-open">Open dApp details</button>
                 </div>
                 <div class="perms-section" data-dapp-managed="hide">
                   <div class="perms-toggle-row">

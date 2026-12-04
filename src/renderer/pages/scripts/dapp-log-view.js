@@ -634,6 +634,7 @@
     if (row.kind === 'visit') li.dataset.visit = row.id;
     const expandable = row.kind === 'visit' || row.kind === 'agent-conversation' || row.kind === 'agent-custody';
     const head = el(expandable ? 'button' : 'div', 'dlog-row-head');
+    head.dataset.test = 'dlog-row-head';
     head.appendChild(el('span', 'dlog-time', fmtClock(row.time)));
     head.firstChild.title = fmtDateTime(row.time);
     head.appendChild(el('span', 'dlog-actor', who));

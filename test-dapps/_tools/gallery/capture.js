@@ -12,6 +12,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { fileURLToPath, pathToFileURL } = require('node:url');
 
+const png = require('./png');
+
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const RENDERER = path.join(REPO, 'src', 'renderer');
 const OUT = path.join(REPO, 'docs', 'dapps-gallery');
@@ -106,7 +108,13 @@ function snapshotInPage({ root: rootSelector, keep, underSheet }) {
   const attrs = (n) => Object.fromEntries([...n.attributes].map((a) => [a.name, a.value]));
   const ancestors = [];
   for (let n = root.parentElement; n && n !== document.body; n = n.parentElement)
-    ancestors.unshift({ tag: n.tagName.toLowerCase(), attrs: attrs(n) });
+    ancestors.unshift({
+      tag: n.tagName.toLowerCase(),
+      attrs: attrs(n),
+      // A container that rules are asked against (`@container`) keeps a box of its width.
+      container:
+        getComputedStyle(n).containerType === 'normal' ? null : n.getBoundingClientRect().width,
+    });
   const isBody = root === document.body;
   const sheets = [];
   for (const s of document.styleSheets) {
@@ -116,6 +124,11 @@ function snapshotInPage({ root: rootSelector, keep, underSheet }) {
   return {
     html: clone.outerHTML,
     rect: { width: Math.round(rect.width), height: Math.round(rect.height) },
+    at: [rect.left + window.scrollX, rect.top + window.scrollY],
+    doc: [
+      document.documentElement.clientWidth,
+      Math.max(document.documentElement.scrollHeight, window.innerHeight),
+    ],
     htmlAttrs: attrs(document.documentElement),
     bodyAttrs: isBody ? {} : attrs(document.body),
     isBody,
@@ -142,7 +155,7 @@ function backgroundInPage(rootSelector) {
 }
 
 /** Runs in the check page: how many pixels of two PNGs differ beyond the threshold (YIQ, as pixelmatch). */
-async function compareInPage({ a, b, threshold }) {
+async function compareInPage({ a, b, threshold, slack = 0 }) {
   const load = async (b64) => {
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
@@ -152,21 +165,29 @@ async function compareInPage({ a, b, threshold }) {
     return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
   };
   const [x, y] = await Promise.all([load(a), load(b)]);
-  if (x.width !== y.width || y.height !== x.height)
+  // `slack`: a part of a page that lies on a part of a pixel there is a pixel
+  // taller or wider in one of the two; what both hold is compared.
+  if (Math.abs(x.width - y.width) > slack || Math.abs(y.height - x.height) > slack)
     return { size: [x.width, x.height, y.width, y.height], differing: -1, total: 0 };
+  const width = Math.min(x.width, y.width);
+  const height = Math.min(x.height, y.height);
   const max = 35215 * threshold * threshold;
   let differing = 0;
-  for (let i = 0; i < x.data.length; i += 4) {
-    const dr = x.data[i] - y.data[i];
-    const dg = x.data[i + 1] - y.data[i + 1];
-    const db = x.data[i + 2] - y.data[i + 2];
-    if (!dr && !dg && !db) continue;
-    const dy = dr * 0.29889531 + dg * 0.58662247 + db * 0.11448223;
-    const di = dr * 0.59597799 - dg * 0.2741761 - db * 0.32180189;
-    const dq = dr * 0.21147017 - dg * 0.52261711 + db * 0.31114694;
-    if (0.5053 * dy * dy + 0.299 * di * di + 0.1957 * dq * dq > max) differing++;
+  for (let row = 0; row < height; row++) {
+    for (let col = 0; col < width; col++) {
+      const i = (row * x.width + col) * 4;
+      const j = (row * y.width + col) * 4;
+      const dr = x.data[i] - y.data[j];
+      const dg = x.data[i + 1] - y.data[j + 1];
+      const db = x.data[i + 2] - y.data[j + 2];
+      if (!dr && !dg && !db) continue;
+      const dy = dr * 0.29889531 + dg * 0.58662247 + db * 0.11448223;
+      const di = dr * 0.59597799 - dg * 0.2741761 - db * 0.32180189;
+      const dq = dr * 0.21147017 - dg * 0.52261711 + db * 0.31114694;
+      if (0.5053 * dy * dy + 0.299 * di * di + 0.1957 * dq * dq > max) differing++;
+    }
   }
-  return { differing, total: x.width * x.height };
+  return { differing, total: width * height };
 }
 
 /** Runs in the check page: how many pixels of two PNGs differ by more than `shade` in a channel; -1 when their sizes differ. */
@@ -191,6 +212,23 @@ async function differInPage({ a, b, shade }) {
       differing++;
   }
   return differing;
+}
+
+/** Runs in the check page: screenfuls of one page, each a PNG taken with the page scrolled to `at`, as one picture's RGBA bytes. */
+async function stitchInPage({ tiles, width, height, clip }) {
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  for (const t of tiles) {
+    const bytes = Uint8Array.from(atob(t.png), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    ctx.drawImage(bitmap, 0, t.at);
+  }
+  const c = clip || { x: 0, y: 0, width, height };
+  const out = ctx.getImageData(c.x, c.y, c.width, c.height).data;
+  let s = '';
+  for (let i = 0; i < out.length; i += 0x8000)
+    s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
+  return btoa(s);
 }
 
 // -- on disk -----------------------------------------------------------------
@@ -288,6 +326,108 @@ class Gallery {
     return this.checkPage;
   }
 
+  /**
+   * An internal page, whole, or one part of it (`part`, a selector: cut out
+   * of the screenfuls it lies in). Its own view is its tab's (the window less the
+   * toolbar) and no taller than the display lets the window be, so a page
+   * that holds more is photographed a screenful at a time, from the top, and
+   * the screenfuls are put together; the scrollbar's strip is left out, so
+   * the picture is as wide as the page is laid out. The page is left at its top.
+   */
+  async pageShot(page, part) {
+    const m = await page.evaluate((selector) => {
+      const r = selector ? document.querySelector(selector).getBoundingClientRect() : null;
+      return {
+        width: document.documentElement.clientWidth,
+        view: window.innerHeight,
+        total: Math.max(document.documentElement.scrollHeight, window.innerHeight),
+        fixed: [...document.querySelectorAll('.dp-menu.float')].length,
+        clip: r && {
+          x: Math.round(r.left + window.scrollX),
+          y: Math.round(r.top + window.scrollY),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+        },
+      };
+    }, part || null);
+    if (m.total > m.view && m.fixed)
+      throw new Error(
+        'a row’s menu is open on a page that scrolls: it is placed against the window and would be in every screenful; give the page fewer rows'
+      );
+    const tiles = [];
+    for (let top = 0; top < m.total; top += m.view) {
+      const at = Math.min(top, m.total - m.view);
+      if (m.clip && (at + m.view <= m.clip.y || at >= m.clip.y + m.clip.height)) continue;
+      // Drawn before it is photographed: a screenshot of the tab takes the
+      // frame on screen, which is the last one until the page has painted.
+      await page.evaluate(async (y) => {
+        if (window.scrollY !== y) window.scrollTo(0, y);
+        const frame = () =>
+          new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        await frame();
+        await frame();
+      }, at);
+      tiles.push({ at, png: (await page.screenshot(SHOT)).toString('base64') });
+    }
+    if (m.total > m.view) await page.evaluate(() => window.scrollTo(0, 0));
+    const check = await this.check(this.checkSize || WINDOW);
+    const raw = await check.evaluate(stitchInPage, {
+      tiles,
+      width: m.width,
+      height: m.total,
+      clip: m.clip,
+    });
+    const size = m.clip || { width: m.width, height: m.total };
+    return png.encode(size.width, size.height, Buffer.from(raw, 'base64'));
+  }
+
+  /**
+   * A part of a page, photographed in its saved page. On its own page it lay
+   * at some fraction of a pixel (the rows over it are 19.5 high), and where a
+   * line of text lands depends on that fraction: the saved part is moved to
+   * the same fraction before it is photographed, and cut out as `pageShot`
+   * cuts it.
+   */
+  async partAgain(check, at) {
+    const clip = await check.evaluate(([x, y]) => {
+      const html = document.documentElement;
+      html.style.removeProperty('padding-left');
+      html.style.removeProperty('padding-top');
+      const root = document.querySelector('[data-gallery-root]');
+      const r = root.getBoundingClientRect();
+      const part = (v) => ((v % 1) + 1) % 1;
+      html.style.setProperty('padding-left', `${part(x - r.left)}px`, 'important');
+      html.style.setProperty('padding-top', `${part(y - r.top)}px`, 'important');
+      const moved = root.getBoundingClientRect();
+      return {
+        x: Math.round(moved.left),
+        y: Math.round(moved.top),
+        width: Math.round(moved.width),
+        height: Math.round(moved.height),
+      };
+    }, at);
+    const need = { width: clip.x + clip.width, height: clip.y + clip.height };
+    const size = {
+      width: Math.max(this.checkSize.width, need.width),
+      height: Math.max(this.checkSize.height, need.height),
+    };
+    await this.resizeCheck(size);
+    const png64 = (await check.screenshot(SHOT)).toString('base64');
+    const raw = await check.evaluate(stitchInPage, {
+      tiles: [{ at: 0, png: png64 }],
+      ...size,
+      clip,
+    });
+    return png.encode(clip.width, clip.height, Buffer.from(raw, 'base64'));
+  }
+
+  /** A file of text beside a surface's states: a sample of what a control writes outside the app. */
+  text(surface, name, content) {
+    const dir = path.join(OUT, surface);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), content);
+  }
+
   async resizeCheck(size) {
     if (this.checkSize.width === size.width && this.checkSize.height === size.height) return;
     // The page's size, set over the window's own: no display is too short for it.
@@ -330,19 +470,22 @@ class Gallery {
         if (a && a !== document.body && typeof a.blur === 'function') a.blur();
       });
     // What is drawn has stopped moving: a transition half way is no state.
-    await page.evaluate(async () => {
-      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      await frame();
-      const running = document.getAnimations().filter((a) => {
-        const t = a.effect?.getComputedTiming?.();
-        return a.playState === 'running' && t && Number.isFinite(t.endTime);
+    const settled = () =>
+      page.evaluate(async () => {
+        const frame = () =>
+          new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        await frame();
+        const running = document.getAnimations().filter((a) => {
+          const t = a.effect?.getComputedTiming?.();
+          return a.playState === 'running' && t && Number.isFinite(t.endTime);
+        });
+        await Promise.race([
+          Promise.allSettled(running.map((a) => a.finished)),
+          new Promise((r) => setTimeout(r, 3000)),
+        ]);
+        await frame();
       });
-      await Promise.race([
-        Promise.allSettled(running.map((a) => a.finished)),
-        new Promise((r) => setTimeout(r, 3000)),
-      ]);
-      await frame();
-    });
+    await settled();
 
     const locator = page.locator(root);
     const setTheme = (theme) =>
@@ -354,16 +497,31 @@ class Gallery {
     const shots = {};
     const backgrounds = {};
     let snap = null;
+    const themeNow = () =>
+      page.evaluate(() =>
+        document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'
+      );
     for (const theme of ['dark', 'light']) {
-      await setTheme(theme);
-      if (theme === 'dark')
-        snap = await page.evaluate(snapshotInPage, {
-          root,
-          keep,
-          underSheet: def.underSheet === true,
-        });
-      backgrounds[theme] = await page.evaluate(backgroundInPage, root);
-      shots[theme] = await locator.screenshot(SHOT);
+      // An internal page's theme is stamped on it again whenever a setting is
+      // saved (webview-preload.js): a picture taken across that is taken again.
+      for (let turn = 0; ; turn++) {
+        await setTheme(theme);
+        // A colour that eases from one theme to the other (a switch) has arrived.
+        await settled();
+        if (theme === 'dark')
+          snap = await page.evaluate(snapshotInPage, {
+            root,
+            keep,
+            underSheet: def.underSheet === true,
+          });
+        backgrounds[theme] = await page.evaluate(backgroundInPage, root);
+        shots[theme] =
+          def.page || def.fractional
+            ? await this.pageShot(page, snap.isBody ? null : root)
+            : await locator.screenshot(SHOT);
+        if ((await themeNow()) === theme) break;
+        if (turn === 4) throw new Error(`${def.surface}/${def.state}: the theme would not hold`);
+      }
     }
     await setTheme(original === 'light' ? 'light' : 'dark');
 
@@ -386,16 +544,27 @@ class Gallery {
       .join('\n');
     const { width, height } = snap.rect;
     const { 'data-theme': _theme, ...htmlAttrs } = snap.htmlAttrs;
+    // Behind a part of an internal page is the page's gradient, which spans
+    // the whole document: the part keeps the piece of it that lay behind it.
+    const behind = def.page
+      ? `body { background: var(--page-gradient) no-repeat ${-snap.at[0]}px ${-snap.at[1]}px / ${snap.doc[0]}px ${snap.doc[1]}px !important; }`
+      : `body { background: ${backgrounds.dark || 'transparent'} !important; }
+html[data-theme='light'] body { background: ${backgrounds.light || 'transparent'} !important; }`;
     const shell = snap.isBody
       ? ''
       : `
 html, body { margin: 0 !important; padding: 0 !important; }
-body { display: block !important; position: static !important; width: auto !important; height: auto !important; min-height: 0 !important; overflow: visible !important; background: ${backgrounds.dark || 'transparent'} !important; }
-html[data-theme='light'] body { background: ${backgrounds.light || 'transparent'} !important; }
+body { display: block !important; position: static !important; width: auto !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
+${behind}
 [data-gallery-ancestor] { display: contents !important; }
+[data-gallery-container] { display: block !important; position: static !important; float: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; width: var(--gallery-width) !important; min-width: 0 !important; max-width: none !important; height: auto !important; min-height: 0 !important; overflow: visible !important; background: none !important; box-shadow: none !important; transform: none !important; }
 [data-gallery-root] { box-sizing: border-box !important; position: relative !important; inset: auto !important; float: none !important; flex: none !important; margin: 0 !important; transform: none !important; width: ${width}px !important; height: ${height}px !important; min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; }`;
     const open = snap.ancestors
-      .map((a) => `<${a.tag}${attrText(a.attrs)} data-gallery-ancestor>`)
+      .map((a) =>
+        a.container === null
+          ? `<${a.tag}${attrText(a.attrs)} data-gallery-ancestor>`
+          : `<${a.tag}${attrText({ ...a.attrs, style: `${a.attrs.style ? `${a.attrs.style}; ` : ''}--gallery-width: ${a.container}px` })} data-gallery-ancestor data-gallery-container>`
+      )
       .join('');
     const close = snap.ancestors
       .slice()
@@ -424,6 +593,8 @@ html[data-theme='light'] body { background: ${backgrounds.light || 'transparent'
       ...(def.note ? { note: def.note } : {}),
       ...(def.viewport ? { viewport: [def.viewport.width, def.viewport.height] } : {}),
       ...(def.tolerance ? { tolerance: def.tolerance } : {}),
+      // Elsewhere the surface is upstream's: the state names what of it is the dApps work's.
+      ...(def.own ? { own: def.own } : {}),
       order: `${this.orderBase}:${String(this.counter.n++).padStart(3, '0')}`,
     };
     const doc = `<!doctype html>
@@ -443,7 +614,10 @@ ${snap.isBody ? html : `<body${attrText(snap.bodyAttrs)}>${open}${html}${close}<
     fs.writeFileSync(`${base}.html`, doc);
 
     // The screenshots: written, unless the one on disk is the same picture.
-    const check = await this.check(def.viewport || WINDOW);
+    // An internal page is checked on a window of the picture's own size: as
+    // wide as the page is laid out and as tall as all it holds.
+    const view = def.viewport || (def.page && snap.isBody ? { width, height } : WINDOW);
+    const check = await this.check(view);
     for (const theme of ['dark', 'light']) {
       const file = `${base}.${theme}.png`;
       const onDisk = fs.existsSync(file) ? fs.readFileSync(file) : null;
@@ -471,11 +645,18 @@ ${snap.isBody ? html : `<body${attrText(snap.bodyAttrs)}>${open}${html}${close}<
           if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
           else document.documentElement.removeAttribute('data-theme');
         }, theme);
-        const again = await check.locator('[data-gallery-root]').screenshot(SHOT);
+        // A page whole is its window (its height may end on a part of a pixel).
+        // A part of a page, and a part of the window that floats on a part of a
+        // pixel (`fractional`), is put on the same part of a pixel before it is compared.
+        let again;
+        if (def.page && snap.isBody) again = await check.screenshot(SHOT);
+        else if (def.page || def.fractional) again = await this.partAgain(check, snap.at);
+        else again = await check.locator('[data-gallery-root]').screenshot(SHOT);
         const r = await check.evaluate(compareInPage, {
           a: shots[theme].toString('base64'),
           b: again.toString('base64'),
           threshold: THRESHOLD,
+          slack: def.page || def.fractional ? 1 : 0,
         });
         const allowed = def.tolerance ?? MAX_DIFF_RATIO;
         if (r.differing < 0 || r.differing / r.total > allowed) {

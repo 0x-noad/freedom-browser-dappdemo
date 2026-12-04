@@ -318,6 +318,7 @@
       const b = el('button', 'dp-th', label);
       b.type = 'button';
       b.dataset.sort = id;
+      b.dataset.test = 'files-sort';
       // §10.5: sortable by author, date added and location (which carries the mark).
       if (sort && sort.by === id) {
         b.appendChild(el('span', 'dp-sort', sort.dir === 1 ? ' ↑' : ' ↓'));
@@ -590,11 +591,13 @@
         text: 'Export',
         iconName: 'export',
         cls: 'dp-act',
+        test: 'files-held-export',
         onClick: () => api().filesExport({ held: [target] }),
       }),
       button({
         text: 'Delete',
         cls: 'dp-act danger',
+        test: 'files-held-delete',
         onClick: async () => {
           if (!window.confirm(`Delete ${f.name} of the previous build? This cannot be undone.`)) return;
           await api().filesDelete({ held: [target] });
@@ -776,7 +779,7 @@
       $('export-files'),
       choices,
       (which) => api().filesExport({ items: (which === 'shown' ? shown : items).map(targetOf) }),
-      { radio: false, align: 'right' }
+      { radio: false, align: 'right', itemTest: 'files-export-choice' }
     );
   }
 
