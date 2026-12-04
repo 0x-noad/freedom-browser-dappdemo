@@ -72,6 +72,8 @@ test('a dApp that holds everything', async ({ g }) => {
   const page = await details(g, 'notes');
   await expect(page.locator('[data-test="wallet-account"]')).toBeVisible();
   await expect(page.locator('[data-test="swarm-feed"]')).toHaveCount(1);
+  // The feed identity's address, cut short: its feed's owner.
+  await expect(page.locator('[data-test="swarm-identity"]')).toContainText('0x5c1f…a953');
   // Auto-approve on for one permission.
   await set(page, '[data-test="cap-row-swarm:feeds"] [data-test="cap-auto"]', true);
   const full = `${NOTES_FULL} Its build carries a release note. Two visits: the first with its writes, the second, two and a half hours later, with a Safe value written twice, a write the Safe’s limit for one value stops and a publish refused at its prompt. Open freedom://dapps and click its tile; tick Auto-approve on “Create and update Feeds”.`;
@@ -90,7 +92,7 @@ test('a dApp that holds everything', async ({ g }) => {
       'providers/radicle.md §9.2',
     ],
     rows: [112, 113, 114, 131, 132, 133, 134, 135, 136],
-    note: 'The page is taller than its tab shows (1,200 × 712): the picture is the page whole. The Feed identity line reads “-” though the dApp has an identity (FEEDBACK row 164).',
+    note: 'The page is taller than its tab shows (1,200 × 712): the picture is the page whole.',
   });
 
   // Every visit open, and a permission's note.

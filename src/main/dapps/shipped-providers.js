@@ -173,6 +173,12 @@ function swarmDetails(key) {
         ? (state.identities || []).find((i) => i.id === state.activeIdentityId) || null
         : null;
       const feeds = Object.entries(fs.getAllFeeds(key));
+      // A stored identity is its mode and key index, not its address: that is
+      // derived from the vault. A feed keeps its owner's address, so a feed
+      // of the active identity gives it while the vault is locked.
+      const ownedFeed = active
+        ? feeds.find(([, f]) => f.identityId === active.id && f.owner)
+        : null;
       let history;
       try {
         const ph = require('../swarm/publish-history');
@@ -188,7 +194,7 @@ function swarmDetails(key) {
               id: active.id,
               mode: active.mode || state.identityMode || null,
               label: active.label || null,
-              address: active.address || active.owner || null,
+              address: ownedFeed ? ownedFeed[1].owner : null,
             }
           : null,
         feeds: feeds.map(([name, f]) => ({
@@ -210,6 +216,21 @@ function swarmDetails(key) {
     },
     { connected: false, feeds: [], publishHistory: [] }
   );
+}
+
+/**
+ * The address of the dapp's active feed identity, derived from the vault: for
+ * an identity with no feed yet. Null while the vault is locked.
+ */
+async function swarmIdentityAddress(key) {
+  try {
+    const state = await feedStore().getOriginIdentityStateWithOwners(key);
+    const active = (state?.identities || []).find((i) => i.id === state.activeIdentityId);
+    return active?.owner || null;
+  } catch {
+    // Locked: the feed store cannot derive it.
+    return null;
+  }
 }
 
 function radicleDetails(key) {
@@ -253,6 +274,7 @@ module.exports = {
   walletAccount,
   disconnectWallet,
   swarmDetails,
+  swarmIdentityAddress,
   radicleDetails,
   providerStatuses,
   isKnownCapability,

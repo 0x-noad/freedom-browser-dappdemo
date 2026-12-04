@@ -749,7 +749,11 @@ stage 3 section above, this is what the page does now.
   drawn from do not depend on the lock, and it measures the same locked and
   unlocked.
 - **Swarm**: a missing **Feed identity** reads `-` (its mode is in the row's
-  title). No fold: a terminal box (`swarm-term`) with a line per feed, `feed
+  title). The feed store keeps an identity as a mode and a key index, not an
+  address: `shipped.swarmDetails` takes the address from a feed the identity
+  owns (stored, so it shows while the vault is locked), and where it has no
+  feed yet `dapps:get` asks `shipped.swarmIdentityAddress`, which derives it
+  from the vault and gives nothing while that is locked. No fold: a terminal box (`swarm-term`) with a line per feed, `feed
   <name> · index <n> · updated <time>` (the name a link to its `bzz://`
   reference), then a line per publish, `<reference> <size> · <time>` and its
   status when not completed (the reference a link to `bzz://<reference>/`).

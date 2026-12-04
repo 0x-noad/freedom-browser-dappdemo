@@ -4368,3 +4368,40 @@ describe('freedom://files after the hands-on pass (2026-11-30): the repositories
     });
   });
 });
+
+describe('the Swarm tile’s Feed identity (providers/swarm.md §9.2)', () => {
+  const swarmDetails = shipped.swarmDetails;
+  afterEach(() => {
+    shipped.swarmDetails = swarmDetails;
+    delete shipped.swarmIdentityAddress;
+  });
+  const identity = { id: 'app-scoped:0', mode: 'app-scoped', label: null, address: null };
+  const withIdentity = (address) => {
+    shipped.swarmDetails = () => ({
+      connected: true,
+      feeds: [],
+      publishHistory: [],
+      identity: { ...identity, address },
+    });
+  };
+  const identityOf = async () =>
+    (await handlers['dapps:get']({}, KEY)).sections.find((s) => s.id === 'swarm').swarm.identity;
+
+  test('an identity no feed gave an address is asked of the vault; one that has it is left', async () => {
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    withIdentity(null);
+    shipped.swarmIdentityAddress = jest.fn(async () => '0xabc');
+    expect(await identityOf()).toEqual({ ...identity, address: '0xabc' });
+    expect(shipped.swarmIdentityAddress).toHaveBeenCalledWith(KEY);
+    // The vault locked: no address, and the line reads “-”.
+    shipped.swarmIdentityAddress = jest.fn(async () => null);
+    expect((await identityOf()).address).toBeNull();
+    // A feed of the identity gave it: the vault is not asked.
+    withIdentity('0xfeed');
+    shipped.swarmIdentityAddress.mockClear();
+    expect((await identityOf()).address).toBe('0xfeed');
+    expect(shipped.swarmIdentityAddress).not.toHaveBeenCalled();
+  });
+});

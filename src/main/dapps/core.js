@@ -3621,6 +3621,11 @@ function registerDappsIpc(deps = {}) {
       const d = detailsFor(key);
       // The Wallet tile names the account and the chain (§6.14); the wallet's own records say which.
       if (d?.wallet && shipped.walletAccount) d.wallet = (await shipped.walletAccount(key)) || d.wallet;
+      // The Swarm tile's Feed identity: no feed of the identity gave its address, so the vault derives it.
+      const feedIdentity = d?.sections?.find((s) => s.id === 'swarm')?.swarm?.identity;
+      if (feedIdentity && !feedIdentity.address && shipped.swarmIdentityAddress) {
+        feedIdentity.address = await shipped.swarmIdentityAddress(key);
+      }
       return d;
     },
     null

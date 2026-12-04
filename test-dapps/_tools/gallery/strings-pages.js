@@ -697,7 +697,7 @@ const details = [
     'details.none',
     '-',
     DAPPS,
-    'a value there is none of: Feed identity with no identity, Seeded with no repository, the size of a publish whose size is unknown',
+    'a value there is none of: Feed identity with no identity (or with one that has no feed yet, while the vault is locked), Seeded with no repository, the size of a publish whose size is unknown',
     ['swarm-identity', 'radicle-seeded', 'swarm-publish.dlog-dim'],
     { composed: true }
   ),
