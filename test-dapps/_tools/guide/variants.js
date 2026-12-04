@@ -22,10 +22,10 @@ const SECOND_KEY = seed('freedom-dapp-guide:second key');
 const THIRD_KEY = seed('freedom-dapp-guide:third key');
 
 // SPEC §4.2, §5.3: the author's note on a build. Version 2.0.0 carries one
-// with an address, so its update notice shows “From the author”; a build
-// under another key, or under none, carries one too, for the signing-key
-// warning's “From the new signer” and “From the new build”. Version 1.1.0
-// has none: the notice without the block.
+// with an address, so its update notice shows the row “Release notes:”
+// with its link “More from the author”; a build under another key, or
+// under none, carries one too, which the signing-key warning does not
+// show. Version 1.1.0 has none: the notice without the row.
 const NOTE_V2 = {
   text: 'Version 2 reads your shared files.\nNothing you saved before is changed.',
   url: 'https://example.org/releases/2.0.0',

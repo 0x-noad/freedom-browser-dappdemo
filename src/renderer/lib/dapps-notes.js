@@ -96,6 +96,7 @@ export function standingNote(id, content) {
   const x = document.createElement('button');
   x.type = 'button';
   x.className = 'dapps-note-dismiss';
+  x.dataset.test = 'dapps-note-dismiss';
   x.setAttribute('aria-label', 'Dismiss this message');
   x.title = 'Dismiss';
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

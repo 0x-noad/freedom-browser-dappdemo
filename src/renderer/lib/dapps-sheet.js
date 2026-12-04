@@ -174,9 +174,10 @@ let noteSeq = 0;
 
 /**
  * An (i) and the blue note it opens. The caller places both: the button
- * beside its line, the note close under it.
+ * beside its line, the note close under it. `test` names the button for a
+ * test or a description.
  */
-export function infoPair(text, label) {
+export function infoPair(text, label, test = null) {
   const note = el('p', 'dapps-note dapps-note-inline');
   if (typeof text === 'string') note.append(...richText(text));
   else note.append(...[].concat(text));
@@ -187,6 +188,7 @@ export function infoPair(text, label) {
   button.setAttribute('aria-label', label);
   button.setAttribute('aria-controls', note.id);
   button.setAttribute('aria-expanded', 'false');
+  if (test) button.dataset.test = test;
   button.addEventListener('click', () => {
     const on = button.getAttribute('aria-expanded') !== 'true';
     button.setAttribute('aria-expanded', String(on));
@@ -243,7 +245,9 @@ export function permRow(row, { gone = false, why = true } = {}) {
     wrap.appendChild(text);
     return wrap;
   }
-  const info = row.disclosure ? infoPair(row.disclosure, 'About this permission') : null;
+  const info = row.disclosure
+    ? infoPair(row.disclosure, 'About this permission', `dapp-sheet-info-${row.id}`)
+    : null;
   // The manifest's capability name stands for a row this host has no words for.
   const label = el(row.other ? 'code' : 'span', 'dapps-perm-label');
   // The (i) stays on the line of the last word it follows.
@@ -308,28 +312,42 @@ export function readToggles(container) {
 
 /**
  * The bordered label and value table of a notice or a prompt. A row is
- * `{ label, value, mono, sub, info, infoLabel, infoOn, test }`: `value` a
- * string or a node; `sub` a muted line in italics under the value; `info`
- * the text its (i) opens, inside the row it explains; `infoOn` says which
- * side carries the (i) (`label`, the default, or `value`). The Action row's
- * value is set in bold, apart from the facts under it.
+ * `{ label, value, mono, sub, info, infoLabel, infoOn, infoTest, test }`:
+ * `value` a string or a node; `sub` a muted line in italics under the value;
+ * `info` the text its (i) opens, inside the row it explains; `infoOn` says
+ * which side carries the (i) (`label`, the default, or `value`) and
+ * `infoTest` names it. The Action row's value is set in bold, apart from the
+ * facts under it. A row with `block` (a node) in place of `value` is one tall
+ * row: its label on a line of its own and the block under it, the table wide.
  */
 export function kvTable(rows, { test } = {}) {
   const table = el('div', 'dapps-kv');
   if (test) table.dataset.test = test;
   for (const row of rows) {
-    if (!row || row.value === undefined || row.value === null || row.value === '') continue;
+    if (!row) continue;
+    const empty = row.value === undefined || row.value === null || row.value === '';
+    if (empty && !row.block) continue;
     const line = el('div', 'dapps-kv-row');
     if (row.label === 'Action') line.classList.add('action');
     if (row.test) line.dataset.test = row.test;
     const label = el('span', 'dapps-kv-label');
     if (row.label instanceof Node) label.appendChild(row.label);
     else label.appendChild(el('span', row.monoLabel ? 'dapps-mono' : null, row.label));
+    if (row.block) {
+      line.classList.add('block');
+      line.append(label, row.block);
+      table.appendChild(line);
+      continue;
+    }
     const value = el('span', 'dapps-kv-value');
     if (row.value instanceof Node) value.appendChild(row.value);
     else value.appendChild(el('span', row.mono ? 'dapps-mono' : null, row.value));
     const pair = row.info
-      ? infoPair(row.info, row.infoLabel || `About ${String(row.label).toLowerCase()}`)
+      ? infoPair(
+          row.info,
+          row.infoLabel || `About ${String(row.label).toLowerCase()}`,
+          row.infoTest || null
+        )
       : null;
     if (pair) (row.infoOn === 'value' ? value : label).appendChild(pair.button);
     if (row.sub) {
@@ -389,66 +407,34 @@ export function contentBlock(title, content, { caption = null, test } = {}) {
   return out;
 }
 
-// A release note is shown whole up to this much; a longer one, or one of
-// more lines, is cut behind **Show more** (SPEC §5.3 allows it), so an
-// author's 500 characters of line breaks cannot push the notice's own rows
-// out of sight.
-const NOTE_LINES = 6;
-const NOTE_CHARS = 280;
-
-/** The opening of a long note, or null when the note is shown whole. */
-function noteOpening(text) {
-  const lines = text.split('\n');
-  let opening = lines.slice(0, NOTE_LINES).join('\n');
-  if (opening.length > NOTE_CHARS) opening = opening.slice(0, NOTE_CHARS);
-  return opening.length < text.length ? opening.trimEnd() : null;
-}
-
 /**
- * A build's release note (SPEC §5.3, §5.7): the host's heading; the author's
- * own words as plain text with their line breaks, never as markup and with
- * no address in them made a link (§11 N12); the note's address in full,
- * which opens a tab on a click and not before; and the host's own line
- * after them, when the notice has one. `note` is `{ heading, text, url?,
- * caution? }`; `onOpen(url)` opens the address.
+ * A build's release note (SPEC §5.3), as the block of its row in the update
+ * notice's table: the author's own words as plain text with their line
+ * breaks, never as markup and with no address in them made a link (§11
+ * N12), shown whole (a note is 500 characters at most; the stylesheet gives
+ * one of many lines a scroll of its own, so line breaks cannot push the
+ * notice's rows out of sight); and, at the bottom, the host's link to the
+ * note's address, which opens a tab on a click and not before and names the
+ * address in its tooltip. `note` is `{ text, url?, more? }`, `more` the
+ * link's words; `onOpen(url)` opens the address.
  */
 export function releaseNote(note, { onOpen } = {}) {
   const box = el('div', 'dapps-release');
   box.dataset.test = 'dapp-release-note';
-  const words = el('p', 'dapps-release-text dapps-author-text');
+  const words = el('p', 'dapps-release-text dapps-author-text', note.text);
   words.dataset.test = 'dapp-release-note-text';
   words.title = 'The dApp’s own words';
-  const opening = noteOpening(note.text);
-  words.textContent = opening === null ? note.text : `${opening}…`;
   box.appendChild(words);
-  if (opening !== null) {
-    const more = el('button', 'dapps-release-more', 'Show more');
-    more.type = 'button';
-    more.dataset.test = 'dapp-release-note-more';
-    more.setAttribute('aria-expanded', 'false');
-    more.addEventListener('click', () => {
-      const open = more.getAttribute('aria-expanded') !== 'true';
-      more.setAttribute('aria-expanded', String(open));
-      words.textContent = open ? note.text : `${opening}…`;
-      more.textContent = open ? 'Show less' : 'Show more';
-    });
-    box.appendChild(more);
-  }
   if (note.url) {
     const link = el('button', 'dapps-release-url');
     link.type = 'button';
     link.dataset.test = 'dapp-release-note-url';
-    link.title = 'Opens in a new tab';
-    link.append(el('span', null, note.url), icon(ICONS.newTab));
+    link.title = note.url;
+    link.append(el('span', null, note.more), icon(ICONS.newTab));
     link.addEventListener('click', () => onOpen?.(note.url));
     box.appendChild(link);
   }
-  if (note.caution) {
-    const caution = el('p', 'dapps-release-caution', note.caution);
-    caution.dataset.test = 'dapp-release-note-caution';
-    box.appendChild(caution);
-  }
-  return [listHeading(note.heading), box];
+  return box;
 }
 
 /**
@@ -525,7 +511,8 @@ export function removeTable(rows, { format }) {
   const action = el('div', 'dapps-kv-row action');
   const about = infoPair(
     'Private files and Safe entries are deleted by default; choose what else to delete from below.',
-    'About this action'
+    'About this action',
+    'dapp-remove-info'
   );
   const value = el('span', 'dapps-kv-value', 'Delete dApp & data');
   value.appendChild(about.button);

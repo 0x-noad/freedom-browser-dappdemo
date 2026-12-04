@@ -317,9 +317,12 @@ describe('the parts of a dApps sheet', () => {
     const one = warnBox('Deleted data cannot be recovered.');
     expect(one.dataset.kind).toBe('amber');
     expect(one.querySelectorAll('svg')).toHaveLength(1);
-    const two = warnBox(['This dApp is not signed by its author.', 'Requires Freedom Browser v0.8.8^'], {
-      kind: 'red',
-    });
+    const two = warnBox(
+      ['This dApp is not signed by its author.', 'Requires Freedom Browser v0.8.8^'],
+      {
+        kind: 'red',
+      }
+    );
     expect(two.dataset.kind).toBe('red');
     expect(two.querySelectorAll('.dapps-warn-line').map((l) => l.textContent)).toEqual([
       'This dApp is not signed by its author.',
@@ -455,14 +458,13 @@ describe('the parts of a dApps sheet', () => {
 
 describe('a build’s release note (SPEC §5.3, §5.7)', () => {
   const draw = (note, opts) => {
-    const [heading, box] = releaseNote(note, opts);
-    return { heading, box, one: (test) => box.querySelector(`[data-test="${test}"]`) };
+    const box = releaseNote(note, opts);
+    return { box, one: (test) => box.querySelector(`[data-test="${test}"]`) };
   };
 
-  test('the host’s heading, then the author’s words as plain text with their line breaks', () => {
+  test('the author’s words as plain text with their line breaks', () => {
     const text = 'Fixes the export.\nSee <b>https://example.org</b> for more.';
-    const { heading, box, one } = draw({ heading: 'From the author', text });
-    expect(heading.textContent).toBe('From the author');
+    const { box, one } = draw({ more: 'More from the author', text });
     const words = one('dapp-release-note-text');
     // Plain text: one text node, nothing read as markup, no address made a link.
     expect(words.textContent).toBe(text);
@@ -471,59 +473,47 @@ describe('a build’s release note (SPEC §5.3, §5.7)', () => {
     expect(box.querySelectorAll('a')).toEqual([]);
     // No address, no cut, no line of the host's: nothing else in the box.
     expect(box.querySelectorAll('button')).toEqual([]);
-    expect(one('dapp-release-note-caution')).toBeNull();
+    expect(box.children).toEqual([words]);
   });
 
-  test('the address is shown in full and opens on a click, not before', () => {
+  test('the link to the address is the host’s words; it names the address and opens it on a click, not before', () => {
     const url = `https://example.org/${'release-notes/'.repeat(12)}2`;
     const onOpen = jest.fn();
-    const { one } = draw({ heading: 'From the author', text: 'Notes.', url }, { onOpen });
+    const { box, one } = draw({ more: 'More from the author', text: 'Notes.', url }, { onOpen });
     const link = one('dapp-release-note-url');
-    expect(link.textContent).toBe(url);
+    expect(link.textContent).toBe('More from the author');
+    expect(link.title).toBe(url);
+    // At the bottom of the block.
+    expect(box.children[box.children.length - 1]).toBe(link);
     expect(onOpen).not.toHaveBeenCalled();
     link.click();
     expect(onOpen.mock.calls).toEqual([[url]]);
   });
 
-  test('on the signing-key warning the host’s own line follows the note', () => {
-    const { heading, box, one } = draw({
-      heading: 'From the new signer',
-      text: 'We rotated our key.',
-      caution: 'Freedom cannot confirm this is the same author.',
-    });
-    expect(heading.textContent).toBe('From the new signer');
-    expect(box.children.map((c) => c.dataset.test)).toEqual([
+  test('a long note, or one of many lines, is shown whole, with its link', () => {
+    const long = 'x'.repeat(500);
+    const a = draw({ more: 'More from the author', text: long, url: 'https://example.org/n' });
+    expect(a.one('dapp-release-note-text').textContent).toBe(long);
+    expect(a.box.children.map((c) => c.dataset.test)).toEqual([
       'dapp-release-note-text',
-      'dapp-release-note-caution',
+      'dapp-release-note-url',
     ]);
-    expect(one('dapp-release-note-caution').textContent).toBe(
-      'Freedom cannot confirm this is the same author.'
-    );
-    // The host's line is not set as the author's words.
-    expect(one('dapp-release-note-caution').classList.contains('dapps-author-text')).toBe(false);
+    const tall = Array.from({ length: 250 }, (_, n) => `${n}`).join('\n');
+    const b = draw({ more: 'More from the author', text: tall });
+    expect(b.one('dapp-release-note-text').textContent).toBe(tall);
+    expect(b.box.querySelectorAll('button')).toEqual([]);
   });
 
-  test('a long note, or one of many lines, is cut behind Show more', () => {
-    const long = 'x'.repeat(500);
-    const a = draw({ heading: 'From the author', text: long });
-    const words = a.one('dapp-release-note-text');
-    const more = a.one('dapp-release-note-more');
-    expect(words.textContent).toBe(`${'x'.repeat(280)}…`);
-    expect([more.textContent, more.getAttribute('aria-expanded')]).toEqual(['Show more', 'false']);
-    more.click();
-    expect(words.textContent).toBe(long);
-    expect([more.textContent, more.getAttribute('aria-expanded')]).toEqual(['Show less', 'true']);
-    more.click();
-    expect(words.textContent).toBe(`${'x'.repeat(280)}…`);
-
-    // 250 line breaks cannot push the notice's rows away: six lines are shown.
-    const tall = Array.from({ length: 250 }, (_, n) => `${n}`).join('\n');
-    const b = draw({ heading: 'From the author', text: tall });
-    expect(b.one('dapp-release-note-text').textContent).toBe('0\n1\n2\n3\n4\n5…');
-
-    // Six lines and 280 characters are shown whole.
-    const six = draw({ heading: 'From the author', text: 'a\nb\nc\nd\ne\nf' });
-    expect(six.one('dapp-release-note-more')).toBeNull();
-    expect(draw({ heading: 'From the author', text: 'y'.repeat(280) }).one('dapp-release-note-more')).toBeNull();
+  test('in a table it is one tall row: the label, then the block', () => {
+    const box = releaseNote({ more: 'More from the author', text: 'Notes.' });
+    const [table] = kvTable([
+      { label: 'Version', value: '1 → 2' },
+      { label: 'Release notes:', block: box, test: 'dapp-notice-release-note' },
+    ]);
+    const row = table.querySelector('[data-test="dapp-notice-release-note"]');
+    expect(row.classList.contains('block')).toBe(true);
+    expect(row.children[0].textContent).toBe('Release notes:');
+    expect(row.children[1]).toBe(box);
+    expect(table.children[table.children.length - 1]).toBe(row);
   });
 });

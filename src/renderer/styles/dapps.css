@@ -1084,10 +1084,13 @@ button.dapps-tile:hover {
   margin-bottom: 10px;
 }
 
-/* A build's release note on an update notice or a signing-key warning: the
-   author's words behind the same bar as the description, their line breaks
-   kept; the note's address in full under them, and then the host's own
-   line, upright and in the text's ink, apart from the author's. */
+/* A build's release note on an update notice, the block of its row in the
+   facts: the author's words behind the same bar as the description, their
+   line breaks kept, shown whole; and at the bottom of the row the host's
+   link to the note's address. Five hundred characters of prose fill about
+   fourteen lines here; a note of more lines than that (it can be little
+   but line breaks) scrolls inside its block, so the rows under it stay
+   where they are. */
 .dapps-release {
   display: flex;
   flex-direction: column;
@@ -1096,8 +1099,13 @@ button.dapps-tile:hover {
 }
 
 .dapps-release-text {
+  box-sizing: border-box;
+  align-self: stretch;
+  max-height: calc(14 * 1.5em + 4px);
   margin: 0;
   padding: 2px 0 2px 10px;
+  overflow-y: auto;
+  scrollbar-width: thin;
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -1106,48 +1114,29 @@ button.dapps-tile:hover {
   border-left: 3px solid var(--dapp-quote-bar);
 }
 
-.dapps-release-more,
 .dapps-release-url {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
   padding: 0;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--accent);
+  text-align: left;
   background: none;
   border: 0;
   cursor: pointer;
 }
 
-.dapps-release-more {
-  margin-left: 13px;
-}
-
-.dapps-release-more:hover,
 .dapps-release-url:hover span {
   text-decoration: underline;
-}
-
-.dapps-release-url {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 4px;
-  margin-left: 13px;
-  font-family: var(--font-mono);
-  text-align: left;
-  overflow-wrap: anywhere;
 }
 
 .dapps-release-url svg {
   width: 12px;
   height: 12px;
-  margin-top: 2px;
   flex-shrink: 0;
-}
-
-.dapps-release-caution {
-  margin: 2px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text);
 }
 
 /* A provider's tag: its icon and name, in the provider's colour. */
@@ -1390,6 +1379,17 @@ button.dapps-tile:hover {
   font-size: 12px;
   background: color-mix(in srgb, var(--text) 10%, transparent);
   border-radius: 3px;
+}
+
+/* One tall row: its label on a line of its own, its block under it. */
+.dapps-kv-row.block {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.dapps-kv-row.block .dapps-kv-label {
+  max-width: none;
 }
 
 .dapps-kv-row + .dapps-kv-row {

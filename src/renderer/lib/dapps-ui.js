@@ -561,10 +561,11 @@ async function copyWithFeedback(button, text, restTitle) {
   }
 }
 
-/** A small icon-only copy button for a value shown shortened. */
-function copyButton(text, label) {
+/** A small icon-only copy button for a value shown shortened; `test` names it. */
+function copyButton(text, label, test) {
   const b = el('button', 'dapps-iconbtn');
   b.type = 'button';
+  b.dataset.test = test;
   b.setAttribute('aria-label', label);
   b.title = label;
   b.appendChild(icon(ICONS.copy));
@@ -722,7 +723,8 @@ function showStoragePrompt(prompt) {
   fillHeader(model, { title: words.title, sub: words.line });
   const total = infoPair(
     fillWords(words.headingInfo, { cap: compactBytes(model.cap) }),
-    'About total storage'
+    'About total storage',
+    'dapp-storage-info'
   );
   let chosen = null;
   const slider = allowanceSlider({
@@ -1022,6 +1024,7 @@ function showCustodyWrite(prompt) {
         info: words.info,
         infoOn: 'value',
         infoLabel: 'What this prompt shows',
+        infoTest: 'dapp-custody-action-info',
       },
       ...words.rows.map((label) => ({ label, ...CUSTODY_ROWS[label]?.(write, words) })),
       auto
@@ -1030,6 +1033,7 @@ function showCustodyWrite(prompt) {
             value: auto.wrap,
             info: write.autoApproveInfo,
             infoLabel: 'About auto-approve',
+            infoTest: 'dapp-custody-auto-info',
             test: 'dapp-custody-auto-row',
           }
         : null,
@@ -1071,6 +1075,7 @@ function showCustodySafeRead(prompt) {
           info: words.info,
           infoOn: 'value',
           infoLabel: 'How long the answer holds',
+          infoTest: 'dapp-custody-action-info',
         },
       ],
       { test: 'dapp-custody-read' }
@@ -1099,7 +1104,10 @@ function factValue(fact) {
   const text = el('span', 'dapps-mono', `${fact.value.slice(0, 6)}…${fact.value.slice(-4)}`);
   text.title = fact.value;
   wrap.dataset.test = 'dapp-percall-short';
-  wrap.append(text, copyButton(fact.value, `Copy the ${String(fact.label).toLowerCase()}`));
+  wrap.append(
+    text,
+    copyButton(fact.value, `Copy the ${String(fact.label).toLowerCase()}`, 'dapp-percall-copy')
+  );
   return wrap;
 }
 
@@ -1123,6 +1131,7 @@ function showPerCall(prompt) {
         info: call.info || null,
         infoOn: 'value',
         infoLabel: 'About this action',
+        infoTest: 'dapp-percall-action-info',
       },
       ...(call.facts || []).map((f) => ({ label: f.label, value: factValue(f), mono: f.mono })),
       auto
@@ -1131,6 +1140,7 @@ function showPerCall(prompt) {
             value: auto.wrap,
             info: call.autoApproveInfo,
             infoLabel: 'About auto-approve',
+            infoTest: 'dapp-percall-auto-info',
             test: 'dapp-percall-auto-row',
           }
         : null,
@@ -1256,15 +1266,15 @@ function buildRow(model) {
   if (!from && !to) return null;
   const build = el('span', 'dapps-copyv');
   build.appendChild(el('span', 'dapps-mono', to ? shortReference(to, { bare: true }) : 'unknown'));
-  if (to) build.appendChild(copyButton(to, 'Copy build'));
+  if (to) build.appendChild(copyButton(to, 'Copy build', 'dapp-notice-build-copy'));
   const row = { label: 'Build', value: build };
   if (!from) return row;
   const was = [
     document.createTextNode('Was '),
     el('code', null, shortReference(from)),
-    copyButton(from, 'Copy previous build'),
+    copyButton(from, 'Copy previous build', 'dapp-notice-build-was-copy'),
   ];
-  return { ...row, info: was, infoLabel: 'About the build' };
+  return { ...row, info: was, infoLabel: 'About the build', infoTest: 'dapp-notice-build-info' };
 }
 
 /**
@@ -1284,21 +1294,27 @@ function updateFacts(model, { action = 'Update dApp', signing = null, more = [] 
       signing ? { label: 'Signing', value: signing, test: 'dapp-notice-signing' } : null,
       buildRow(model),
       ...more,
+      releaseNoteRow(model),
     ],
     { test: 'dapp-notice-facts' }
   );
 }
 
 /**
- * §5.3, §5.7: the new build's release note, when the notice has one: the
- * author's words under the host's heading. Its address opens a tab of its
- * own on a click; the notice is still unanswered on the dApp's tab.
+ * §5.3: the new build's release note, when the notice has one (the
+ * signing-key warning never has): the last row of the facts, one tall row
+ * with the author's words under its label. Its link opens a tab of its own on a click; the notice is still
+ * unanswered on the dApp's tab.
  */
-function releaseNoteBlock(model) {
-  if (!model.releaseNote) return [];
-  return releaseNote(model.releaseNote, {
-    onOpen: (url) => openInNewTabWithTarget(url, null),
-  });
+function releaseNoteRow(model) {
+  if (!model.releaseNote) return null;
+  return {
+    label: 'Release notes:',
+    test: 'dapp-notice-release-note',
+    block: releaseNote(model.releaseNote, {
+      onOpen: (url) => openInNewTabWithTarget(url, null),
+    }),
+  };
 }
 
 /** §5.3: the update notice. What changed, what the new build asks for, what it gave up. */
@@ -1314,8 +1330,6 @@ function showUpdateNotice(key, model) {
       // §5.5: a changed scope resets that capability's always-allow.
       more: [model.autoApproveOff?.length ? { label: 'Auto-approve', value: 'turned off' } : null],
     }),
-    // After the versions and before the rows the new build asks for.
-    ...releaseNoteBlock(model),
     ...(model.addedRows.length
       ? permList('requested', 'Requested permissions', model.addedRows)
       : []),
@@ -1401,10 +1415,8 @@ function showKeyChangeNotice(key, model) {
       { kind: 'red', test: 'dapp-notice-key-change' }
     ),
     // The new key was not endorsed by the previous one: not signed as this dApp.
+    // The new build's release note is not shown: main sends none.
     ...updateFacts(model, { signing: signingValue('New key, un-signed', 'cross') }),
-    // Beneath the host's own warning, never above it, and under the host's
-    // caution: these are the new signer's words, not the known author's.
-    ...releaseNoteBlock(model),
     ...(model.revokedRows?.length
       ? permList('revoked', 'Revoked permissions', model.revokedRows, { gone: true })
       : []),
@@ -1574,7 +1586,11 @@ export function initDappsUi() {
   // Back on the sheet header dismisses the view only; the request waits and
   // the indicator brings it back. The unlock prompt and the Remove dApp
   // sheet have nothing to come back to: Back is their Cancel.
-  document.getElementById('dapp-sheet-back')?.addEventListener('click', () => {
+  // The header is the sidebar's own (subscreen-header.js): its Back gets the
+  // sheet's name for a test or a description here.
+  const back = document.getElementById('dapp-sheet-back');
+  if (back) back.dataset.test = 'dapp-sheet-back';
+  back?.addEventListener('click', () => {
     const quiet = !notice?.shown && currentPrompt ? BACK_ANSWERS[currentPrompt.kind] : null;
     if (quiet) {
       answer(quiet);

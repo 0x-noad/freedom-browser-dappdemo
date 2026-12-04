@@ -1185,12 +1185,8 @@ function scopeFor(gov, id, answered) {
 // Update notices (§5.3–§5.7)
 // ---------------------------------------------------------------------------
 
-// §5.3, §5.7: the headings a build's release note is shown under, and the
-// host's own line after it on the signing-key warning.
-const NOTE_FROM_AUTHOR = 'From the author';
-const NOTE_FROM_SIGNER = 'From the new signer';
-const NOTE_FROM_BUILD = 'From the new build';
-const NOTE_NOT_CONFIRMED = 'Freedom cannot confirm this is the same author.';
+// §5.3: the words of the link to a release note's address.
+const NOTE_MORE_AUTHOR = 'More from the author';
 
 /** A manifest's release note as the host keeps and shows it: `{ text, url? }`, or null. */
 function releaseNoteOf(manifest) {
@@ -1203,10 +1199,12 @@ function releaseNoteOf(manifest) {
  * §5.3: a pending build's note, when it is new: its text differs from the
  * text of the note in the manifest the user last approved. A build with the
  * same note, or none, has nothing to show; neither has a build that cannot
- * be read (§5.6).
+ * be read (§5.6), nor one under another signing key or under none where
+ * there was one (§5.7): the host cannot say whose words those are, so the
+ * signing-key warning shows none.
  */
 function newReleaseNote(rec, pending) {
-  if (pending.kind !== 'update' && pending.kind !== 'key-change') return null;
+  if (pending.kind !== 'update') return null;
   const note = releaseNoteOf(pending.manifest);
   if (!note || note.text === releaseNoteOf(rec.manifest)?.text) return null;
   return note;
@@ -1252,15 +1250,9 @@ function pendingModel(key) {
     needsNewerHost: newer,
     minSpecVersion: p.manifest?.minSpecVersion || null,
     requires: newer ? requiresFreedomLine(p.manifest?.minSpecVersion) : null,
-    // §5.3: the author's words about this build, under the host's heading.
-    // §5.7: on the signing-key warning they are the new signer's (the new
-    // build's, when it is unsigned), and the host says so after them.
-    releaseNote: note && {
-      ...note,
-      heading:
-        p.kind === 'key-change' ? (p.publicKey ? NOTE_FROM_SIGNER : NOTE_FROM_BUILD) : NOTE_FROM_AUTHOR,
-      ...(p.kind === 'key-change' ? { caution: NOTE_NOT_CONFIRMED } : {}),
-    },
+    // §5.3: the author's words about this build; `more` is the host's link
+    // to the note's address.
+    releaseNote: note && { ...note, more: NOTE_MORE_AUTHOR },
     // §5.3: the rows the new build asks for start on, like every requested
     // row; the user switches off what they refuse before OK.
     addedRows: [

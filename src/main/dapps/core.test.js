@@ -2062,7 +2062,7 @@ describe('a build’s release note (§4.2, §5.3, §5.7, §6.12, §10.4)', () =>
   };
   const NOTE = { text: 'Fixes the export.\nYour notes are untouched.', url: 'https://example.org/notes/2' };
 
-  test('shown on the update notice under “From the author”, only when it is new; kept by the approval and shown on the details page', async () => {
+  test('shown on the update notice, its link “More from the author”, only when it is new; kept by the approval and shown on the details page', async () => {
     const guest = makeGuest(URL_CORE);
     await request(guest, 'dapp_getManifest');
     await addCore(guest, [{ id: 'files:own' }]);
@@ -2074,7 +2074,7 @@ describe('a build’s release note (§4.2, §5.3, §5.7, §6.12, §10.4)', () =>
     await recheck();
     expect(core.pendingModel(KEY)).toMatchObject({
       kind: 'update',
-      releaseNote: { heading: 'From the author', ...NOTE },
+      releaseNote: { more: 'More from the author', ...NOTE },
     });
     expect(core.pendingModel(KEY).releaseNote).not.toHaveProperty('caution');
     // Until it is approved the details page speaks for the approved build.
@@ -2103,7 +2103,7 @@ describe('a build’s release note (§4.2, §5.3, §5.7, §6.12, §10.4)', () =>
     serve({ ...manifestV1, version: '2.1.0', releaseNote: { text: 'Second thoughts.' } });
     await recheck();
     const alone = core.pendingModel(KEY);
-    expect(alone.releaseNote).toEqual({ heading: 'From the author', text: 'Second thoughts.' });
+    expect(alone.releaseNote).toEqual({ more: 'More from the author', text: 'Second thoughts.' });
     expect([alone.addedRows, alone.removed]).toEqual([[], []]);
     core.resolvePending(KEY, 'approve', []);
 
@@ -2115,27 +2115,21 @@ describe('a build’s release note (§4.2, §5.3, §5.7, §6.12, §10.4)', () =>
     expect((await handlers['dapps:get']({}, KEY)).releaseNote).toBeNull();
   });
 
-  test('on the signing-key warning it is the new signer’s, or the new build’s, and Freedom says it cannot confirm the author', async () => {
+  test('the signing-key warning shows no note for a build signed by another key', async () => {
     const seedA = crypto.randomBytes(32);
     serve(signManifest(manifestV1, seedA));
     const guest = makeGuest(URL_CORE);
     await request(guest, 'dapp_getManifest');
     await addCore(guest, [{ id: 'files:own' }]);
 
-    // Signed by another key, with a note.
+    // Signed by another key, with a note: the host cannot say whose words they are.
     serve(signManifest({ ...manifestV1, version: '2.0.0', releaseNote: NOTE }, crypto.randomBytes(32)));
     await recheck();
-    expect(core.pendingModel(KEY)).toMatchObject({
-      kind: 'key-change',
-      releaseNote: {
-        heading: 'From the new signer',
-        caution: 'Freedom cannot confirm this is the same author.',
-        ...NOTE,
-      },
-    });
-    // The note wins nothing: the two answers are the warning's own.
+    expect(core.pendingModel(KEY)).toMatchObject({ kind: 'key-change', releaseNote: null });
+    // The two answers are the warning's own.
     expect(core.resolvePending(KEY, 'approve', [])).toEqual({ ok: false });
     expect(dappsStore.get(KEY).pending.kind).toBe('key-change');
+
     expect(core.resolvePending(KEY, 'readd')).toMatchObject({ ok: true });
     // Re-added: the new build is the record, and its note is the approved build's.
     expect((await handlers['dapps:get']({}, KEY)).releaseNote).toEqual(NOTE);
@@ -2144,7 +2138,7 @@ describe('a build’s release note (§4.2, §5.3, §5.7, §6.12, §10.4)', () =>
     );
   });
 
-  test('a signed dApp whose new build is unsigned: “From the new build”', async () => {
+  test('a signed dApp whose new build is unsigned: the warning shows no note either', async () => {
     serve(signManifest(manifestV1, crypto.randomBytes(32)));
     const guest = makeGuest(URL_CORE);
     await request(guest, 'dapp_getManifest');
@@ -2154,11 +2148,7 @@ describe('a build’s release note (§4.2, §5.3, §5.7, §6.12, §10.4)', () =>
     expect(core.pendingModel(KEY)).toMatchObject({
       kind: 'key-change',
       signed: false,
-      releaseNote: {
-        heading: 'From the new build',
-        caution: 'Freedom cannot confirm this is the same author.',
-        text: 'We lost the key.',
-      },
+      releaseNote: null,
     });
   });
 

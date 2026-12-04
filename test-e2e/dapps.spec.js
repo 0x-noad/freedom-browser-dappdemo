@@ -341,18 +341,28 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('[data-test="dapp-notice-version"]')).toContainText(
         '1.0.0 → 1.1.0'
       );
-      // §5.3: the note is new, so it is shown under the host's heading, after
-      // the facts and before the rows the build asks for: the author's words
-      // as plain text with their line breaks, and the address in full.
+      // §5.3: the note is new, so it is shown: the last row of the facts,
+      // before the rows the build asks for. Under the row's label, the
+      // author's words as plain text with their line breaks; at the bottom
+      // of the row the host's link, which names the address in its tooltip.
       const noteBox = window.locator('[data-test="dapp-release-note"]');
-      await expect(noteBox.locator('xpath=preceding-sibling::*[1]')).toHaveText('From the author');
+      await expect(noteBox.locator('xpath=preceding-sibling::*[1]')).toHaveText('Release notes:');
+      await expect(
+        window.locator('[data-test="dapp-notice-facts"] > :last-child')
+      ).toHaveAttribute('data-test', 'dapp-notice-release-note');
       const noteText = noteBox.locator('[data-test="dapp-release-note-text"]');
       expect(await noteText.evaluate((n) => [n.textContent, n.childElementCount])).toEqual([
         note.text,
         0,
       ]);
       await expect(noteText).toHaveCSS('white-space', 'pre-wrap');
-      await expect(noteBox.locator('[data-test="dapp-release-note-url"]')).toHaveText(note.url);
+      const noteLink = noteBox.locator('[data-test="dapp-release-note-url"]');
+      await expect(noteLink).toHaveText('More from the author');
+      await expect(noteLink).toHaveAttribute('title', note.url);
+      await expect(noteBox.locator(':scope > :last-child')).toHaveAttribute(
+        'data-test',
+        'dapp-release-note-url'
+      );
       await expect(noteBox.locator('a')).toHaveCount(0);
       await expect(noteBox.locator('[data-test="dapp-release-note-caution"]')).toHaveCount(0);
       expect(
@@ -361,7 +371,7 @@ test.describe('window.dapp in the development realm', () => {
           const before = (a, b) =>
             Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
           return [
-            before(one('dapp-notice-facts'), one('dapp-release-note')),
+            one('dapp-notice-facts').contains(one('dapp-release-note')),
             before(one('dapp-release-note'), one('dapp-sheet-list-requested')),
           ];
         })
@@ -662,27 +672,11 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-bad svg')).toHaveCount(1);
       // The header agrees: a key the previous one did not endorse is unsigned.
       await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
-      // §5.7: the new build's note, beneath the host's warning and never
-      // above it, as the new signer's words, with the host's line after them.
-      const signerNote = window.locator('[data-test="dapp-release-note"]');
-      await expect(signerNote.locator('xpath=preceding-sibling::*[1]')).toHaveText(
-        'From the new signer'
-      );
-      await expect(signerNote.locator('[data-test="dapp-release-note-text"]')).toHaveText(
-        'We moved to a new signing key.'
-      );
-      await expect(signerNote.locator('[data-test="dapp-release-note-caution"]')).toHaveText(
-        'Freedom cannot confirm this is the same author.'
-      );
-      expect(
-        await window.evaluate(() => {
-          const one = (t) => document.querySelector(`[data-test="${t}"]`);
-          return Boolean(
-            one('dapp-notice-key-change').compareDocumentPosition(one('dapp-release-note')) &
-              Node.DOCUMENT_POSITION_FOLLOWING
-          );
-        })
-      ).toBe(true);
+      // The new build carries a release note. The warning shows none: the
+      // host cannot say whose words they are.
+      await expect(window.locator('[data-test="dapp-notice-facts"]')).toBeVisible();
+      await expect(window.locator('[data-test="dapp-release-note"]')).toHaveCount(0);
+      await expect(window.locator('[data-test="dapp-notice-release-note"]')).toHaveCount(0);
       // What the change withdrew, struck, with no toggle.
       const revoked = window.locator('[data-test="dapp-sheet-list-revoked"] .dapps-perm');
       await expect(revoked).toHaveCount(1);
