@@ -30,10 +30,10 @@ describe('the state colours and the state table (SPEC.md §10.1)', () => {
 
   test('thirteen states, in the order of the table, each with its colour and exact label', () => {
     expect(STATES.map((s) => [s.colour, s.id, s.label, s.action])).toEqual([
-      ['orange', 'identity-needed', 'Identity needed', 'create-identity'],
-      ['orange', 'locked', 'Locked', 'unlock'],
+      ['orange', 'identity-needed', 'Identity needed', null],
+      ['orange', 'locked', 'Locked', null],
       ['red', 'key-change', 'Signing key changed', 'review'],
-      ['red', 'error-reading', 'Error reading this dApp', null],
+      ['red', 'error-reading', 'Error reading this dApp', 'review'],
       ['red', 'update-freedom', 'Update Freedom', null],
       ['red', 'provider-unavailable', 'Provider unavailable', null],
       ['orange', 'action-required', 'Action required', 'show'],
@@ -50,17 +50,19 @@ describe('the state colours and the state table (SPEC.md §10.1)', () => {
     const cases = [
       [
         { dapp: true, identityExists: false },
+        // The pane shows its create identity screen in place of the banner: no helper, no action.
         'Identity needed',
         'orange',
-        'Create an identity to use dApps.',
-        'Create identity',
+        null,
+        null,
       ],
       [
         { ...CONNECTED, connected: false, sealed: true },
+        // The pane shows its unlock screen in place of the banner.
         'Locked',
         'orange',
-        'Unlock your identity to use dApps.',
-        'Unlock',
+        null,
+        null,
       ],
       [
         { ...CONNECTED, connected: false, pending: 'key-change' },
@@ -73,15 +75,15 @@ describe('the state colours and the state table (SPEC.md §10.1)', () => {
         { ...CONNECTED, connected: false, pending: 'missing' },
         'Error reading this dApp',
         'red',
-        null,
-        null,
+        'Review the update that failed.',
+        'Review',
       ],
       [
         { ...CONNECTED, connected: false, pending: 'invalid' },
         'Error reading this dApp',
         'red',
-        null,
-        null,
+        'Review the update that failed.',
+        'Review',
       ],
       [
         { ...CONNECTED, needsNewerHost: true, minSpecVersion: '2' },

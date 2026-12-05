@@ -1959,9 +1959,10 @@ test('files: the folders of the Swarm and Radicle nodes: what each holds now and
   await expect(nameText(named)).toHaveText('heartwood');
   await expect(nameText(repo(UNNAMED))).toHaveText(UNNAMED);
   await expect(nameText(repo(BY_HAND))).toHaveText('by-hand');
-  // The id is the row's tooltip either way.
-  await expect(named).toHaveAttribute('title', NAMED);
-  await expect(repo(UNNAMED)).toHaveAttribute('title', UNNAMED);
+  // The id is the name's tooltip either way, and not the row's.
+  await expect(nameText(named)).toHaveAttribute('title', NAMED);
+  await expect(nameText(repo(UNNAMED))).toHaveAttribute('title', UNNAMED);
+  await expect(named).not.toHaveAttribute('title', /.*/);
   const kind = named.locator('td').first().locator('.dp-ficon');
   await expect(kind).toHaveAttribute('data-kind', 'folder');
   await expect(kind).toHaveAttribute('aria-label', 'Repository');

@@ -74,7 +74,7 @@ test.describe('with a wallet vault', () => {
         'The Wallet tab’s Swarm Permissions for an added dApp: Managed in dApps and Open dApp details, in place of the switches, the identity and Disconnect',
       reach:
         'A profile with a wallet vault, unlocked. Add Small Press (files:own, swarm:publish, swarm:feeds) and keep its tab in front. On the sidebar’s Wallet tab click “Publishing via Swarm”.',
-      spec: ['SPEC §10.6', 'providers/swarm.md §4'],
+      spec: ['SPEC §10.6', 'providers/swarm.md §9.3'],
     });
     await window.locator('#swarm-perms-back').click();
     await expect(screen).toBeHidden();
@@ -161,7 +161,7 @@ test('Freedom Agent asks to add a file to the shared folder', async ({ g }) => {
       root: '#agent-composer-wrap',
       keep: ['#agent-composer-wrap'],
       own: ['agent-approval-action', 'agent-approval-origin', 'agent-approval-approve'],
-      spec: ['SPEC §9.3', 'providers/files.md §8.10'],
+      spec: ['SPEC §9.1', 'providers/files.md §9.4'],
       // The panel floats over the page at a height that is no whole number of pixels.
       fractional: true,
       // Outside the box's four rounded corners is the page it floats over

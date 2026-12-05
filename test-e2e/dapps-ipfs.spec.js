@@ -279,13 +279,14 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await navigate(window, url);
     await waitForGuest(electronApp, url);
     await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('4100 no_manifest');
-    // SPEC §10.1: red, with the exact label and neither helper line nor action.
+    // SPEC §10.1: red, with the exact label, its helper line and Review.
     await expect(window.locator('#dapps-banner-state')).toHaveText('Error reading this dApp');
     await expect(window.locator('#dapps-banner')).toHaveAttribute('data-colour', 'red');
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('data-colour', 'red');
     await expect(window.locator('#dapp-indicator')).toHaveAttribute('aria-label', 'Error reading this dApp');
-    await expect(window.locator('#dapps-banner-help')).toBeHidden();
-    await expect(window.locator('#dapps-banner-go')).toBeHidden();
+    await expect(window.locator('#dapps-banner-help')).toHaveText('Review the update that failed.');
+    await expect(window.locator('#dapps-banner-go')).toHaveAttribute('aria-label', 'Review');
+    await expect(window.locator('#dapps-banner-go')).toHaveAttribute('data-action', 'review');
     await navigate(window, 'freedom://dapps');
     const dappsPage = await pageFor(electronApp, '/pages/dapps.html');
     const dot = dappsPage.locator('[data-test="dapp-tile"] .dp-dot');
@@ -306,6 +307,15 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await window.locator('#dapp-indicator').click();
     await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
     await expect(window.locator('#dapp-sheet-title')).toHaveText('Update failed');
+    // Back leaves it unanswered; the banner's Review opens it again (§10.1).
+    await window.locator('[data-test="dapp-sheet-back"]').click();
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeHidden();
+    await expect(window.locator('#dapps-banner-go')).toBeVisible();
+    await window.locator('#dapps-banner-go').click();
+    await expect(window.locator('#sidebar-dapp-sheet')).toBeVisible({ timeout: 10000 });
+    await expect(window.locator('#dapp-sheet-title')).toHaveText('Update failed');
+    // The header shows the build the user last approved.
+    await expect(window.locator('[data-test="dapp-sheet-version"]')).toHaveText('v1.0.0');
     await expect(window.locator('[data-test="dapp-sheet-sub"]')).toHaveText(
       'has an update that can’t be read…'
     );

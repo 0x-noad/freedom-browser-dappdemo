@@ -140,6 +140,7 @@ const manifestV1 = {
 };
 
 let agentHolds = false;
+const holdListeners = [];
 let agentEpoch = 1;
 let tmpDir;
 let fetchResponses;
@@ -244,6 +245,10 @@ beforeEach(() => {
     core.registerDappsIpc({
       isPrivateWebContents: (wc) => wc?.isPrivate === true,
       isAgentPage: () => agentHolds,
+      onCustodyChanged: (fn) => {
+        holdListeners.push(fn);
+        return () => holdListeners.splice(holdListeners.indexOf(fn), 1);
+      },
       custodyEpoch: () => agentEpoch,
     });
 });
@@ -2524,33 +2529,70 @@ describe('the dapp activity log and the session log (SPEC.md §6.12)', () => {
     expect(first).toMatchObject({ by: 'user', actions: 1 });
     expect(relinquished()).toMatchObject([{ by: 'dapp', visit: first.id, visitBy: 'user' }]);
     expect(activity.dappActivity(KEY)[0]).toMatchObject({ by: 'user' });
-    // Held for part of it: once a call of it is answered under custody the
-    // visit is the Agent's, and what happened in it follows.
+    // The Agent takes hold of the tab: the user's visit ends there and
+    // another begins, the Agent's. No visit is both (§6.12).
     agentHolds = true;
     const write = request(guest, 'files_write', { name: 'a.txt', data: 'hello', type: 'text/plain' });
     await answerPrompt({ outcome: 'allow' });
     await write;
-    expect(rowsOf('visit')).toMatchObject([{ id: first.id, by: 'agent', actions: 2 }]);
-    expect(relinquished()).toMatchObject([{ visit: first.id, visitBy: 'agent' }]);
-    expect(activity.dappActivity(KEY)[0]).toMatchObject({ by: 'agent' });
-    // It opened in the user's hands, and is stored so.
-    expect(storedVisits()).toHaveLength(1);
-    expect(storedVisits()[0]).not.toHaveProperty('agent');
+    const second = rowsOf('visit').at(-1);
+    expect(second.id).not.toBe(first.id);
+    expect(rowsOf('visit')).toMatchObject([
+      { id: first.id, by: 'user', actions: 1, end: expect.any(Number) },
+      { id: second.id, by: 'agent', actions: 1, end: null },
+    ]);
+    // What happened in the user's visit stays the user's.
+    expect(relinquished()).toMatchObject([{ visit: first.id, visitBy: 'user' }]);
+    expect(activity.dappActivity(KEY).map((v) => v.by).sort()).toEqual(['agent', 'user']);
+    expect(storedVisits().map((v) => v.agent)).toEqual([undefined, true]);
 
     // Another document, opened on a tab the Agent holds: the visit keeps that
     // (`agent: true`), and is the Agent's before any call is answered.
     guest.emit('did-navigate');
     await request(guest, 'dapp_relinquish', { capabilities: ['files:own'] });
     const held = rowsOf('visit').at(-1);
-    expect(held.id).not.toBe(first.id);
+    expect(held.id).not.toBe(second.id);
     expect(held).toMatchObject({ by: 'agent', actions: 0 });
     expect(relinquished().at(-1)).toMatchObject({ by: 'dapp', visit: held.id, visitBy: 'agent' });
-    expect(storedVisits().map((v) => v.agent)).toEqual([undefined, true]);
-    // Released, and every call of it answered in the user's hands: the user's.
+    expect(storedVisits().map((v) => v.agent)).toEqual([undefined, true, true]);
+    // Released: the Agent's visit ends there, and the user's next call is in a visit of its own.
     agentHolds = false;
     await request(guest, 'safe_set', { key: 'k', json: '2' });
-    expect(rowsOf('visit').at(-1)).toMatchObject({ id: held.id, by: 'user', actions: 1 });
-    expect(relinquished().at(-1)).toMatchObject({ visit: held.id, visitBy: 'user' });
+    const after = rowsOf('visit').at(-1);
+    expect(after.id).not.toBe(held.id);
+    expect(after).toMatchObject({ by: 'user', actions: 1, end: null });
+    expect(rowsOf('visit').find((v) => v.id === held.id)).toMatchObject({
+      by: 'agent',
+      actions: 0,
+      end: expect.any(Number),
+    });
+    expect(relinquished().at(-1)).toMatchObject({ visit: held.id, visitBy: 'agent' });
+    expect(storedVisits().map((v) => v.agent)).toEqual([undefined, true, true, undefined]);
+  });
+
+  test('a hold that begins or ends splits the visit at that moment, with no call needed', async () => {
+    const guest = await add();
+    await request(guest, 'safe_set', { key: 'k', json: '1' });
+    const [first] = rowsOf('visit');
+    expect(holdListeners).toHaveLength(1);
+    agentHolds = true;
+    holdListeners[0](guest, true);
+    const [, second] = rowsOf('visit');
+    expect(rowsOf('visit')).toMatchObject([
+      { id: first.id, by: 'user', actions: 1, end: expect.any(Number) },
+      { by: 'agent', actions: 0, end: null },
+    ]);
+    agentHolds = false;
+    holdListeners[0](guest, false);
+    expect(rowsOf('visit')).toMatchObject([
+      { id: first.id, by: 'user' },
+      { id: second.id, by: 'agent', actions: 0, end: expect.any(Number) },
+      { by: 'user', actions: 0, end: null },
+    ]);
+    // Told of a tab that has no visit, or of nothing new: nothing changes.
+    holdListeners[0](guest, false);
+    holdListeners[0](makeGuest('https://elsewhere.example/'), true);
+    expect(rowsOf('visit')).toHaveLength(3);
   });
 
   test('a per-call prompt of a shipped provider that the user refused is reported by the chrome', async () => {
@@ -2810,7 +2852,8 @@ describe('the state of a tab, the two screens and the pane (SPEC.md §10.1, §10
       id: 'identity-needed',
       colour: 'orange',
       label: 'Identity needed',
-      action: 'create-identity',
+      helper: null,
+      action: null,
     });
     identityKeys._setForTests(OPEN_IDENTITY);
 
@@ -2914,9 +2957,9 @@ describe('the state of a tab, the two screens and the pane (SPEC.md §10.1, §10
       id: 'error-reading',
       colour: 'red',
       label: 'Error reading this dApp',
-      helper: null,
-      action: null,
-      actionLabel: null,
+      helper: 'Review the update that failed.',
+      action: 'review',
+      actionLabel: 'Review',
     });
     expect((await listRow()).state).toMatchObject({ id: 'error-reading', colour: 'red' });
 
@@ -2926,7 +2969,8 @@ describe('the state of a tab, the two screens and the pane (SPEC.md §10.1, §10
       id: 'locked',
       colour: 'orange',
       label: 'Locked',
-      action: 'unlock',
+      helper: null,
+      action: null,
     });
     // And with no identity at all, Identity needed comes first.
     identityKeys._setForTests({ exists: false, sealed: true, locked: true });
@@ -3401,6 +3445,43 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
     });
   });
 
+  test('the Agent’s two Auto-approve boxes say off before what takes `files:own` away: a revoke, a relinquishment, a signing-key change', async () => {
+    const { signManifest } = require('./manifest-signature');
+    const crypto = require('crypto');
+    const signingKey = crypto.randomBytes(32);
+    const tick = (auto) => handlers['dapps:set-agent-control']({ sender: guest.hostWebContents }, { key: KEY, on: true, auto });
+    const tail = (n) =>
+      rowsOf('change')
+        .slice(-n)
+        .map((r) => [r.event, r.detail?.what, r.detail?.on].filter((x) => x !== undefined));
+    serve(signManifest(manifestV1, signingKey));
+    await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
+    await tick('add');
+    await tick('copy');
+    // Revoked on the details page: both say off, then the revoke.
+    await handlers['dapps:revoke']({ sender: guest.hostWebContents }, { key: KEY, ids: ['files:own'] });
+    expect(tail(3)).toEqual([
+      ['agent-auto-approve', 'add', false],
+      ['agent-auto-approve', 'copy', false],
+      ['capability-revoked'],
+    ]);
+    // Another permission revoked takes neither with it.
+    await addCore(guest, [{ id: 'files:own' }, { id: 'swarm:publish' }]);
+    await tick('copy');
+    await handlers['dapps:revoke']({ sender: guest.hostWebContents }, { key: KEY, ids: ['swarm:publish'] });
+    expect(tail(2)).toEqual([['agent-auto-approve', 'copy', true], ['capability-revoked']]);
+    // Given up by the dapp: the one that was on says off first.
+    await request(guest, 'dapp_relinquish', { capabilities: ['files:own'] });
+    expect(tail(2)).toEqual([['agent-auto-approve', 'copy', false], ['capability-relinquished']]);
+    // A signing-key change withdraws every grant: the box says off before the notice's line.
+    await addCore(guest, [{ id: 'files:own' }]);
+    await tick('add');
+    serve(signManifest({ ...manifestV1, version: '1.5.0' }, crypto.randomBytes(32)));
+    await check();
+    expect(dappsStore.get(KEY).pending.kind).toBe('key-change');
+    expect(tail(2)).toEqual([['agent-auto-approve', 'add', false], ['notice-raised']]);
+  });
+
   test('a signing-key change keeps what it withdrew for the warning\'s Revoked permissions list', async () => {
     const { signManifest } = require('./manifest-signature');
     const crypto = require('crypto');
@@ -3409,7 +3490,9 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
     serve(signManifest({ ...manifestV1, version: '1.5.0' }, crypto.randomBytes(32)));
     await check();
     const model = core.pendingModel(KEY);
-    expect(model).toMatchObject({ kind: 'key-change', version: '1.5.0' });
+    // §10.10: the header shows the dapp as it was added; the new build is an unknown signer's.
+    expect(model).toMatchObject({ kind: 'key-change', name: manifestV1.name, version: manifestV1.version });
+    expect(model).toMatchObject({ fromVersion: manifestV1.version, toVersion: '1.5.0' });
     expect(model.revokedRows.map((r) => [r.id, r.label])).toEqual([
       ['files:own', 'Store files on this device'],
       ['swarm:publish', 'Publish from your node'],
@@ -3464,6 +3547,26 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
       await answer({ outcome: 'remove', removeShared: true, unseed: true });
       expect(await pending).toMatchObject({ ok: true, removed: true, unseeded: 2, files: { private: 1, shared: 1 } });
       expect(mockUnseedCalls.map((c) => c.rid)).toEqual(['rad:z1', 'rad:z2']);
+    });
+
+    test('removed while its signing-key warning waits: the log says after which warning', async () => {
+      const { signManifest } = require('./manifest-signature');
+      const crypto = require('crypto');
+      serve(signManifest(manifestV1, crypto.randomBytes(32)));
+      await fill();
+      serve(signManifest({ ...manifestV1, version: '1.5.0' }, crypto.randomBytes(32)));
+      await check();
+      expect(dappsStore.get(KEY).pending.kind).toBe('key-change');
+      // The warning itself removes nothing: only the sheet's Remove does.
+      expect(core.resolvePending(KEY, 'remove')).toEqual({ ok: false });
+      expect(dappsStore.get(KEY)).toBeTruthy();
+      const pending = askRemove();
+      await answer({ outcome: 'remove', removeShared: true });
+      expect(await pending).toMatchObject({ ok: true, removed: true });
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'dapp-removed',
+        detail: { after: 'key-change', shared: 'removed' },
+      });
     });
 
     test('a previous build set aside by a re-add is one more locked row', async () => {

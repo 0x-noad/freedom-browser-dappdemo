@@ -508,7 +508,7 @@ test('prompts on a tab Freedom Agent holds', async ({ g }) => {
     `window.dapp.files.write({ name: 'march.md', data: '# March\\n\\nFirst swallows on the 14th.\\nFrost on the 20th.\\n', type: 'text/markdown', visibility: 'private' })`,
     c(
       'file-write-replaces',
-      'Write a file over one it already has: the Replaces row, and the visibility as a change',
+      'Write a file over one it already has: the Replaces row, and the new visibility’s mark alone',
       'dapp.files.write for the name of a shared file it has, marked private',
       {
         ...files,
@@ -782,17 +782,25 @@ test('the unlock prompt and the create identity step', async ({ g }) => {
       `${forCall} Touch ID is not set up (the two answers the prompt asks for, given from the main process).`
     )
   );
+  // The gallery's profile has no vault file: the host's answer to a typed
+  // password is stood in for with the vault's own answer to a wrong one
+  // (src/main/identity/vault.js), for the rest of this test.
+  await g.main((req) => {
+    const { ipcMain } = req('electron');
+    ipcMain.removeHandler('identity:unlock');
+    ipcMain.handle('identity:unlock', () => ({ success: false, error: 'Incorrect password' }));
+  });
   await window.locator('#dapp-unlock-password').fill('not the password');
   await window.locator('#dapp-sheet-approve').click();
-  await expect(window.locator('[data-test="dapp-unlock-error"]')).toBeVisible();
+  await expect(window.locator('[data-test="dapp-unlock-error"]')).toHaveText('Incorrect password');
   await g.captureSheet(
     u(
       'for-call-error',
-      'Unlock with its error line under the field, after an unlock that was refused',
-      `${forCall} Type a password; click Unlock.`,
+      'Unlock with its error line under the field, after a wrong password',
+      `${forCall} Type a wrong password; click Unlock.`,
       {
         variantOf: 'for-call',
-        note: 'The line is the host’s own answer to the attempt. The gallery’s profile has no vault file, so it reads “No vault found. Create one first.”; with a vault and a wrong password it is the host’s “Incorrect password” line.',
+        note: 'The line is the host’s own answer to the attempt. The gallery’s profile has no vault file, so the vault’s answer to a wrong password, “Incorrect password”, is given from the main process; with no vault file the host says “No vault found. Create one first.”.',
       }
     )
   );

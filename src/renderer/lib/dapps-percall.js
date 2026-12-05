@@ -73,7 +73,7 @@ function describeSwarm(method, p) {
       };
     case 'swarm_updateFeed':
       return {
-        facts: [fact('Feed', p.feedId || p.name, true), fact('Reference', p.reference, true)],
+        facts: [fact('Feed', p.name || p.feedId, true), fact('Reference', p.reference, true)],
       };
     case 'swarm_writeFeedEntry':
       return {

@@ -2061,6 +2061,12 @@ button.dlog-row-head {
   cursor: pointer;
 }
 
+/* A line of another day than its session's has the day and month before its
+   time ("25 Nov, 00:12"): its first column is as wide as that. */
+.dlog-row[data-day='other'] > .dlog-row-head {
+  grid-template-columns: 14ch 9ch minmax(0, 1fr);
+}
+
 button.dlog-row-head:hover .dlog-what {
   text-decoration: underline;
 }

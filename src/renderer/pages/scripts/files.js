@@ -22,18 +22,9 @@
   const kit = () => window.DappsPageKit;
   const view = () => window.FilesView;
 
-  const fmtTime = (t) => (t ? new Date(t).toLocaleString() : '');
+  const fmtTime = (t) => kit().fmtTime(t);
   /** The Added column's date: "26 Nov", with the year once it is another year's. */
-  const fmtDay = (t) => {
-    if (!t) return '';
-    const d = new Date(t);
-    const sameYear = d.getFullYear() === new Date().getFullYear();
-    return d.toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'short',
-      ...(sameYear ? {} : { year: 'numeric' }),
-    });
-  };
+  const fmtDay = (t) => kit().fmtDay(t);
 
   // Every file of both realms, what a signing-key change set aside, and the
   // added dApps by key (an author's name and icon).
@@ -401,14 +392,15 @@
 
   /**
    * An entry's name, as plain text: no name in the table is a link, an entry
-   * is opened from its menu. A file's facts and a Swarm entry's address are
-   * the name's tooltip; a repository's id is its row's.
+   * is opened from its menu. The name's tooltip is a file's facts, a Swarm
+   * entry's address or a repository's id.
    */
   function nameNode(row) {
     const { el } = kit();
     const text = el('span', 'mono', row.name);
     if (row.kind === 'file') text.title = factsTitle(row.file);
     else if (row.kind === 'pin') text.title = row.address;
+    else if (row.kind === 'repo') text.title = row.rid;
     else if (row.kind === 'held')
       text.title = [row.type || 'unknown type', row.added ? `Added ${fmtTime(row.added)}` : ''].filter(Boolean).join('\n');
     return text;
@@ -429,10 +421,7 @@
     tr.dataset.author = row.author;
     tr.dataset.realm = row.realm;
     if (row.kind === 'file') tr.dataset.visibility = row.visibility;
-    if (row.kind === 'repo') {
-      tr.dataset.rid = row.rid;
-      tr.title = row.rid;
-    }
+    if (row.kind === 'repo') tr.dataset.rid = row.rid;
     if (row.kind === 'pin') tr.dataset.ref = row.ref;
     tr.dataset.location = row.places.map((p) => p.place).join(' ');
     const kind = el('td', 'kind');
@@ -520,8 +509,10 @@
   function insideOf(folder, depth, publishToSwarm) {
     const list = view().sortRows(folder.rows, sort, who());
     if (list.length) return list.map((row) => entryRow(row, { depth, publishToSwarm }));
-    // A dApp's folder that holds only what a previous build left has that folder and no line.
-    if (folder.sub) return [];
+    // Shared and a node's folder alone can be open with nothing in them. A
+    // dApp's folder is there for what it holds: its files, or the folder of
+    // what a previous build left.
+    if (folder.variant === 'private' || folder.variant === 'held') return [];
     return [noteRow(folder.note || (folder.variant === 'shared' ? 'No files yet' : 'Empty'), depth)];
   }
 

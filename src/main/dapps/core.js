@@ -461,6 +461,7 @@ function reconcile(desc, rec, result) {
     // Every always-allow is withdrawn (§5.6); a key change withdraws every grant (§5.7).
     const held = heldBefore;
     if (kind === 'key-change') {
+      clearAgentAutoApprove(key);
       grants.revoke(
         key,
         held.map((c) => c.id)
@@ -665,6 +666,7 @@ function logDapp(key) {
 // connected: guest → { key, id }.
 const visits = new Map();
 const visitWatched = new WeakSet();
+let stopHoldListener = null;
 
 function endVisit(guest) {
   const v = visits.get(guest);
@@ -675,7 +677,8 @@ function endVisit(guest) {
 
 function startVisit(guest, key) {
   // The visit keeps whether Freedom Agent held the tab as it opened: the log names who was using the dapp.
-  const id = activity.openVisit(logDapp(key), { agent: Boolean(isAgentPage(guest)) });
+  const held = Boolean(isAgentPage(guest));
+  const id = activity.openVisit(logDapp(key), { agent: held });
   if (!id) return null;
   if (!visitWatched.has(guest)) {
     visitWatched.add(guest);
@@ -683,9 +686,23 @@ function startVisit(guest, key) {
     guest.on?.('did-navigate', () => endVisit(guest));
     guest.on?.('destroyed', () => endVisit(guest));
   }
-  const v = { key, id };
+  const v = { key, id, held };
   visits.set(guest, v);
   return v;
+}
+
+/**
+ * §6.12: a visit is the user's or Freedom Agent's and never both. Where the
+ * Agent takes hold of a tab or gives it up while a visit is open on it, that
+ * visit ends and another begins. Custody says so as it changes (`configure`);
+ * a call also looks before it is written, for a host that only answers the
+ * question.
+ */
+function splitVisitOnHold(guest) {
+  const v = visits.get(guest);
+  if (!v || v.held === Boolean(isAgentPage(guest))) return;
+  endVisit(guest);
+  if (isConnected(v.key) && describeGuest(guest)?.key === v.key) startVisit(guest, v.key);
 }
 
 /** Ends the visits that no longer hold and opens one for every connected document. */
@@ -703,6 +720,7 @@ function syncVisits() {
 /** The open visit of `guest`'s document, or of the key's latest document when no guest is known. */
 function visitIdFor(guest, key) {
   if (guest) {
+    splitVisitOnHold(guest);
     let v = visits.get(guest);
     if (v && (v.key !== key || !activity.hasVisit(v.id))) {
       endVisit(guest);
@@ -1028,6 +1046,7 @@ async function runConsent(guest, desc, requested, { fromPane = false } = {}) {
     .map((a) => a.id);
   if (unticked.length) {
     const remaining = held.capabilities.map((c) => c.id).filter((id) => !unticked.includes(id));
+    autoApproveGoesWith(key, unticked);
     grants.revoke(key, unticked);
     shipped.revokeProjected(key, unticked, { remainingIds: remaining });
     endSubscriptions(key, unticked);
@@ -1235,15 +1254,18 @@ function pendingModel(key) {
   // more (§5.3): it is offered as a row to tick, never applied by a bare OK.
   const widened = widenedScopes(rec, p, held.capabilities);
   const newer = needsNewerHost(p.manifest);
+  const asAdded = p.kind !== 'update';
   return {
     key,
     kind: p.kind,
     realm: rec.realm,
-    name: p.manifest?.name || rec.name,
-    icon: p.icon || rec.icon,
-    // The version the notice is about: the new build's, the recorded one's
-    // when the new build has no readable manifest.
-    version: p.manifest?.version || rec.manifest?.version || '',
+    // §10.10: the header shows the dapp as it was added, but on the update
+    // notice, whose new build the same author signed. A build that cannot be
+    // read has nothing to show, and one signed by a key the recorded key did
+    // not endorse is an unknown signer's: its name and icon stay out.
+    name: (asAdded ? null : p.manifest?.name) || rec.manifest?.name || rec.name,
+    icon: (asAdded ? null : p.icon) || rec.icon,
+    version: (asAdded ? null : p.manifest?.version) || rec.manifest?.version || '',
     fromVersion: rec.manifest?.version || '',
     toVersion: p.manifest?.version || '',
     fromReference: rec.reference,
@@ -1325,10 +1347,6 @@ function resolvePending(key, outcome, answeredRows = []) {
     return { ok: true, declined: true };
   }
   if (p.kind === 'key-change') {
-    if (outcome === 'remove') {
-      removeDapp(key, { removeShared: false, after: 'key-change' });
-      return { ok: true, removed: true };
-    }
     if (outcome === 'readd') {
       // §5.7: nothing the previous build stored is handed to the new signer,
       // so a re-add that cannot set it aside does not happen.
@@ -1378,6 +1396,7 @@ function resolvePending(key, outcome, answeredRows = []) {
   const held = grants.getGrant(key).capabilities;
   const heldRemoved = held.filter((c) => removed.includes(c.id)).map((c) => c.id);
   if (heldRemoved.length) {
+    autoApproveGoesWith(key, heldRemoved);
     grants.revoke(key, heldRemoved);
     shipped.revokeProjected(key, heldRemoved, {
       remainingIds: held.map((c) => c.id).filter((id) => !heldRemoved.includes(id)),
@@ -1588,7 +1607,10 @@ async function removeDappWithAnswers(key, { removeShared = false, unseed = false
   let unseeded = 0;
   const seeds = seedsOf(key);
   if (unseed && seeds.length) unseeded = await unseedRepos(key, seeds);
-  return { ...removeDapp(key, { removeShared }), unseeded };
+  // §6.12: a dapp removed while its signing-key warning waits is removed
+  // after that warning, and the log's line says so.
+  const after = dappsStore.get(key)?.pending?.kind === 'key-change' ? 'key-change' : null;
+  return { ...removeDapp(key, { removeShared, after }), unseeded };
 }
 
 /**
@@ -1905,6 +1927,7 @@ async function handleCore(guest, desc, method, p) {
         ids = p.capabilities.filter((id) => held.includes(id));
       }
       if (ids.length) {
+        autoApproveGoesWith(key, ids);
         grants.revoke(key, ids);
         shipped.revokeProjected(key, ids, {
           remainingIds: held.filter((id) => !ids.includes(id)),
@@ -2162,6 +2185,15 @@ function setAgentAutoApprove(key, kind, on, { prompt = false } = {}) {
 function clearAgentAutoApprove(key) {
   const now = agentAutoApprove(key);
   for (const kind of AGENT_AUTO_KINDS) if (now[kind]) setAgentAutoApprove(key, kind, false);
+}
+
+/**
+ * §9.2: the two go with `files:own`. Before that grant is revoked or given
+ * up, each that was on is turned off and says so in the log, ahead of the
+ * line of what took the grant.
+ */
+function autoApproveGoesWith(key, ids) {
+  if (ids.includes('files:own')) clearAgentAutoApprove(key);
 }
 
 /**
@@ -3487,12 +3519,23 @@ function registerDappsIpc(deps = {}) {
       /* keep default */
     }
   }
+  // §6.12: a visit is split at the moment a hold begins or ends.
+  stopHoldListener?.();
+  stopHoldListener = null;
+  const onHold = (guest) => {
+    const key = visits.get(guest)?.key;
+    splitVisitOnHold(guest);
+    if (key) noteDataChanged(key);
+  };
   if (deps.isAgentPage) {
     isAgentPage = deps.isAgentPage;
     custodyEpoch = deps.custodyEpoch || custodyEpoch;
+    stopHoldListener = deps.onCustodyChanged?.(onHold) || null;
   } else {
     try {
-      ({ isAgentPage, custodyEpoch } = require('../wallet/agent-tab-custody'));
+      const custody = require('../wallet/agent-tab-custody');
+      ({ isAgentPage, custodyEpoch } = custody);
+      stopHoldListener = custody.onCustodyChanged(onHold);
     } catch {
       /* keep default */
     }
@@ -3803,6 +3846,7 @@ function registerDappsIpc(deps = {}) {
   surface('dapps:revoke', (event, { key, ids } = {}) => {
     const held = grants.getGrant(key).capabilities.map((c) => c.id);
     const list = (ids || []).filter((id) => held.includes(id));
+    autoApproveGoesWith(key, list);
     grants.revoke(key, list);
     shipped.revokeProjected(key, list, {
       remainingIds: held.filter((id) => !list.includes(id)),
@@ -4004,7 +4048,7 @@ function registerDappsIpc(deps = {}) {
     const lines = activity.exportLines();
     const win = BrowserWindow.fromWebContents(event.sender);
     const { canceled, filePath } = await dialog.showSaveDialog(win || undefined, {
-      title: 'Export the session log',
+      title: 'Export the activity log',
       defaultPath: `freedom-session-log-${new Date().toISOString().slice(0, 10)}.jsonl`,
       filters: [{ name: 'JSON lines', extensions: ['jsonl'] }],
     });
@@ -4523,6 +4567,7 @@ function relinquishProvider(origin, provider) {
   const held = grants.getGrant(key).capabilities.map((c) => c.id);
   const ids = held.filter((id) => id.startsWith(`${provider}:`));
   if (!ids.length) return;
+  autoApproveGoesWith(key, ids);
   grants.revoke(key, ids);
   // No tab is known here: the dapp's latest open visit is the one it happened in.
   logChange('capability-relinquished', key, {

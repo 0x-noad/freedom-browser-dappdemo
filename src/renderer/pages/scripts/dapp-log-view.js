@@ -38,21 +38,38 @@
   };
   /** A storage figure the user set: a whole one reads "8 GB", not "8.0 GB". */
   const fmtFigure = (n) => fmtBytes(n).replace(/\.0(?= )/, '');
-  const fmtClock = (t) =>
-    t
-      ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-      : '';
-  const fmtDateTime = (t) => (t ? new Date(t).toLocaleString() : '');
-  const fmtDate = (t) =>
-    new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  // One form of date and time on every surface and in every tooltip (SPEC
+  // §10; surfaces/strings.json `format.time`): "2 Nov 2026 09:30", the day,
+  // the month's first three letters, the year and the 24-hour clock, written
+  // out here so it never follows the system's language or region. The
+  // pages' kit has the same (dapps-page-kit.js `fmtTime`).
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const two = (n) => String(n).padStart(2, '0');
+  const clockOf = (d) => `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const dayMonthOf = (d) => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  const fmtClock = (t) => (t ? clockOf(new Date(t)) : '');
+  /** The day and month alone: "2 Nov". */
+  const fmtDayMonth = (t) => (t ? dayMonthOf(new Date(t)) : '');
+  const fmtDate = (t) => {
+    const d = new Date(t);
+    return `${dayMonthOf(d)} ${d.getFullYear()}`;
+  };
+  const fmtDateTime = (t) => (t ? `${fmtDate(t)} ${fmtClock(t)}` : '');
+  const sameDay = (a, b) => fmtDate(a) === fmtDate(b);
+  /**
+   * A line's time: the clock alone where its day is plain from its place,
+   * the day and month before it ("5 Nov, 00:12") on a line of another day
+   * than the one its session started on.
+   */
+  const fmtLineTime = (t, sessionStart) =>
+    t && sessionStart && !sameDay(t, sessionStart) ? `${fmtDayMonth(t)}, ${fmtClock(t)}` : fmtClock(t);
   /** The "new session" line's date: 26 Nov 2026 13:58. */
   const fmtSessionStart = (t) => (t ? `${fmtDate(t)} ${fmtClock(t)}` : '');
   /** An earlier session's span: "27 Nov 2026 09:12 – 11:40", the end's date too when it differs. */
   const fmtSessionSpan = (start, end) => {
     if (!start) return '';
     if (!end) return fmtSessionStart(start);
-    const sameDay = fmtDate(start) === fmtDate(end);
-    return `${fmtSessionStart(start)} – ${sameDay ? fmtClock(end) : fmtSessionStart(end)}`;
+    return `${fmtSessionStart(start)} – ${sameDay(start, end) ? fmtClock(end) : fmtSessionStart(end)}`;
   };
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const list = (items) => (Array.isArray(items) ? items.join(', ') : '');
@@ -510,7 +527,7 @@
     const days = Math.round((midnight(new Date()) - midnight(d)) / 86400000);
     if (days === 0) return 'today';
     if (days === 1) return 'yesterday';
-    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return dayMonthOf(d);
   }
 
   /**
@@ -649,7 +666,9 @@
     const expandable = row.kind === 'visit' || row.kind === 'agent-conversation' || row.kind === 'agent-custody';
     const head = el(expandable ? 'button' : 'div', 'dlog-row-head');
     head.dataset.test = 'dlog-row-head';
-    head.appendChild(el('span', 'dlog-time', fmtClock(row.time)));
+    // A line of another day than its session's carries the day too, in a wider first column.
+    if (row.time && opts.sessionStart && !sameDay(row.time, opts.sessionStart)) li.dataset.day = 'other';
+    head.appendChild(el('span', 'dlog-time', fmtLineTime(row.time, opts.sessionStart)));
     head.firstChild.title = fmtDateTime(row.time);
     head.appendChild(el('span', 'dlog-actor', who));
     const what = el('span', 'dlog-what');
@@ -744,7 +763,7 @@
   function sessionRows(view, opts) {
     const rows = view.rows.filter((r) => rowMatches(r, opts.filter));
     const ol = el('ol', 'dlog-rows');
-    for (const r of rows) ol.appendChild(rowElement(r, opts));
+    for (const r of rows) ol.appendChild(rowElement(r, { ...opts, sessionStart: view.start }));
     if (!rows.length)
       ol.appendChild(el('li', 'dlog-none', opts.filter ? 'nothing matches' : 'nothing has happened yet'));
     return ol;
@@ -817,6 +836,7 @@
     fmtBytes,
     fmtClock,
     fmtDateTime,
+    fmtLineTime,
     fmtSessionSpan,
   };
   if (typeof window !== 'undefined') window.DappLogView = api;

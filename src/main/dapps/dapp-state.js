@@ -22,8 +22,6 @@ const STATE_COLOURS = Object.freeze({
 
 /** The one action a row names, with the words a screen reader hears for it. */
 const ACTION_LABELS = Object.freeze({
-  'create-identity': 'Create identity',
-  unlock: 'Unlock',
   review: 'Review',
   show: 'Show',
   add: 'Add',
@@ -50,17 +48,19 @@ const STATES = Object.freeze([
   {
     id: 'identity-needed',
     colour: 'orange',
+    // The pane shows its create identity screen in place of the banner (§10.7).
     label: 'Identity needed',
-    helper: () => 'Create an identity to use dApps.',
-    action: 'create-identity',
+    helper: () => null,
+    action: null,
     when: (f) => Boolean(f.dapp) && !f.identityExists,
   },
   {
     id: 'locked',
     colour: 'orange',
+    // The pane shows its unlock screen in place of the banner (§10.7).
     label: 'Locked',
-    helper: () => 'Unlock your identity to use dApps.',
-    action: 'unlock',
+    helper: () => null,
+    action: null,
     when: (f) => Boolean(f.added) && Boolean(f.sealed),
   },
   {
@@ -75,8 +75,8 @@ const STATES = Object.freeze([
     id: 'error-reading',
     colour: 'red',
     label: 'Error reading this dApp',
-    helper: () => null,
-    action: null,
+    helper: () => 'Review the update that failed.',
+    action: 'review',
     when: (f) => Boolean(f.added) && (f.pending === 'missing' || f.pending === 'invalid'),
   },
   {

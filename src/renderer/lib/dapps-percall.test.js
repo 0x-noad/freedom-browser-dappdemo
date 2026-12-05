@@ -76,6 +76,13 @@ describe('what a per-call prompt says of a call', () => {
     expect(describePerCall('swarm', 'swarm_readData', {})).toBeNull();
   });
 
+  test('a feed is shown by its name, and by its id where the call gives no name (providers/swarm.md §9.6)', () => {
+    const reference = 'ab'.repeat(32);
+    const feed = (params) => describePerCall('swarm', 'swarm_updateFeed', { reference, ...params }).facts[0];
+    expect(feed({ name: 'blog', feedId: 'f1' })).toMatchObject({ label: 'Feed', value: 'blog' });
+    expect(feed({ feedId: 'f1' })).toMatchObject({ label: 'Feed', value: 'f1' });
+  });
+
   // The prompt's words are the specification's (registry.json, `prompts`):
   // main draws a fact only under a row its entry lists, so every fact this
   // module works out must carry the label of one, and a call with every

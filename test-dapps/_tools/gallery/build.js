@@ -569,7 +569,7 @@ Open [index.html](index.html) to page through it.
 | \`controls.json\` | Every control by its \`data-test\`: what it does, whether it asks for the unlock, what it confirms, what it logs, when it is hidden or disabled. |
 
 ${index.states.length} states, of: ${index.surfaces.map((s) => `\`${s.surface}/\` (${s.states})`).join(', ')}.
-The Session log’s line formats are in strings.json as \`log.line.*\`, one
+The Activity log’s line formats are in strings.json as \`log.line.*\`, one
 entry per action phrase.
 
 ## How it is made
@@ -604,11 +604,11 @@ strings.json and controls.json cover the dApps part and the state’s \`note\`
 says which part that is.
 
 Three things in a saved page are not as the app held them, so that two runs
-save the same page: a session’s id (\`data-session\` in the Session log) ends
+save the same page: a session’s id (\`data-session\` in the Activity log) ends
 in six characters drawn at random, saved as \`000000\` (and so in a visit’s
 \`data-visit\` on the details page); the address bar’s
 closed list of suggestions is saved empty; and under a sheet the pane’s
-Session log, which is not on screen, is saved without its rows. A screenshot
+Activity log, which is not on screen, is saved without its rows. A screenshot
 that differs from the last run’s in no more than 16 pixels (not counting a
 difference of a shade or two) is not written again, as long as its saved
 page is the last run’s too.
@@ -640,6 +640,35 @@ rest) are the gallery’s own and stand for nothing real.
 `;
 }
 
+// -- the specification's catalogue ---------------------------------------------
+
+// The specification's surfaces/strings.json is the source of every string
+// (its S28): this catalogue is compared with it by id and text, and every
+// difference is a note of the run. A note fails nothing: a string new here
+// is ahead of the specification until it is handed back, and one changed
+// there is ahead of these pages until they are captured again. The
+// specification is looked for beside this repository, or where
+// DAPPSPEC_DIR says.
+function compareWithSpec(strings) {
+  const dir = process.env.DAPPSPEC_DIR || path.resolve(REPO, '..', 'FreedomBrowserDappSpec');
+  const file = path.join(dir, 'surfaces', 'strings.json');
+  if (!fs.existsSync(file)) return [`not compared with the specification’s catalogue: no ${file}`];
+  const theirs = new Map(
+    JSON.parse(fs.readFileSync(file, 'utf8')).strings.map((e) => [e.id, e.text])
+  );
+  const ours = new Map(strings.map((e) => [e.id, e.text]));
+  const notes = [];
+  for (const [id, text] of ours) {
+    if (!theirs.has(id))
+      notes.push(`here, not in the specification’s catalogue: ${id}    “${text}”`);
+    else if (theirs.get(id) !== text)
+      notes.push(`worded differently: ${id}    here “${text}”    there “${theirs.get(id)}”`);
+  }
+  for (const [id, text] of theirs)
+    if (!ours.has(id)) notes.push(`in the specification’s catalogue, not here: ${id}    “${text}”`);
+  return notes;
+}
+
 // -- the build ------------------------------------------------------------------
 
 function build({ strict = true } = {}) {
@@ -653,7 +682,7 @@ function build({ strict = true } = {}) {
   const { strings, unmatched, unplaced } = buildStrings(states, require('./strings'));
   json('strings.json', {
     about:
-      'Every string the dApps surfaces can put on screen. text: {braces} hold what the code fills in; a word between backticks is drawn as code, words between double asterisks in bold. where: the data-test of the element (or of its nearest ancestor that has one) and how the string is given (text, tooltip, accessible name, placeholder, confirm). registry: the string is the specification’s, at that place of registry.json. states: gallery states that show it (none: no state reaches it). in: the only places the entry is looked for (a data-test, a class written with a dot, or both). The Session log’s lines are the entries log.line.*, one per action phrase.',
+      'Every string the dApps surfaces can put on screen. text: {braces} hold what the code fills in; a word between backticks is drawn as code, words between double asterisks in bold. where: the data-test of the element (or of its nearest ancestor that has one) and how the string is given (text, tooltip, accessible name, placeholder, confirm). registry: the string is the specification’s, at that place of registry.json. states: gallery states that show it (none: no state reaches it). in: the only places the entry is looked for (a data-test, a class written with a dot, or both). The Activity log’s lines are the entries log.line.*, one per action phrase.',
     strings,
   });
   const { controls: described, problems } = buildControls(states, require('./controls'));
@@ -679,17 +708,19 @@ function build({ strict = true } = {}) {
     lines.push(`${problems.size} controls are not as controls.js has them:`);
     for (const [what, where] of problems) lines.push(`  ${what}    ← ${where}`);
   }
-  const summary = `${states.length} states, ${index.unreached.length} unreached, ${strings.length} strings, ${described.length} controls`;
+  const notes = compareWithSpec(strings);
+  const summary = `${states.length} states, ${index.unreached.length} unreached, ${strings.length} strings, ${described.length} controls, ${notes.length} differences from the specification’s catalogue`;
   if (lines.length && strict) throw new Error(`${lines.join('\n')}\n${summary}`);
-  return { summary, lines, states: states.map((s) => s.entry) };
+  return { summary, lines, notes, states: states.map((s) => s.entry) };
 }
 
 module.exports = { build, OUT, REPO };
 
 if (require.main === module) {
   try {
-    const { summary, lines } = build({ strict: !process.argv.includes('--report') });
+    const { summary, lines, notes } = build({ strict: !process.argv.includes('--report') });
     for (const line of lines) console.log(line);
+    for (const note of notes) console.log(`NOTE ${note}`);
     console.log(summary);
   } catch (err) {
     console.error(err.message);

@@ -317,10 +317,10 @@ const STRINGS = [
     }
   ),
 
-  // Session log (its rows come with log/).
+  // The log (its rows come with log/).
   s(
     'pane.log.header',
-    'Session log',
+    'Activity log',
     HTML,
     'the header of the pane’s third section, and the accessible name of the box under it'
   ),
@@ -328,7 +328,7 @@ const STRINGS = [
     'pane.log.earlier',
     '› view previous session logs',
     HTML,
-    'the first line of the Session log, when an earlier session is kept'
+    'the first line of the log, when an earlier session is kept'
   ),
 
   // Settings.
@@ -347,7 +347,7 @@ const STRINGS = [
   ),
   s(
     'pane.settings.agent-read.info',
-    'If allowed, Freedom Agent can list and read all dApp files marked `shared`. It can never directly access a dApp’s private files or Safe. Whatever actions it performs are recorded in the session log.',
+    'If allowed, Freedom Agent can list and read all dApp files marked `shared`. It can never directly access a dApp’s private files or Safe. Whatever actions it performs are recorded in the activity log.',
     HTML,
     'under the row, once its (i) is clicked'
   ),
@@ -1070,7 +1070,8 @@ const STRINGS = [
     'unlock.error.no-vault',
     'No vault found. Create one first.',
     'src/main/identity/vault.js',
-    'the red line when the vault’s file is gone (the vault’s own words)'
+    'the red line when the vault’s file is gone (the vault’s own words)',
+    { surface: ['unlock'], where: [at('dapp-unlock-error')] }
   ),
   s(
     'unlock.error.other',
@@ -1096,6 +1097,18 @@ const STRINGS = [
     {
       composed: true,
       pattern: /^\d+(\.\d+)? (B|KB|MB|GB|TB)$/,
+    }
+  ),
+  s(
+    'format.time',
+    '{day} {month} {year} {hours}:{minutes}',
+    'src/renderer/pages/scripts/dapp-log-view.js',
+    'a date and time, on every surface and in every tooltip: the day, the month’s first three letters, the year and the 24-hour clock (“2 Nov 2026 09:30”), the same on every computer whatever the system’s language. Where the day is plain from the place the time stands alone (“09:33”, `log.row.time`); a line of another day than its session’s has the day and month before the time (“2 Nov, 09:33”); a date alone is the day and month, with the year once it is another year’s (“2 Nov”, `files.added`)',
+    {
+      composed: true,
+      pattern: /^\d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}$/,
+      surface: ['pane', 'details', 'files', 'log'],
+      where: [{ as: 'text' }, { as: 'tooltip' }],
     }
   ),
   s(
@@ -1146,6 +1159,18 @@ const STRINGS = [
   }),
 
   ...validatorStrings(),
+  s(
+    'manifest-error.signature-reason',
+    'signature: {reason}',
+    'src/main/dapps/manifest-fetcher.js',
+    'a line under Validation errors on the Update failed notice, when the new build’s manifest carries a signature that does not verify (SPEC §4.6); {reason} is one of bad_public_key, bad_signature, mismatch, verify_failed',
+    {
+      composed: true,
+      pattern: /^signature: [a-z_]+$/,
+      surface: ['sheet-update-failed'],
+      where: [at('dapp-notice-errors')],
+    }
+  ),
   ...PAGES.STRINGS,
 ];
 

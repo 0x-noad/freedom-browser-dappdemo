@@ -1458,6 +1458,53 @@ P106 took rounds 22 and 23 as built, with two changes.
   private file is not published to Swarm.") shows only were the call made
   some other way. A shared file of a `dev:` dApp is staged as before.
 
+## After the spec's S28 (2026-12-05): the surfaces pass
+
+P108 and P109 made `surfaces/` part of the specification: what is on every
+dApps surface, and `surfaces/strings.json` as the source of every string.
+The fork follows it.
+
+- **One form of time.** "2 Nov 2026 09:30" everywhere, tooltips too, written
+  out with no locale (`fmtDateTime` in `dapp-log-view.js`, `fmtTime` in
+  `dapps-page-kit.js`). A log line's time is the clock alone; a line of
+  another day than its session's reads "2 Nov, 09:33" (`fmtLineTime`), and
+  its first column is wider (`data-day="other"`).
+- **"Activity log"** names the pane's section, the launcher button, the
+  export's save box and the end of the Agent switch's note. The store is
+  still the session log.
+- **A Safe value's delete asks first**: "Delete {key}? This cannot be
+  undone."
+- **A visit is split where Freedom Agent's hold of the tab begins or ends**
+  (`splitVisitOnHold` in `core.js`, told by `onCustodyChanged` of
+  `agent-tab-custody.js`), so a visit is the user's or the Agent's and never
+  both.
+- **Update failed and Signing key changed show the dApp as added**: the
+  icon, name and version of the build last approved (`pendingModel`). The
+  update notice shows the new build.
+- **Error reading this dApp** has the helper "Review the update that
+  failed." and **Review**, which opens Update failed. Identity needed and
+  Locked have neither helper nor action: the pane's screens stand in place
+  of the banner there.
+- **History** opens `freedom://dapps/log/<the dApp's name>`, and the log
+  puts the name in its search once (`logSearchFromRoute` in `dapps.js`).
+- **Removal after the signing-key warning** writes its own line: any removal
+  while the warning is unanswered (`removeDappWithAnswers`).
+- **The Agent's two Auto-approve boxes say "off"** before the line of what
+  takes `files:own` away, and before a signing-key change's
+  (`autoApproveGoesWith`).
+- **Re-add…**: a refusal after an unlock draws the warning again with its
+  box; a dismissed unlock closes the warning unanswered, with no box.
+- The Safe tile keeps **Previous build** and **From a previous identity**
+  through a lock. A repository's `rad:` id is the name's tooltip, not the
+  row's. A dApp's folder never reads "Empty". The pool's cap has an
+  accessible name. The validator names the path of a bad `why`. The
+  fetcher's oversized line is the validator's ("manifest: larger than
+  {bytes} bytes"). The per-call prompt of `swarm_updateFeed` shows the
+  feed's name, and its id where the call gives none.
+- **The gallery compares its catalogue with the specification's**
+  (`compareWithSpec` in `build.js`; `DAPPSPEC_DIR`, or the folder beside this
+  one): each difference is a `NOTE` of the run and fails nothing.
+
 ## The surface gallery (the spec's S24, 2026-12-04)
 
 `npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the

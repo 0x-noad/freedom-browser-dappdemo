@@ -267,7 +267,16 @@ test('the details page: keys without values, copy, delete, Export, delete all, t
   });
   fs.rmSync(out, { recursive: true, force: true });
 
-  // delete on a key's line: the dapp hears of it.
+  // delete on a key's line asks first (providers/safe.md §9.2); Cancel keeps the value.
+  const asked = page.waitForEvent('dialog');
+  const clicking = rows.nth(0).locator('[data-test="safe-delete"]').click();
+  const dialog = await asked;
+  expect(dialog.message()).toBe('Delete a/token? This cannot be undone.');
+  await dialog.dismiss();
+  await clicking;
+  await expect(rows).toHaveCount(2);
+  // Confirmed: the dapp hears of it.
+  page.once('dialog', (d) => d.accept());
   await rows.nth(0).locator('[data-test="safe-delete"]').click();
   await expect(rows).toHaveCount(1);
   await expect(cells(0).first()).toHaveText('b/raw');
@@ -542,12 +551,19 @@ test('Allow Freedom Agent control, off: on a tab the Agent holds the dApp is ref
   await call(window, url, get);
   await outcome(window, url).toEqual({ err: '4100 agent_custody' });
   await expect(sheet).toBeHidden();
-  // The refusals are in the dApp's activity log, as a declined prompt is.
-  await expect(page.locator('[data-test="dapp-activity"]')).toContainText(/safe_set\s+refused \(Agent tab\)/);
-  // Calls of the visit were answered on a tab the Agent held: its row is the Agent's, not the user's.
-  await expect(page.locator('[data-test="dapp-visit"] .dlog-actor').first()).toHaveText('Agent');
-  await expect(page.locator('[data-test="dapp-visit"]').first()).toHaveAttribute('data-actor', 'agent');
-  await expect(page.locator('[data-test="dapp-visit"] .dlog-label').first()).toHaveText('Visit');
+  // The visit is split where the Agent's hold began (SPEC §6.12): the calls
+  // answered on the tab it held are a visit of the Agent's, the newest, and
+  // the write before it stays in the user's.
+  const visits = page.locator('[data-test="dapp-visit"]');
+  await expect(visits).toHaveCount(2);
+  await expect(visits.locator('.dlog-actor')).toHaveText(['Agent', 'User']);
+  await expect(visits.first()).toHaveAttribute('data-actor', 'agent');
+  await expect(visits.nth(1)).toHaveAttribute('data-actor', 'user');
+  await expect(visits.locator('.dlog-label').first()).toHaveText('Visit');
+  // The refusals are in the Agent's visit, as a declined prompt is.
+  await visits.first().locator('button').click();
+  await expect(visits.first()).toContainText(/safe_set\s+refused \(Agent tab\)/);
+  await expect(visits.nth(1)).not.toContainText('refused');
   // The setting stays with the dApp's record.
   expect(
     await electronApp.evaluate((_e, k) => {

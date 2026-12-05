@@ -126,7 +126,7 @@ test('Add dApp: the first consent sheet', async ({ g }) => {
     surface: 'sheet-consent',
     state: 'first-needs-newer',
     title:
-      'Add dApp for a manifest that asks for a newer Freedom: marked, not blocked; a long key cut short',
+      'Add dApp for a manifest that asks for a newer Freedom: marked, not blocked; a long key, whole',
     reach:
       'Atlas of Small Places, its manifest saying minSpecVersion "9", not added, asks for its three permissions.',
     spec: ['SPEC §6.5', 'SPEC §4.2'],

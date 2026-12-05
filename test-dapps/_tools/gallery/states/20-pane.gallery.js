@@ -1,5 +1,5 @@
 // The pane at rest (SPEC §10.2, §10.7, §10.8): its two screens, the five
-// sections open and collapsed, Summary, the dApps list, the Session log,
+// sections open and collapsed, Summary, the dApps list, the Activity log,
 // Settings and Developer settings.
 
 'use strict';
@@ -48,7 +48,7 @@ test('the pane on a new profile: at rest, collapsed, Settings, Developer setting
     surface: 'pane',
     state: 'rest-empty',
     title:
-      'At rest on a new profile: no dApps, an empty Session log, Settings and Developer settings collapsed',
+      'At rest on a new profile: no dApps, an empty Activity log, Settings and Developer settings collapsed',
     reach,
     spec: ['SPEC §10.2'],
     rows: [128, 130],
@@ -216,7 +216,7 @@ test.describe('with the developer setting on', () => {
       title:
         'Summary with figures, and the dApps list with three dApps: the one open in the tab has a purple dot',
       reach:
-        'Field Notes (with a 1.8 KB Safe value and two files, 48 KB and 350 KB), Tide Tables and Small Press added; Small Press is open in the tab. The Session log is collapsed.',
+        'Field Notes (with a 1.8 KB Safe value and two files, 48 KB and 350 KB), Tide Tables and Small Press added; Small Press is open in the tab. The Activity log is collapsed.',
       spec: ['SPEC §10.2 items 2–3'],
       rows: [128],
     });
@@ -250,7 +250,7 @@ test.describe('with the developer setting on', () => {
       title:
         'The dApps list: a dot in each state’s colour over the icon, none on an idle dApp, a monogram for a dApp with no icon, a DEV row',
       reach:
-        'Seven dApps added. Field Notes is open in the tab (purple); Tide Tables is paused (yellow); Small Press has an update waiting (orange); Chorus is signed by another key and Weather Log’s build has no manifest (red); Seed Swap (no icon) and Sketchbook (dev:) are idle. Summary and the Session log are collapsed.',
+        'Seven dApps added. Field Notes is open in the tab (purple); Tide Tables is paused (yellow); Small Press has an update waiting (orange); Chorus is signed by another key and Weather Log’s build has no manifest (red); Seed Swap (no icon) and Sketchbook (dev:) are idle. Summary and the Activity log are collapsed.',
       spec: ['SPEC §10.2 item 3', 'SPEC §10.1', 'SPEC §10.8'],
       note: 'Each dot’s accessible name is its state’s label; a row’s tooltip is the dApp’s key, then the label.',
     });
@@ -309,7 +309,7 @@ test.describe('with the developer setting on', () => {
   });
 });
 
-test('the Session log in the pane', async ({ g }) => {
+test('the Activity log in the pane', async ({ g }) => {
   test.setTimeout(240_000);
   const { window } = g;
   const log = window.locator('#dapps-log');
@@ -381,7 +381,7 @@ test('the Session log in the pane', async ({ g }) => {
   await g.capture({
     surface: 'pane',
     state: 'log-rows',
-    title: 'The Session log with rows of each kind, the newest at the bottom',
+    title: 'The Activity log with rows of each kind, the newest at the bottom',
     reach,
     spec: ['SPEC §10.2 item 4', 'SPEC §6.12'],
     rows: [130, 140, 141],
@@ -396,7 +396,7 @@ test('the Session log in the pane', async ({ g }) => {
     surface: 'pane',
     state: 'log-rows-open',
     title:
-      'The Session log with every row that opens open: a visit, an Agent conversation, an Agent-held stretch',
+      'The Activity log with every row that opens open: a visit, an Agent conversation, an Agent-held stretch',
     reach: `${reach} Click each row that has a triangle.`,
     spec: ['SPEC §10.2 item 4', 'SPEC §6.12'],
     rows: [130, 136],
@@ -422,7 +422,7 @@ test('the Session log in the pane', async ({ g }) => {
     surface: 'pane',
     state: 'log-earlier',
     title:
-      'The Session log of a later session: “› view previous session logs” above the new session’s first line',
+      'The Activity log of a later session: “› view previous session logs” above the new session’s first line',
     reach: `${reach} Quit Freedom and open it again an hour later; open the sidebar on its dApps tab.`,
     spec: ['SPEC §10.2 item 4', 'SPEC §10.9'],
     rows: [130],

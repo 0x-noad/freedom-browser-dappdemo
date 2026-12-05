@@ -329,7 +329,7 @@ test('the pane: five collapsible sections, kept across reloads; the DEV tag on i
   await window.locator('[data-test="dapps-info-agent"]').click();
   await expect(agentNote).toBeVisible();
   await expect(agentNote).toHaveText(
-    'If allowed, Freedom Agent can list and read all dApp files marked shared. It can never directly access a dApp’s private files or Safe. Whatever actions it performs are recorded in the session log.'
+    'If allowed, Freedom Agent can list and read all dApp files marked shared. It can never directly access a dApp’s private files or Safe. Whatever actions it performs are recorded in the activity log.'
   );
   await window.locator('[data-test="dapps-info-agent"]').click();
   await expect(agentNote).toBeHidden();
@@ -533,12 +533,36 @@ test('the session log: visits, settings and the Agent switch in the pane, on the
   await page.locator('[data-test="dapp-activity"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('details-activity.png') });
 
+  // History opens the log in a new tab with the dApp's name already in its
+  // search (§10.4, §10.9): the address carries the name, and the page puts it
+  // in the field once.
+  // The request for the tab is kept in place of being answered, for the rest
+  // of this test: the page under test stays the one in front.
+  await electronApp.evaluate(({ ipcMain }) => {
+    globalThis.__opened = [];
+    ipcMain.removeHandler('internal:open-url-in-new-tab');
+    ipcMain.handle('internal:open-url-in-new-tab', (_e, target) => {
+      globalThis.__opened.push(target);
+    });
+  });
+  await page.locator('[data-test="dapp-open-log"]').click();
+  await expect
+    .poll(() => electronApp.evaluate(() => globalThis.__opened))
+    .toEqual(['freedom://dapps/log/Files%20check']);
+  await page.evaluate(() => {
+    location.hash = 'log/Files%20check';
+  });
+  await expect(page.locator('#log-search')).toHaveValue('Files check');
+  await expect(page.locator('[data-test="dlog-row"]').first()).toContainText('Files check');
+  await page.locator('#log-search').fill('');
+
   // Its own page: the same rows, in one box, under the session's line.
   await page.evaluate(() => {
     location.hash = 'log';
   });
   const logPage = page.locator('[data-test="dapps-log-page"]');
   await expect(logPage).toBeVisible();
+  await expect(page.locator('#log-search')).toHaveValue('');
   await expect(logPage.locator('.dp-back')).toHaveText('← All dApps');
   await expect(logPage.locator('h1')).toHaveText('Activity Log');
   await expect(logPage.locator('.dp-sub')).toHaveText('Kept 90 days');

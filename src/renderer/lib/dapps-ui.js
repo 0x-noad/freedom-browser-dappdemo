@@ -162,8 +162,6 @@ async function refreshSiteState() {
 
 /** §10.1: what the state's one action does. */
 const BANNER_ACTIONS = {
-  'create-identity': () => showOnboarding(),
-  unlock: () => raiseUnlock(),
   review: (site) => showPendingNotice(site.key),
   show: () => showCurrentSheet(),
   add: async (site, btn) => {
@@ -196,6 +194,10 @@ function renderBanner(site) {
   bannerHelp.textContent = state.helper || '';
   bannerHelp.hidden = !state.helper;
   const run = state.action ? BANNER_ACTIONS[state.action] : null;
+  // Add greys the button while its request is out. Once the state has
+  // another action (Show, for the sheet that request raised and Back left
+  // waiting) the button is that action's, and live.
+  if (bannerGo.dataset.action !== state.action) bannerGo.disabled = false;
   bannerGo.hidden = !run;
   bannerGo.onclick = run ? () => run(site, bannerGo) : null;
   if (run) {
@@ -253,6 +255,7 @@ function poolCapChooser(current) {
   const select = el('select', 'dapps-select');
   select.id = 'dapps-pool-cap';
   select.dataset.test = 'dapps-pool-cap';
+  select.setAttribute('aria-label', 'Total dApp storage');
   const options = [...POOL_CAP_PRESETS];
   if (!options.includes(current)) options.push(current);
   for (const bytes of options.sort((a, b) => a - b)) {
@@ -1448,9 +1451,18 @@ function showKeyChangeNotice(key, model) {
         const r = await api()
           .resolvePending(key, 'readd')
           .catch(() => ({ ok: false, refused: 'io_error' }));
+        // The unlock it asked for first was dismissed: nothing changed, and
+        // the warning is closed unanswered, to be opened again.
+        if (r?.refused === 'locked' || r?.refused === 'no_identity') {
+          refreshSiteState();
+          return;
+        }
         if (r?.refused) {
           // §5.7: a re-add that cannot set the previous build's data aside
-          // does not happen; the warning stays and says why.
+          // does not happen; the warning stays and says why. An unlock asked
+          // first took the warning's place: it is drawn again for the box.
+          if (!(sheetVisible() && notice?.shown && notice.key === key)) await showPendingNotice(key);
+          if (!(notice?.shown && notice.key === key)) return;
           els.after.replaceChildren(
             warnBox('Couldn’t set the old data aside. Free some disk space and try again.', {
               kind: 'red',

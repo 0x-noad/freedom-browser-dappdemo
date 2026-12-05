@@ -1,5 +1,5 @@
 // The message catalogue, second part: the pages (freedom://dapps, a dApp's
-// details page, freedom://files, freedom://dapps/log), the Session log's
+// details page, freedom://files, freedom://dapps/log), the Activity log's
 // lines wherever they are drawn (the pane, the details page, the log page),
 // and what the dApps work adds elsewhere. strings.js joins it to the first
 // part and says what an entry holds.
@@ -46,11 +46,10 @@ function p(surface, id, text, source, when, places, more = {}) {
   };
 }
 
-// The system's own short date and time, as `toLocaleString()` writes it on
-// the computer the gallery ran on (United States English): "11/2/2026, 9:30:24 AM".
-const DT = '\\d{1,2}/\\d{1,2}/\\d{4}, \\d{1,2}:\\d{2}:\\d{2} [AP]M';
-const LOCALE =
-  'the system’s own short date and time, which follows the system’s language (here “11/2/2026, 9:30:24 AM”)';
+// The one form of a date and time (`format.time`): "2 Nov 2026 09:30", the
+// same on every computer.
+const DT = '\\d{1,2} [A-Z][a-z]{2} \\d{4} \\d{2}:\\d{2}';
+const LOCALE = 'written as `format.time` gives (“2 Nov 2026 09:30”)';
 const CLOCK = '\\d{2}:\\d{2}';
 const SIZE = '[\\d.]+ (?:B|KB|MB|GB|TB)';
 
@@ -122,9 +121,14 @@ const launcher = [
   p('launcher', 'launcher.log', 'Log', DAPPS_HTML, 'the first button at the right of the toolbar', [
     'dapps-open-log',
   ]),
-  p('launcher', 'launcher.log.name', 'Session log', DAPPS_HTML, 'that button, to a screen reader', [
-    ['dapps-open-log', 'name'],
-  ]),
+  p(
+    'launcher',
+    'launcher.log.name',
+    'Activity log',
+    DAPPS_HTML,
+    'that button, to a screen reader',
+    [['dapps-open-log', 'name']]
+  ),
   p(
     'launcher',
     'launcher.files',
@@ -449,7 +453,7 @@ const details = [
     'details.safe.key.tooltip',
     '{key} · changed {time}',
     DAPPS,
-    `the tooltip of a key’s name: the name whole, and when its value last changed, as ${LOCALE}`,
+    `the tooltip of a key’s name: the name whole, and when its value last changed, ${LOCALE}`,
     [['safe-key', 'tip']],
     { composed: true, pattern: new RegExp(`^.+ · changed ${DT}$`, 's') }
   ),
@@ -506,6 +510,14 @@ const details = [
   ]),
   p(
     'details',
+    'details.safe.delete.confirm',
+    'Delete {key}? This cannot be undone.',
+    DAPPS,
+    'the system’s confirm box after a click on a key’s delete',
+    [['safe-delete', 'ask']]
+  ),
+  p(
+    'details',
     'details.safe.delete.name',
     'Delete {key}',
     DAPPS,
@@ -525,7 +537,7 @@ const details = [
     'details.safe.held.facts',
     '{size} · {count} keys · set aside {time}',
     DAPPS,
-    `under that title (“1 key” for one); the time as ${LOCALE}`,
+    `under that title (“1 key” for one); the time ${LOCALE}`,
     ['safe-held'],
     { composed: true, pattern: new RegExp(`^${SIZE} · \\d+ keys? · set aside ${DT}$`) }
   ),
@@ -1322,7 +1334,7 @@ const files = [
     'files.facts.added',
     'Added {time}',
     FILES,
-    `a line of that tooltip: when the file was added, as ${LOCALE}`,
+    `a line of that tooltip: when the file was added, ${LOCALE}`,
     tips(['files-row', 'files-held-row']),
     { pattern: new RegExp(`^Added ${DT}$`) }
   ),
@@ -1358,7 +1370,7 @@ const files = [
     'files.added.tooltip',
     '{time}',
     FILES,
-    `the tooltip of a row’s date: when the entry was added, as ${LOCALE}`,
+    `the tooltip of a row’s date: when the entry was added, ${LOCALE}`,
     tips(ROWS.map((test) => `${test}.dim`)),
     {
       composed: true,
@@ -1861,17 +1873,9 @@ const logPage = [
     'in the box, when no line of any session matches the filters and the search',
     ['log-sessions']
   ),
-  p(
-    'log',
-    'log.none',
-    'Nothing is logged yet',
-    DAPPS,
-    'in the box, while the log holds no session (not reached: opening the page is within a session)',
-    ['log-sessions']
-  ),
 ];
 
-// -- the Session log's lines (SPEC §10.2, §6.12) ----------------------------------
+// -- the Activity log's lines (SPEC §10.2, §6.12) ----------------------------------
 
 const LOG = ['pane', 'log', 'details'];
 const head = (id, text, when, places, more = {}) => p(LOG, id, text, LOGVIEW, when, places, more);
@@ -1914,11 +1918,19 @@ const lines = [
   line(
     'dapp-removed.key-change',
     'Removed {dapp} after the signing-key warning; its shared files were kept',
-    'a dApp was removed from Signing key changed (“…removed too” when they went with it)',
+    'a dApp was removed while its signing-key warning waited (the Remove dApp sheet that Remove… on Signing key changed raises), its shared files kept',
     {
       composed: true,
-      pattern:
-        /^Removed .+ after the signing-key warning; its shared files were (kept|removed too)$/,
+      pattern: /^Removed .+ after the signing-key warning; its shared files were kept$/,
+    }
+  ),
+  line(
+    'dapp-removed.key-change.removed',
+    'Removed {dapp} after the signing-key warning; its shared files were removed too',
+    'the same, its shared files removed with it',
+    {
+      composed: true,
+      pattern: /^Removed .+ after the signing-key warning; its shared files were removed too$/,
     }
   ),
   line(
@@ -2327,7 +2339,7 @@ const logRows = [
   head(
     'log.session.span.tooltip',
     '{start} to {end}',
-    `the tooltip of an earlier session’s line: its start and its end, each as ${LOCALE}`,
+    `the tooltip of an earlier session’s line: its start and its end, each ${LOCALE}`,
     [['.dlog-past', 'tip']],
     {
       composed: true,
@@ -2369,7 +2381,13 @@ const logRows = [
     '{hours}:{minutes}',
     'the first column of a line: when, by the 24-hour clock',
     ['.dlog-time'],
-    { composed: true, pattern: new RegExp(`^${CLOCK}$`), ...HEAD }
+    // A line of another day than its session's has the day and month first
+    // (`format.time`): "3 Nov, 00:33".
+    {
+      composed: true,
+      pattern: new RegExp(`^(\\d{1,2} [A-Z][a-z]{2}, )?${CLOCK}$`),
+      ...HEAD,
+    }
   ),
   head(
     'log.row.user',
@@ -2477,7 +2495,7 @@ const logRows = [
   head(
     'log.entry.tooltip',
     '{provider} · {time}',
-    `the tooltip of a call’s line: its provider’s id and when it was made, as ${LOCALE}; “ to {time}” after it when calls were folded into the line`,
+    `the tooltip of a call’s line: its provider’s id and when it was made, ${LOCALE}; “ to {time}” after it when calls were folded into the line`,
     [['.dlog-entry', 'tip']],
     {
       composed: true,
@@ -2525,7 +2543,7 @@ const logRows = [
     ['mark.private', 'private', 'a file call: the file’s mark'],
     ['overwritten', 'overwritten', 'a write that replaced a file'],
     ['created', 'created', 'a write that made a new file'],
-    ['was', 'was {mark}', 'a change of mark: the mark before'],
+    ['was', 'was {name}', 'a rename (`files_rename`): the name before'],
     ['from', 'from {author}/{name}', 'a copy of another dApp’s shared file: its source'],
     [
       'publication',
@@ -2775,7 +2793,7 @@ const pickers = [
     'safe-export',
     'Export on the Safe tile, and Export of a previous build’s Safe',
   ],
-  ['log', 'Export the session log', 'log', 'log-export', 'Export on freedom://dapps/log'],
+  ['log', 'Export the activity log', 'log', 'log-export', 'Export on freedom://dapps/log'],
   [
     'files',
     'Export files to a folder',

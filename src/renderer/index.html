@@ -2426,14 +2426,14 @@
                 </section>
                 <section class="dapps-section" data-section="log" id="dapps-log-section">
                   <button type="button" class="dapps-section-header" aria-expanded="true" aria-controls="dapps-section-log" data-test="dapps-header-log">
-                    <span class="dapps-section-title">Session log</span>
+                    <span class="dapps-section-title">Activity log</span>
                     <svg class="dapps-section-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
                   <div class="dapps-section-body" id="dapps-section-log">
                     <!-- SPEC §10.2, §6.12: everything that has happened this session, oldest
                          first with the newest in view, scrolling within its own height. Its
                          first line opens freedom://dapps/log when an earlier session is kept. -->
-                    <div class="dapps-term" id="dapps-term" role="log" aria-label="Session log">
+                    <div class="dapps-term" id="dapps-term" role="log" aria-label="Activity log">
                       <button type="button" class="dapps-term-earlier" id="dapps-log-earlier" data-test="dapps-log-earlier" hidden>› view previous session logs</button>
                       <div class="dapps-log dlog" id="dapps-log" data-test="dapps-log"></div>
                     </div>
@@ -2449,7 +2449,7 @@
                       <span class="dapps-row-label">Agent can read shared files <button type="button" class="dapps-info" aria-expanded="false" aria-controls="dapps-note-agent" aria-label="About Freedom Agent and shared files" data-test="dapps-info-agent">i</button></span>
                       <label class="toggle-switch"><input type="checkbox" id="dapps-toggle-agent-read" data-test="dapps-toggle-agent-read" aria-label="Agent can read shared files" /><span class="toggle-slider"></span></label>
                     </div>
-                    <p class="dapps-note" id="dapps-note-agent" data-test="dapps-note-agent" hidden>If allowed, Freedom Agent can list and read all dApp files marked <code>shared</code>. It can never directly access a dApp’s private files or Safe. Whatever actions it performs are recorded in the session log.</p>
+                    <p class="dapps-note" id="dapps-note-agent" data-test="dapps-note-agent" hidden>If allowed, Freedom Agent can list and read all dApp files marked <code>shared</code>. It can never directly access a dApp’s private files or Safe. Whatever actions it performs are recorded in the activity log.</p>
                     <div class="dapps-row">
                       <span class="dapps-row-label">Agent can add shared files <button type="button" class="dapps-info" aria-expanded="false" aria-controls="dapps-note-agent-add" aria-label="About files Freedom Agent adds" data-test="dapps-info-agent-add">i</button></span>
                       <label class="toggle-switch"><input type="checkbox" id="dapps-toggle-agent-add" data-test="dapps-toggle-agent-add" aria-label="Agent can add shared files" /><span class="toggle-slider"></span></label>

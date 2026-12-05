@@ -96,12 +96,13 @@ const CONTROLS = [
   {
     test: 'dapps-banner-go',
     label:
-      'An arrow; its tooltip and accessible name are the state’s action: Add, Show, Review (Create identity and Unlock are never visible: the pane’s screens stand in place of the banner in those states)',
-    does: 'Add (Not connected): asks for the Add dApp sheet with every permission the manifest names. Show (Action required): shows the prompt that waits. Review (Update waiting, Signing key changed): opens the notice.',
-    unlock: 'Add asks before the sheet when the identity is locked; Show and Review do not',
+      'An arrow; its tooltip and accessible name are the state’s action: Add, Show, Review (Identity needed and Locked have none: the pane’s screens stand in place of the banner in those states)',
+    does: 'Add (Not connected): asks for the Add dApp sheet with every permission the manifest names. Show (Action required): shows the prompt that waits. Review (Update waiting, Signing key changed, Error reading this dApp): opens the notice that is unanswered: the update notice, the signing-key warning or Update failed.',
+    unlock:
+      'no: the sheet that Add opens asks on its own Add, and a notice that Review opens on its own answer',
     log: 'nothing itself: the sheet’s answer is what is logged',
     hidden:
-      'in the states with no action: Not a dApp, Connected, Paused, Agent in control, Provider unavailable, Update Freedom, Error reading this dApp',
+      'in the states with no action: Not a dApp, Connected, Paused, Agent in control, Provider unavailable, Update Freedom',
     disabled: 'while an Add it started is being answered',
   },
   {
@@ -120,7 +121,7 @@ const CONTROLS = [
   },
   {
     test: 'dapps-header-log',
-    label: 'Session log',
+    label: 'Activity log',
     does: 'Collapses or opens the section; kept per profile. Open at first.',
     unlock: NO,
     log: 'nothing',
@@ -275,7 +276,7 @@ const CONTROLS = [
         label: 'Decline',
         does: 'Refuses the request: nothing is granted, and the call that asked fails as rejected by the user.',
         unlock: NO,
-        log: 'sheet-declined (the permissions asked for)',
+        log: 'on Add dApp nothing: a site that was never added leaves no entry. On Permissions update sheet-declined (the permissions asked for)',
       },
       {
         sheet: 'Update',
@@ -343,15 +344,17 @@ const CONTROLS = [
       {
         sheet: 'Add dApp',
         label: 'Add',
-        does: 'Adds the dApp with the permissions whose switches are on.',
-        unlock: 'asked before the sheet is shown, never by the button',
+        does: 'Adds the dApp with the permissions whose switches are on, and with none where every switch is off.',
+        unlock:
+          'yes, when at least one switch is on and the identity is locked: the sheet closes and the unlock prompt follows the click, named for the dApp (unlock/for-add). Dismissed, nothing is added. With every switch off it asks for no unlock',
         log: 'dapp-added, capability-granted (and always-allow for a permission whose Auto-approve changes)',
       },
       {
         sheet: 'Permissions update',
         label: 'Add',
         does: 'Grants the requested permissions whose switches are on, and withdraws a held one whose switch was turned off.',
-        unlock: 'asked before the sheet is shown',
+        unlock:
+          'yes, when it grants anything new and the identity is locked: the unlock prompt follows the click. Dismissed, nothing is granted and nothing is withdrawn. Before the first unlock of a session the unlock prompt comes before the sheet instead',
         log: 'capability-granted, capability-revoked',
       },
       {
@@ -401,7 +404,8 @@ const CONTROLS = [
         sheet: 'The storage prompt',
         label: 'Allow',
         does: 'Sets the dApp’s storage allowance to the figure chosen; the write goes on.',
-        unlock: NO,
+        unlock:
+          'yes, while the identity is locked: the unlock prompt follows the click, and when that is dismissed the write is rejected as by Reject',
         log: 'allowance-changed (from, to)',
       },
       {
@@ -409,7 +413,7 @@ const CONTROLS = [
         label: 'Unlock',
         does: 'Unlocks the identity with the password typed. A wrong one shows a red line under the field.',
         unlock: 'it is the unlock',
-        log: 'nothing',
+        log: 'session-unlocked (“Identity unlocked”) for an unlock after the session’s first; the first has no such line: it starts the session in the log (“new session”)',
       },
     ],
   },
@@ -468,6 +472,8 @@ const CONTROLS = [
     unlock: NO,
     log: 'nothing',
     hidden: 'until the (i) of the Build row is clicked',
+    // Drawn on one saved page; the three notices share the row.
+    surface: ['sheet-update', 'sheet-update-failed', 'sheet-key-change'],
   },
   {
     test: 'dapp-remove-info',

@@ -264,6 +264,26 @@
     return svg;
   }
 
+  // One form of date and time on every surface and in every tooltip (SPEC
+  // §10; surfaces/strings.json `format.time`): "2 Nov 2026 09:30", written
+  // out here so it never follows the system's language or region. The log's
+  // drawing has the same (dapp-log-view.js `fmtDateTime`).
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const two = (n) => String(n).padStart(2, '0');
+  /** A date alone: "2 Nov", with the year once it is another year's ("2 Nov 2025"). */
+  function fmtDay(t, now = Date.now()) {
+    if (!t) return '';
+    const d = new Date(t);
+    const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`;
+    return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}`;
+  }
+  /** A date and time: "2 Nov 2026 09:30". */
+  function fmtTime(t) {
+    if (!t) return '';
+    const d = new Date(t);
+    return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  }
+
   const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
   /** A size as the boards print it: whole figures bare ("1 GB", "310 MB"), one decimal below ten ("4.6 KB"). */
   function fmtBytes(bytes) {
@@ -889,6 +909,8 @@
     SPEC_ICONS,
     icon,
     fmtBytes,
+    fmtDay,
+    fmtTime,
     plural,
     shorten,
     meterWidth,

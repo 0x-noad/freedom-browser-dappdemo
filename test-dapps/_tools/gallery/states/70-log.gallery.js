@@ -28,8 +28,27 @@ test('nothing has happened yet', async ({ g }) => {
   await expect(page.locator(`${BOX} > *`).first()).toBeVisible();
   await whole(page, g, {
     state: 'empty',
-    title: 'A new profile: the session’s own line, and nothing under it',
+    title: 'A new profile: the session’s own line, and “nothing has happened yet” under it',
     reach: 'A new profile with an identity, unlocked. Open freedom://dapps/log.',
+  });
+});
+
+test('a session that runs past midnight', async ({ g }) => {
+  await g.add('notes');
+  // 09:30 on 2 November, then 00:33 on the 3rd, in the same session.
+  await g.tick(15 * 3600 + 180);
+  await g.add('weather', ['safe:store']);
+  await g.closePane();
+  await g.newTab();
+  const page = await g.internal('freedom://dapps/log');
+  await expect(page.locator('[data-test="dlog-row"][data-day="other"]').first()).toBeVisible();
+  await box(page, g, {
+    state: 'another-day',
+    title:
+      'A session that runs past midnight: a line of another day than the session’s has the day and month before its time',
+    reach:
+      'A new profile with an identity, unlocked. Add Field Notes at 09:30 on 2 November; leave Freedom open; add Weather Log at 00:33 on the 3rd. Open freedom://dapps/log.',
+    spec: [...SPEC, 'SPEC §10'],
   });
 });
 
@@ -187,6 +206,23 @@ test('three sessions, the filters, the search, Export and Clear all', async ({ g
   });
   await page.locator('#log-search').fill('');
 
+  // Opened by History on a dApp's details page: the dApp's name is already
+  // in the search. History opens the address in a new tab; the gallery gives
+  // the same address to the tab it has.
+  await page.evaluate(() => {
+    location.hash = 'log/Field%20Notes';
+  });
+  await expect(page.locator('#log-search')).toHaveValue('Field Notes');
+  await whole(page, g, {
+    state: 'from-history',
+    title:
+      'Opened by History on a dApp’s details page: the dApp’s name already in the search, and its rows alone',
+    reach: `${open} On Field Notes’ details page click History: a new tab opens at freedom://dapps/log/Field%20Notes (the gallery shows that address in its own tab).`,
+    spec: [...SPEC, 'SPEC §10.4'],
+    variantOf: 'search',
+  });
+  await page.locator('#log-search').fill('');
+
   // Export: the file it writes (the system's save box stood in for), as text.
   const file = testInfo.outputPath('freedom-session-log.jsonl');
   await standIn(g, []);
@@ -201,13 +237,8 @@ test('three sessions, the filters, the search, Export and Clear all', async ({ g
     .replace(/(\d{13})-[0-9a-f]{6}/g, '$1-000000')
     .split('\n')
     .filter(Boolean);
-  // The whole of the latest session, and the first line of each earlier one.
-  const latest = JSON.parse(lines.filter((l) => l.includes('"event":"new"')).pop()).session;
-  g.text(
-    'log',
-    'export-sample.jsonl',
-    `${lines.filter((l) => l.includes('"event":"new"') || l.includes(`"session":"${latest}"`)).join('\n')}\n`
-  );
+  // The file whole: every line of the three sessions the pages above show.
+  g.text('log', 'export-sample.jsonl', `${lines.join('\n')}\n`);
 
   // Clear all: the confirm is the system's own box (unreached.js); then what it leaves.
   expect(await g.confirmWords(page, () => page.locator('[data-test="log-clear"]').click())).toBe(
@@ -285,7 +316,8 @@ test('what the user changes, a line each', async ({ g }, testInfo) => {
   await g.tick(14);
   await details.locator('[data-test="dapp-export"]').click();
   await g.tick(31);
-  // One value goes without a question; Delete all asks first.
+  // One value and Delete all each ask first.
+  details.once('dialog', (dialog) => dialog.accept());
   await details.locator('[data-test="safe-key"] [data-test="safe-delete"]').first().click();
   await expect(details.locator('[data-test="safe-key"]')).toHaveCount(1);
   await g.tick(8);

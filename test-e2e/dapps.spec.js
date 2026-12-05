@@ -674,6 +674,8 @@ test.describe('window.dapp in the development realm', () => {
       await expect(window.locator('[data-test="dapp-notice-signing"] .dapps-kv-bad svg')).toHaveCount(1);
       // The header agrees: a key the previous one did not endorse is unsigned.
       await expect(window.locator('[data-test="dapp-sheet-signing"]')).toHaveText('unsigned');
+      // It shows the dApp as added: the version of the build last approved (§10.10).
+      await expect(window.locator('[data-test="dapp-sheet-version"]')).toHaveText('v1.5.0');
       // The new build carries a release note. The warning shows none: the
       // host cannot say whose words they are.
       await expect(window.locator('[data-test="dapp-notice-facts"]')).toBeVisible();

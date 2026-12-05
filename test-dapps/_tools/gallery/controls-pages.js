@@ -1,5 +1,5 @@
 // What each control of the pages does (freedom://dapps, a dApp's details
-// page, freedom://files, freedom://dapps/log), of the Session log's lines,
+// page, freedom://files, freedom://dapps/log), of the Activity log's lines,
 // and of what the dApps work adds elsewhere. controls.js joins it to the
 // first part and says what an entry holds.
 
@@ -13,7 +13,7 @@ const PICKER =
   'The folder is chosen in the system’s own box, which the gallery stands in for (unreached.js).';
 
 const CONTROLS = [
-  // The Session log's lines, wherever they are drawn.
+  // The Activity log's lines, wherever they are drawn.
   {
     test: 'dlog-row-head',
     label:
@@ -37,7 +37,7 @@ const CONTROLS = [
     label: 'Unlock',
     does: 'Asks the window for the unlock prompt, which the dApps pane draws (“dApps” under its heading). Once unlocked the page shows what its address names.',
     unlock: 'it is the unlock',
-    log: 'identity unlocked',
+    log: 'nothing: this unlock is the session’s first, which starts the session in the log (“new session”)',
     hidden: 'after the first unlock of a session, and while no identity exists',
   },
   {
@@ -57,7 +57,7 @@ const CONTROLS = [
   },
   {
     test: 'dapps-open-log',
-    label: 'Log (accessible name: Session log)',
+    label: 'Log (accessible name: Activity log)',
     does: 'Shows freedom://dapps/log in this tab.',
     unlock: NO,
     log: NOTHING,
@@ -167,9 +167,9 @@ const CONTROLS = [
   {
     test: 'safe-delete',
     label: 'delete (accessible name: Delete <key>)',
-    does: 'Deletes that key and its value at once.',
+    does: 'Deletes that key and its value.',
     unlock: NO,
-    confirm: 'none',
+    confirm: '“Delete <key>? This cannot be undone.”',
     log: 'safe-deleted (value)',
     hidden: 'while the identity is locked',
   },
@@ -226,7 +226,8 @@ const CONTROLS = [
   },
   {
     test: 'swarm-published',
-    label: 'How many publishes the dApp made',
+    label:
+      'How many of the dApp’s files carry a publication record (not how many times it published)',
     does: 'Opens freedom://publish in a new tab.',
     unlock: NO,
     log: NOTHING,
@@ -293,13 +294,13 @@ const CONTROLS = [
     does: 'Off revokes the permission: the row stays, muted, and what the provider holds for it is disconnected. On grants it again (or resumes it, if it was only paused).',
     unlock: 'on asks while the identity is locked (“Turn on a permission”); off never does',
     log: 'capability-revoked; capability-granted, or capability-resumed',
-    disabled:
-      'an off permission the governing manifest no longer names cannot be switched on; every switch while the dApp is blocked',
+    hidden: 'an off permission the governing manifest no longer names is not listed at all',
+    disabled: 'every switch while the dApp is blocked',
   },
   {
     test: 'dapp-open-log',
     label: 'History ↗',
-    does: 'Opens freedom://dapps/log in a new tab.',
+    does: 'Opens freedom://dapps/log in a new tab, with the dApp’s name already in its search.',
     unlock: NO,
     log: NOTHING,
   },
@@ -356,7 +357,7 @@ const CONTROLS = [
     label: 'Unlock',
     does: 'Asks the window for the unlock prompt (“Open your dApp files”). Once unlocked the page shows the list.',
     unlock: 'it is the unlock',
-    log: 'identity unlocked',
+    log: 'nothing: this unlock is the session’s first, which starts the session in the log (“new session”)',
     hidden: 'after the first unlock of a session, and while no identity exists',
   },
   {
@@ -559,7 +560,7 @@ const CONTROLS = [
   {
     test: 'log-export',
     label: 'Export',
-    does: 'Writes the whole log as JSON lines to a file the user names in the system’s own box (“Export the session log”, stood in for by the gallery; a sample of the file is log/export-sample.jsonl).',
+    does: 'Writes the whole log as JSON lines to a file the user names in the system’s own box (“Export the activity log”, stood in for by the gallery; the file it wrote for the three sessions of log/* is log/export-sample.jsonl).',
     unlock: NO,
     log: 'data-exported (log)',
   },

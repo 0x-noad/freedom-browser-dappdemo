@@ -31,6 +31,23 @@ describe('a usage bar (the Files tile of a details page)', () => {
   });
 });
 
+describe('one form of date and time (SPEC §10; `format.time`)', () => {
+  const at = (y, month, d, h, m) => new Date(y, month, d, h, m).getTime();
+  test('a date and time: the day, the month’s first three letters, the year, the 24-hour clock', () => {
+    expect(kit.fmtTime(at(2026, 10, 2, 9, 30))).toBe('2 Nov 2026 09:30');
+    expect(kit.fmtTime(at(2026, 8, 14, 0, 5))).toBe('14 Sep 2026 00:05');
+    expect(kit.fmtTime(0)).toBe('');
+    expect(kit.fmtTime(undefined)).toBe('');
+  });
+
+  test('a date alone: the day and month, with the year once it is another year’s', () => {
+    const now = at(2026, 11, 5, 12, 0);
+    expect(kit.fmtDay(at(2026, 10, 2, 9, 30), now)).toBe('2 Nov');
+    expect(kit.fmtDay(at(2025, 10, 2, 9, 30), now)).toBe('2 Nov 2025');
+    expect(kit.fmtDay(0, now)).toBe('');
+  });
+});
+
 describe('the allowance arrows (providers/files.md §8.8)', () => {
   const steps = (current, cap = 8 * GB) => kit.allowanceSteps(current, PRESETS, cap);
 

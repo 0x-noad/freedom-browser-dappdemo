@@ -53,6 +53,20 @@ describe('validateManifest', () => {
     expect(validateManifest(m).ok).toBe(false);
   });
 
+  test('a row’s `why` is named with its place, as every other line is', () => {
+    const m = base();
+    delete m.capabilities.files.own.why;
+    m.capabilities.swarm.publish.why = 7;
+    m.capabilities.safe.store.why = 'x'.repeat(141);
+    expect(validateManifest(m).errors).toEqual(
+      expect.arrayContaining([
+        'capabilities.files.own.why: required',
+        'capabilities.swarm.publish.why: must be a string',
+        `capabilities.safe.store.why: longer than ${LIMITS.why} characters`,
+      ])
+    );
+  });
+
   test('unknown provider ids keep the manifest valid and are reported', () => {
     const m = base();
     m.capabilities.chain = { 'read-state': { why: 'Reads a contract.' } };

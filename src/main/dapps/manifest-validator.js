@@ -186,7 +186,7 @@ function validateCapabilities(errors, caps) {
           if (k !== 'why' && k !== 'scope') errors.push(`${where}.${k}: unknown field`);
         }
       }
-      str(errors, row, 'why', LIMITS.why, true);
+      str(errors, row, 'why', LIMITS.why, true, `${where}.why`);
       if (known) validateScope(errors, where, row.scope, known[name].scope);
       ids.push(`${provider}:${name}`);
     }

@@ -64,8 +64,9 @@ if (!indexOnly) {
 
 if (code === 0) {
   try {
-    const { summary, lines } = build({ strict: true });
+    const { summary, lines, notes } = build({ strict: true });
     for (const line of lines) console.log(line);
+    for (const note of notes) console.log(`NOTE ${note}`);
     console.log(summary);
   } catch (err) {
     console.error(err.message);

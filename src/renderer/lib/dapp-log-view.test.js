@@ -767,6 +767,20 @@ describe('the drawn row: two columns, and only the label, (DEV) and a bad outcom
   /** The classes of a row's second column, in order, with the plain text between them as ''. */
   const shape = (li) => li.all('dlog-what')[0].children.map((c) => c.className);
 
+  test('the time’s tooltip is the moment whole; a line of another day than its session’s is marked for its wider column', () => {
+    const at = (d, h, m) => new Date(2026, 10, d, h, m).getTime();
+    const line = (time) =>
+      view.rowElement(row('dapp-paused', undefined, { dapp: RADIO, time }), { sessionStart: at(4, 23, 50) });
+    const same = line(at(4, 23, 58));
+    expect(same.all('dlog-time')[0].textContent).toBe('23:58');
+    expect(same.all('dlog-time')[0].title).toBe('4 Nov 2026 23:58');
+    expect(same.dataset.day).toBeUndefined();
+    const next = line(at(5, 0, 12));
+    expect(next.all('dlog-time')[0].textContent).toBe('5 Nov, 00:12');
+    expect(next.all('dlog-time')[0].title).toBe('5 Nov 2026 00:12');
+    expect(next.dataset.day).toBe('other');
+  });
+
   test('column 1 is the time and the actor; column 2 the label, a colon and the action', () => {
     const li = view.rowElement(row('dapp-paused', undefined, { dapp: RADIO, time: new Date(2026, 11, 1, 14, 40).getTime() }));
     const head = li.children[0];
@@ -872,6 +886,25 @@ describe('an earlier session’s line', () => {
     expect(view.fmtSessionSpan(at(27, 9, 12), at(27, 11, 40))).toBe('27 Nov 2026 09:12 – 11:40');
     expect(view.fmtSessionSpan(at(27, 22, 10), at(28, 0, 40))).toBe('27 Nov 2026 22:10 – 28 Nov 2026 00:40');
     expect(view.fmtSessionSpan(at(27, 9, 12), null)).toBe('27 Nov 2026 09:12');
+  });
+});
+
+describe('one form of date and time (SPEC §10; `format.time`)', () => {
+  const at = (month, d, h, m) => new Date(2026, month, d, h, m).getTime();
+  test('the day, the month’s first three letters, the year and the 24-hour clock, whatever the system’s language', () => {
+    expect(view.fmtDateTime(at(10, 2, 9, 30))).toBe('2 Nov 2026 09:30');
+    expect(view.fmtDateTime(at(8, 14, 0, 5))).toBe('14 Sep 2026 00:05');
+    expect(view.fmtDateTime(at(5, 30, 23, 59))).toBe('30 Jun 2026 23:59');
+    expect(view.fmtDateTime(0)).toBe('');
+    expect(view.fmtClock(at(10, 2, 9, 3))).toBe('09:03');
+  });
+
+  test('a line has its time alone; a line of another day than its session’s has the day and month before it', () => {
+    const start = at(10, 4, 23, 50);
+    expect(view.fmtLineTime(at(10, 4, 23, 58), start)).toBe('23:58');
+    expect(view.fmtLineTime(at(10, 5, 0, 12), start)).toBe('5 Nov, 00:12');
+    // No session to compare with (a details page's list): the time alone.
+    expect(view.fmtLineTime(at(10, 5, 0, 12))).toBe('00:12');
   });
 });
 

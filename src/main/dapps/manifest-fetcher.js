@@ -232,7 +232,7 @@ async function fetchManifest(ses, desc, { knownReference = null } = {}) {
         return {
           status: 'invalid',
           reference: await resolveReference(desc, headers),
-          errors: ['manifest: oversized'],
+          errors: [`manifest: larger than ${LIMITS.servedBytes} bytes`],
         };
       }
       if (!r.bytes) {

@@ -15,7 +15,7 @@
   const kit = () => window.DappsPageKit;
   const logView = () => window.DappLogView;
 
-  const fmtTime = (t) => (t ? new Date(t).toLocaleString() : '');
+  const fmtTime = (t) => kit().fmtTime(t);
 
   let currentKey = null;
   let details = null;
@@ -37,7 +37,8 @@
   // `#<encodedKey>` is the details page; `#<encodedKey>/remove` is the same
   // page asking at once for the §8.4 Remove dApp sheet, which the dApps pane
   // draws. An encoded key never contains a raw '/'.
-  // `#log` is the session log's page.
+  // `#log` is the session log's page; `#log/<encoded words>` is the same page
+  // with those words already in its search (History on a details page).
   let routing = 0;
   async function route() {
     const turn = ++routing;
@@ -54,6 +55,7 @@
       return;
     }
     const onLog = encodedKey === LOG_ROUTE;
+    if (onLog) logSearchFromRoute(intent);
     currentKey = encodedKey && !onLog ? decodeURIComponent(encodedKey) : null;
     show(onLog ? 'log' : currentKey ? 'details' : 'launcher');
     if (!onLog) logOpened = false;
@@ -393,10 +395,7 @@
     const del = termLink('delete', {
       test: 'safe-delete',
       label: `Delete ${item.key}`,
-      onClick: async () => {
-        await api().safeDelete(d.key, item.key);
-        loadDetails();
-      },
+      onClick: confirmThen(`Delete ${item.key}? This cannot be undone.`, () => api().safeDelete(d.key, item.key)),
     });
     row.append(
       name,
@@ -456,7 +455,6 @@
     box.appendChild(row);
     if (sec.unavailable)
       box.appendChild(el('p', 'dp-warnline', 'This safe is damaged and could not be opened.'));
-    if (sec.locked && !sec.usage.count) return box;
     if (sec.usage.count) {
       const term = termBox('safe-term');
       const grid = el('div', 'dp-tgrid');
@@ -1047,6 +1045,27 @@
   ];
 
   /** A filter or the search changed: the box goes back to its bottom, and to its default once none is set. */
+  // A string as one segment of a freedom:// address, which admits fewer
+  // characters than a URL component does (navigation.js): a dApp's name can
+  // hold any of them.
+  const asSegment = (text) =>
+    encodeURIComponent(text).replace(/[!'()*~.]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  // §10.4, §10.9: History opens the log with the dApp's name already typed in
+  // its search. The words come once with the address: what the user types
+  // after stays, also when the page is drawn again.
+  let logSearchGiven = null;
+  function logSearchFromRoute(encoded) {
+    if (encoded === logSearchGiven) return;
+    logSearchGiven = encoded;
+    if (!encoded) return;
+    try {
+      logFilter.search = decodeURIComponent(encoded);
+    } catch {
+      return;
+    }
+    $('log-search').value = logFilter.search;
+  }
+
   function logFilterChanged() {
     if (!logFilter.type && !logFilter.who && !logFilter.search) logOpenSessions.clear();
     renderLog({ toBottom: true });
@@ -1114,15 +1133,15 @@
         })
       );
     box.replaceChildren(...shown);
-    if (!shown.length)
-      box.appendChild(el('p', 'dlog-none', logSessions.length ? 'Nothing matches' : 'Nothing is logged yet'));
+    // The log holds a session whenever the page is open: an empty box is one the filters emptied.
+    if (!shown.length && logSessions.length) box.appendChild(el('p', 'dlog-none', 'Nothing matches'));
     logPinned = toBottom || atBottom;
     box.scrollTop = logPinned ? box.scrollHeight : top;
   }
 
   async function loadLog() {
     const sessions = (await api().dappsLogSessions()) || [];
-    if (location.hash.replace(/^#/, '') !== LOG_ROUTE) return;
+    if (location.hash.replace(/^#/, '').split('/')[0] !== LOG_ROUTE) return;
     logSessions = sessions;
     ensureLogDropdowns();
     // The page opens at the bottom of its box, on the latest session.
@@ -1142,7 +1161,8 @@
     $('open-files').addEventListener('click', () => api().openInNewTab('freedom://files'));
     $('d-open-log').addEventListener('click', (e) => {
       e.preventDefault();
-      api().openInNewTab('freedom://dapps/log');
+      const name = details?.name ? `/${asSegment(details.name)}` : '';
+      api().openInNewTab(`freedom://dapps/log${name}`);
     });
     $('unlock-btn').addEventListener('click', async () => {
       await api().dappsRequestUnlock('dApps').catch(() => null);

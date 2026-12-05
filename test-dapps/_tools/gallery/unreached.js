@@ -8,18 +8,17 @@ module.exports = [
   {
     surface: 'pane',
     state: 'banner-locked',
-    what: 'The banner in the state Locked (“Unlock your identity to use dApps.”) with its Unlock action.',
-    drawnBy:
-      'renderBanner and BANNER_ACTIONS.unlock (src/renderer/lib/dapps-ui.js); the state is dapp-state.js “locked”',
+    what: 'The banner in the state Locked: its label alone, with no helper and no action.',
+    drawnBy: 'renderBanner (src/renderer/lib/dapps-ui.js); the state is dapp-state.js “locked”',
     why: 'The state holds only before the first unlock of a session, and then the pane shows its unlock screen in place of the banner (showScreen). The label in the address bar does show the state (indicator/locked).',
     rows: [157],
   },
   {
     surface: 'pane',
     state: 'banner-identity-needed',
-    what: 'The banner in the state Identity needed (“Create an identity to use dApps.”) with its Create identity action.',
+    what: 'The banner in the state Identity needed: its label alone, with no helper and no action.',
     drawnBy:
-      'renderBanner and BANNER_ACTIONS["create-identity"] (src/renderer/lib/dapps-ui.js); the state is dapp-state.js “identity-needed”',
+      'renderBanner (src/renderer/lib/dapps-ui.js); the state is dapp-state.js “identity-needed”',
     why: 'While no identity exists the pane shows its create identity screen in place of the banner (showScreen). The label in the address bar does show the state (indicator/identity-needed).',
     rows: [157],
   },
@@ -90,7 +89,14 @@ module.exports = [
   {
     surface: 'details',
     state: 'confirmations',
-    what: 'What the page asks before it deletes (“Delete {name}? This cannot be undone.”, with a second sentence for a shared file and a third for one the Swarm node holds a copy of; “Delete {name} of the previous build? …”; “Delete {name}? This removes it from your Swarm node. …” for a Swarm entry; “Delete {name}? This unseeds the repository on this node.”) and what it says when something is refused or fails (a publish in a private window, a file gone, a file the Swarm node did not give, a clipboard that takes no file, an address or an id that could not be copied, an entry still on the Swarm node, a repository still seeded, a file of the development realm, the files Add could not take).',
+    what: 'What the details page asks before it deletes from a Safe: “Delete {key}? This cannot be undone.” for one value; “Delete everything {dapp} keeps in its safe? This cannot be undone.”; “Delete the safe of the previous build? This cannot be undone.”; “Delete what a previous identity left of this safe? This cannot be undone.”',
+    drawnBy: 'confirmThen in safeTile (src/renderer/pages/scripts/dapps.js), with window.confirm',
+    why: 'Dialogs of the system, outside the page. Their words are in strings.json (details.safe.*.confirm); the run reads and checks the confirmations it raises.',
+  },
+  {
+    surface: 'files',
+    state: 'confirmations',
+    what: 'What freedom://files asks before it deletes (“Delete {name}? This cannot be undone.”, with a second sentence for a shared file and a third for one the Swarm node holds a copy of; “Delete {name} of the previous build? …”; “Delete {name}? This removes it from your Swarm node. …” for a Swarm entry; “Delete {name}? This unseeds the repository on this node.”) and what it says when something is refused or fails (a publish in a private window, a file gone, a file the Swarm node did not give, a clipboard that takes no file, an address or an id that could not be copied, an entry still on the Swarm node, a repository still seeded, a file of the development realm, the files Add could not take).',
     drawnBy:
       'confirmDelete, confirmDeleteHeld, confirmNodeDelete, refusalText, publishToSwarm, copyFile, copyAddress, copyToShared and the Add handler of wire (src/renderer/pages/scripts/files.js), with window.confirm and window.alert',
     why: 'Dialogs of the system, outside the page. Their words are in strings.json; the run reads and checks the confirmations it raises.',
@@ -98,7 +104,7 @@ module.exports = [
   {
     surface: 'files',
     state: 'pickers',
-    what: 'The system’s boxes for choosing files or a folder: “Add files to your shared folder”, “Export files to a folder”; on the details page “Export a safe to a folder”, “Export dApp data to a folder”; on the log page “Export the session log”.',
+    what: 'The system’s boxes for choosing files or a folder: “Add files to your shared folder”, “Export files to a folder”; on the details page “Export a safe to a folder”, “Export dApp data to a folder”; on the log page “Export the activity log”.',
     drawnBy: 'dialog.showOpenDialog and dialog.showSaveDialog, called from src/main/dapps/core.js',
     why: 'Drawn by the system, outside the window. The run answers them with a stand-in; their titles are in strings.json (picker.*).',
   },
@@ -126,18 +132,10 @@ module.exports = [
     why: 'A dialog of the system, outside the page. The run reads its words and checks them; they are in strings.json.',
   },
   {
-    surface: 'log',
-    state: 'nothing-logged',
-    what: 'The log page reading “Nothing is logged yet”.',
-    drawnBy: 'renderLog (src/renderer/pages/scripts/dapps.js), when the log holds no session',
-    why: 'Opening Freedom starts a session and writes its first line, so the log is never without one: a new profile shows log/empty, and Clear all leaves log/cleared.',
-    rows: [168],
-  },
-  {
     surface: 'unlock',
     state: 'touch-id-failed',
     what: 'The unlock prompt’s error line after Touch ID fails (“Touch ID failed”, or the system’s own words).',
     drawnBy: 'the Touch ID button’s handler in showUnlockPrompt (src/renderer/lib/dapps-ui.js)',
-    why: 'It needs the system’s Touch ID sheet, which the harness cannot answer. The same line is captured after a refused password (unlock/for-call-error).',
+    why: 'It needs the system’s Touch ID sheet, which the harness cannot answer. The same line is captured after a wrong password (unlock/for-call-error).',
   },
 ];

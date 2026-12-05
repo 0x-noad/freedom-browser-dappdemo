@@ -170,6 +170,14 @@ test('a dApp that holds everything', async ({ g }) => {
     page.locator('[data-test="safe-delete-all"]').click()
   );
   expect(asked).toBe('Delete everything Field Notes keeps in its safe? This cannot be undone.');
+  // One value asks too, by its key.
+  const first = await page.locator('[data-test="safe-key"]').first().getAttribute('data-key');
+  expect(
+    await g.confirmWords(page, () =>
+      page.locator('[data-test="safe-key"] [data-test="safe-delete"]').first().click()
+    )
+  ).toBe(`Delete ${first}? This cannot be undone.`);
+  await expect(page.locator('[data-test="safe-key"]')).toHaveCount(3);
 
   // The vault locked: the Safe tile has Unlock in place of its keys and of Export.
   await vault(g, { exists: true, sealed: false, locked: true }, { reason: 'user' });

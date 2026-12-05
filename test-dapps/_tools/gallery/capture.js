@@ -93,7 +93,7 @@ function snapshotInPage({ root: rootSelector, keep, underSheet }) {
   // random half is written as zeros, or no two runs would save the same page.
   // Two things that are not on screen and depend on when the capture falls:
   // the address bar's list of suggestions, closed, keeps what it last held;
-  // and under a sheet the pane's Session log may or may not have its latest
+  // and under a sheet the pane's Activity log may or may not have its latest
   // row yet. Both are saved empty.
   for (const c of clone.querySelectorAll('#autocomplete-dropdown')) {
     c.replaceChildren();

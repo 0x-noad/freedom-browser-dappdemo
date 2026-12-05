@@ -200,8 +200,7 @@ test('the states of a tab: the indicator and the banner', async ({ g }) => {
   await both('error-reading', {
     label: 'Error reading this dApp',
     title: 'red, Error reading this dApp',
-    bannerTitle:
-      'Error reading this dApp: no helper line and no action (the notice opens from the indicator)',
+    bannerTitle: 'Error reading this dApp: the helper line, and Review opens Update failed',
     reach:
       'Weather Log (weatherlog.eth), added; its name now serves a build with no freedom-manifest.json; load the dApp again.',
     rows: [128, 124, 159],
