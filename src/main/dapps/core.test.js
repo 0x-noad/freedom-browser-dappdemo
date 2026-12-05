@@ -73,6 +73,8 @@ let mockRadicle = { running: false, entries: [] };
 const mockUnpins = [];
 let mockUnpinFails = false;
 let mockSwarmFiles = {};
+// What main read a Swarm entry's file by: the reference and the path in its manifest.
+const mockSwarmReads = [];
 jest.mock('./node-entries', () => ({
   refOf: jest.requireActual('./node-entries').refOf,
   swarmEntries: async () => ({ ...mockSwarm, pinned: new Set(mockSwarm.entries.map((e) => e.ref)) }),
@@ -81,10 +83,11 @@ jest.mock('./node-entries', () => ({
     mockUnpins.push(ref);
     return mockUnpinFails ? { ok: false, error: 'refused' } : { ok: true };
   },
-  readSwarmFile: async (ref, { cap }) => {
-    const file = mockSwarmFiles[ref];
+  readSwarmFile: async (reference, { cap, path }) => {
+    mockSwarmReads.push([reference, path]);
+    const file = mockSwarmFiles[reference.slice(0, 64)];
     if (!file) return null;
-    return file.bytes.length > cap ? { tooLarge: true, size: file.bytes.length } : file;
+    return file.bytes.length > cap ? { tooLarge: true } : file;
   },
 }));
 jest.mock('../radicle/radicle-permissions', () => ({
@@ -4254,6 +4257,8 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
   const nodeDelete = (target) => handlers['dapps:files-node-delete']({ sender: win }, target);
   const pin = (c, extra = {}) => ({
     ref: ref(c),
+    reference: ref(c),
+    path: '',
     address: `bzz://${ref(c)}/`,
     what: 'file',
     name: `${c}.txt`,
@@ -4278,6 +4283,7 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
     mockRadicle = { running: true, entries: [] };
     mockSeedsOf = () => [];
     mockSwarmFiles = {};
+    mockSwarmReads.length = 0;
     mockUnpins.length = 0;
     mockUnpinFails = false;
     mockNodeUnseeds.length = 0;
@@ -4337,8 +4343,10 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
         // Put on the node outside the host: the user's own doing.
         ['e.txt', 'user', [], 'web', true],
       ]);
-      // The history's own word for who published is not sent on.
-      expect(out.folders[0].entries.every((e) => !('origin' in e))).toBe(true);
+      // The history's own word for who published is not sent on, nor what main reads an entry's file by.
+      expect(
+        out.folders[0].entries.every((e) => !('origin' in e) && !('reference' in e) && !('path' in e))
+      ).toBe(true);
       expect(out.folders[0].entries[0]).toMatchObject({ ref: ref('a'), address: `bzz://${ref('a')}/`, added: 1, size: 2 });
       // An added dapp is named by the page's own list; a site that was never added is not a removed dapp.
       expect(out.gone).toEqual({
@@ -4353,13 +4361,18 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
       await addCore(guest, [{ id: 'files:own' }]);
       mockSwarm = { running: true, entries: [pin('a', { origin: KEY })] };
       expect((await nodes()).gone).toEqual({});
+      expect((await list()).gone).toEqual({});
       core.removeDapp(KEY);
       expect(dappsStore.removedOf(KEY)).toMatchObject({ name: 'Fixture' });
       expect((await nodes()).gone).toEqual({ [KEY]: { name: 'Fixture', removed: true } });
+      // The files' answer names it too, with no file of it left: the page hears
+      // of a removal there, and does not ask the nodes again to learn of it.
+      expect((await list()).gone).toEqual({ [KEY]: { name: 'Fixture', removed: true } });
       await request(guest, 'dapp_getManifest');
       await addCore(guest, [{ id: 'files:own' }]);
       expect(dappsStore.removedOf(KEY)).toBeNull();
       expect((await nodes()).gone).toEqual({});
+      expect((await list()).gone).toEqual({});
       // The development realm is wiped whole: nothing of it is left to name.
       core.removeDapp(KEY);
       expect(dappsStore.removedOf(KEY)).not.toBeNull();
@@ -4397,6 +4410,20 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
           { rid: 'rad:zHand', name: 'by-hand', author: 'user', others: [], realm: 'web' },
         ],
       });
+    });
+
+    test('a repository seeded by a site that was never added is named as such, as its pins are', async () => {
+      addNotes();
+      // A record with no answer to its sheet: the site connected to Radicle upstream's way.
+      dappsStore.upsert('press.example', { realm: 'web', name: 'Small Press' });
+      mockSeedsOf = (key) => (key === 'press.example' ? ['rad:z1', 'rad:z2'] : key === NOTES ? ['rad:z2'] : []);
+      mockRadicle = { running: true, entries: [{ rid: 'rad:z1', name: 'zine' }, { rid: 'rad:z2', name: null }] };
+      const out = await nodes();
+      expect(out.folders[1].entries.map((e) => [e.rid, e.author, e.others])).toEqual([
+        ['rad:z1', 'press.example', []],
+        ['rad:z2', NOTES, ['press.example']],
+      ]);
+      expect(out.gone).toEqual({ 'press.example': { name: null, removed: false } });
     });
 
     test('nothing is listed while the dApps surfaces are closed, and the files list names no one', async () => {
@@ -4518,6 +4545,46 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
       // The node gave no name: the entry's.
       mockSwarmFiles[ref('a')] = { name: '', type: '', bytes: Buffer.from('{}') };
       expect(await toShared({ from: 'swarm', ref: ref('a') })).toMatchObject({ ok: true, name: 'seed-list (2).json' });
+      expect(mockSwarmReads).toEqual([
+        [ref('a'), ''],
+        [ref('a'), ''],
+      ]);
+    });
+
+    test('the copy is named as the row is, made a name the pool takes', async () => {
+      mockSwarm = {
+        running: true,
+        entries: [
+          // Text published on freedom://publish: listed as "Text", uploaded under the node's "data".
+          pin('a', { name: 'Text' }),
+          // A pin from outside whose one file is in a folder: its row shows the path.
+          pin('b', { name: 'notes/read\u2028me.md', path: 'notes/read\u2028me.md', outside: true, origin: null }),
+          // A row with only its reference to show takes the node's name for the file.
+          pin('c', { name: ref('c') }),
+          pin('d', { name: ref('d') }),
+        ],
+      };
+      mockSwarmFiles[ref('a')] = { name: 'data', type: 'text/plain', bytes: Buffer.from('hello') };
+      mockSwarmFiles[ref('b')] = { name: 'readme.md', type: 'text/markdown', bytes: Buffer.from('# hi') };
+      mockSwarmFiles[ref('c')] = { name: 'photo.png', type: '', bytes: Buffer.from('png') };
+      mockSwarmFiles[ref('d')] = { name: '', type: '', bytes: Buffer.from('?') };
+      expect(await toShared({ from: 'swarm', ref: ref('a') })).toMatchObject({ ok: true, name: 'Text' });
+      expect(await toShared({ from: 'swarm', ref: ref('b') })).toMatchObject({ ok: true, name: 'readme.md' });
+      expect(await toShared({ from: 'swarm', ref: ref('c') })).toMatchObject({ ok: true, name: 'photo.png' });
+      expect(await toShared({ from: 'swarm', ref: ref('d') })).toMatchObject({ ok: true, name: ref('d') });
+      // The file in a folder is read by its path in the manifest.
+      expect(mockSwarmReads[1]).toEqual([ref('b'), 'notes/read\u2028me.md']);
+    });
+
+    test('an encrypted publish is read by its whole reference, the key with it', async () => {
+      const whole = ref('a') + ref('f');
+      mockSwarm = {
+        running: true,
+        entries: [pin('a', { name: 'draft.md', reference: whole, address: `bzz://${whole}/` })],
+      };
+      mockSwarmFiles[ref('a')] = { name: 'draft.md', type: 'text/markdown', bytes: Buffer.from('# draft') };
+      expect(await toShared({ from: 'swarm', ref: ref('a') })).toMatchObject({ ok: true, name: 'draft.md' });
+      expect(mockSwarmReads).toEqual([[whole, '']]);
     });
 
     test('not a folder, not an entry of the development realm, not what the node does not list or give', async () => {
@@ -4542,7 +4609,7 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
       mockSwarmFiles[ref('d')] = { name: 'big.bin', type: '', bytes: { length: LIMITS.FILE + 1 } };
       expect(await toShared({ from: 'swarm', ref: ref('d') })).toMatchObject({
         ok: false,
-        error: { data: { reason: 'file_too_large' } },
+        error: { data: { reason: 'file_too_large', limit: LIMITS.FILE } },
       });
       expect((await list()).items).toEqual([]);
       expect(changeEvents()).not.toContain('file-copied-to-shared');
@@ -4561,7 +4628,9 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
         data: Buffer.from('%PDF-1.4'),
         publication: { provider: 'swarm', ref: ref('a') },
       });
-      expect(await nodeDelete({ provider: 'swarm', ref: ref('a'), name: 'zine.pdf' })).toEqual({ ok: true });
+      mockSwarm = { running: true, entries: [pin('a', { name: 'zine.pdf' })] };
+      // The log names the entry as the folder lists it, whatever the page says of it.
+      expect(await nodeDelete({ provider: 'swarm', ref: ref('A'), name: 'not its name' })).toEqual({ ok: true });
       expect(mockUnpins).toEqual([ref('a')]);
       expect((await list()).items).toMatchObject([
         { name: 'zine.pdf', cid: added.cid, publications: { swarm: { ref: ref('a'), verified: true } } },
@@ -4570,17 +4639,32 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
         event: 'node-entry-deleted',
         detail: { provider: 'swarm', name: 'zine.pdf' },
       });
-      // No name given: the reference.
-      await nodeDelete({ provider: 'swarm', ref: ref('B') });
-      expect(rowsOf('change').at(-1).detail).toEqual({ provider: 'swarm', name: ref('b') });
+    });
+
+    test('only an entry the folder lists is deleted: a pin that is never listed is not the page’s to unpin', async () => {
+      mockSwarm = { running: true, entries: [pin('a')] };
+      mockRadicle = { running: true, entries: [{ rid: 'rad:zHand', name: 'by-hand' }] };
+      expect(await nodeDelete({ provider: 'swarm', ref: ref('b') })).toEqual({ ok: false, missing: true });
+      expect(await nodeDelete({ provider: 'swarm', ref: 'nope' })).toEqual({ ok: false, missing: true });
+      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:z9' })).toEqual({ ok: false, missing: true });
+      expect(await nodeDelete({ provider: 'radicle', rid: 'https://example.org/' })).toEqual({ ok: false, missing: true });
+      // A node that does not answer has deleted nothing.
+      mockSwarm = { running: false, entries: [] };
+      mockRadicle = { running: false, entries: [] };
+      expect(await nodeDelete({ provider: 'swarm', ref: ref('a') })).toEqual({ ok: false });
+      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:zHand' })).toEqual({ ok: false });
+      expect(mockUnpins).toEqual([]);
+      expect(mockNodeUnseeds).toEqual([]);
+      expect(changeEvents()).not.toContain('node-entry-deleted');
     });
 
     test('a node that could not is answered as not done, and nothing is logged', async () => {
+      mockSwarm = { running: true, entries: [pin('a')] };
+      mockRadicle = { running: true, entries: [{ rid: 'rad:zHand', name: 'by-hand' }] };
       mockUnpinFails = true;
-      expect(await nodeDelete({ provider: 'swarm', ref: ref('a'), name: 'a' })).toMatchObject({ ok: false });
+      expect(await nodeDelete({ provider: 'swarm', ref: ref('a') })).toMatchObject({ ok: false });
       mockNodeUnseedFails = true;
-      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:zHand', name: 'by-hand' })).toEqual({ ok: false });
-      expect(await nodeDelete({ provider: 'radicle', rid: 'https://example.org/' })).toEqual({ ok: false, missing: true });
+      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:zHand' })).toEqual({ ok: false });
       expect(await nodeDelete({ provider: 'ipfs', ref: ref('a') })).toEqual({ ok: false });
       expect(await nodeDelete()).toEqual({ ok: false });
       expect(changeEvents()).not.toContain('node-entry-deleted');
@@ -4589,8 +4673,9 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
     test('a repository a dapp seeded is unseeded as Unseed on its details page does, with every seed record', async () => {
       addNotes();
       mockSeedsOf = (key) => (key === NOTES ? ['rad:z1'] : []);
+      mockRadicle = { running: true, entries: [{ rid: 'rad:z1', name: 'heartwood' }] };
       const rp = require('../radicle/radicle-permissions');
-      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:z1', name: 'heartwood' })).toEqual({ ok: true });
+      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:z1' })).toEqual({ ok: true });
       expect(mockUnseedCalls.map((c) => [c.method, c.rid, c.origin, c.opts.userDriven])).toEqual([
         ['radicle_unseed', 'rad:z1', NOTES, true],
       ]);
@@ -4608,6 +4693,7 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
     });
 
     test('a repository no dapp seeded is the user’s own unseed, on the node', async () => {
+      mockRadicle = { running: true, entries: [{ rid: 'rad:zHand', name: null }] };
       expect(await nodeDelete({ provider: 'radicle', rid: 'rad:zHand' })).toEqual({ ok: true });
       expect(mockNodeUnseeds).toEqual(['rad:zHand']);
       expect(mockUnseedCalls).toEqual([]);

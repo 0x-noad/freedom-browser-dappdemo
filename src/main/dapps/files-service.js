@@ -1022,10 +1022,6 @@ class FilesService extends EventEmitter {
     return out.count ? out : null;
   }
 
-  purgePreviousIdentity() {
-    for (const id of this.store.previousIds()) this.store.remove(path.join(this.store.root(), id));
-  }
-
   // ---- events (§5) --------------------------------------------------------------------------
 
   /** One change; core.js decides what each subscriber may see of it. `was` is the mark before it. */

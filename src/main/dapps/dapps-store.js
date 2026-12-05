@@ -75,6 +75,11 @@ function removedOf(key) {
   return store.load().removed?.[key] || null;
 }
 
+/** The keys of the dapps the user removed and has not added again. */
+function removedKeys() {
+  return Object.keys(store.load().removed || {});
+}
+
 function setPending(key, pending) {
   return upsert(key, { pending });
 }
@@ -101,4 +106,4 @@ function _reset() {
   store.reset();
 }
 
-module.exports = { get, list, upsert, remove, removedOf, setPending, wipeDev, onChange, _reset };
+module.exports = { get, list, upsert, remove, removedOf, removedKeys, setPending, wipeDev, onChange, _reset };

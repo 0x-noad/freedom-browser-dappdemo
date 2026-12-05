@@ -674,11 +674,6 @@ describe('locked and sealed (§6.11)', () => {
     expect(filesService.quotaFor(ctx, true)).toMatchObject({ used: 0, pool: { used: 0 } });
     identityKeys._setForTests(OPEN);
     expect((await filesService.read(ctx, { name: 'a.txt' })).size).toBe(3);
-    identityKeys._setForTests({ ...OPEN, keyring: 'another phrase' });
-    filesService.purgePreviousIdentity();
-    expect(filesService.previousIdentity()).toBeNull();
-    identityKeys._setForTests(OPEN);
-    expect(filesService.list(ctx, { author: 'self' }).items).toEqual([]);
   });
 
   test('a damaged index is store_unavailable, not an empty pool', async () => {

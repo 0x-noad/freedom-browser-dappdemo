@@ -47,8 +47,10 @@
   // on a timer, and kept nowhere but here. Null until the first answer.
   let nodes = null;
   let nodesAsk = null;
-  // The files' verified Swarm records the node's answer was already asked for.
+  // The files' verified Swarm records the node has answered about, and those
+  // it is being asked about now.
   const recordsAsked = new Set();
+  const recordsAsking = new Set();
   let loaded = false;
   let authorFilter = '';
   let placeFilter = '';
@@ -62,8 +64,12 @@
   let sort = null;
   let filter = null;
 
-  /** Who the authors are: the added dApps, and what main says of those that are not. */
-  const who = () => ({ dapps, gone: { ...(nodes?.gone || {}), ...goneFiles } });
+  /**
+   * Who the authors are: the added dApps, and what main says of those that
+   * are not. The files' answer is the newer one and names every removed
+   * dApp; of what the nodes last said, a dApp added since is no longer gone.
+   */
+  const who = () => ({ dapps, gone: view().goneOf(nodes?.gone, goneFiles, dapps) });
   const rowsNow = () => view().rowsOf({ items, held, nodes });
 
   /** The facts of a file that have no column, kept on its name: the type, the CID, the dates and each publication's reference. */
@@ -559,23 +565,38 @@
   }
 
   /**
-   * Whether a file carries a verified Swarm record the node has not been
-   * asked about: the host just published the file (Publish to Swarm, from
-   * this page), after the node last answered. Each record is counted once.
+   * The verified Swarm records the node has not answered about: the host
+   * just published the file (Publish to Swarm, from this page), after the
+   * node last answered. A record the node's answer holds, and every record
+   * there on the page's first look (which asked the nodes itself), is done with.
    */
-  function newSwarmRecord() {
+  function newSwarmRecords() {
     const pinned = new Set(
       ((nodes?.folders || []).find((f) => f.provider === 'swarm')?.entries || []).map((e) => e.ref)
     );
-    let found = false;
+    const fresh = [];
     for (const f of items) {
       const record = f.publications?.swarm;
       const ref = record?.verified ? view().refOf(record.ref) : null;
-      if (!ref || recordsAsked.has(ref)) continue;
-      recordsAsked.add(ref);
-      if (!pinned.has(ref)) found = true;
+      if (!ref || recordsAsked.has(ref) || recordsAsking.has(ref)) continue;
+      if (!loaded || pinned.has(ref)) recordsAsked.add(ref);
+      else fresh.push(ref);
     }
-    return found;
+    return fresh;
+  }
+
+  /**
+   * Asks the nodes once more for records they have not answered about. A
+   * question that was out already may be older than the publish, so it is
+   * not this one's answer; a record is done with only when an answer came.
+   */
+  async function askForRecords(fresh) {
+    for (const ref of fresh) recordsAsking.add(ref);
+    const answered = await askNodesAgain();
+    for (const ref of fresh) {
+      recordsAsking.delete(ref);
+      if (answered) recordsAsked.add(ref);
+    }
   }
 
   async function loadFiles() {
@@ -588,7 +609,8 @@
     goneFiles = r.gone || {};
     // The page's first look asked the nodes already; after that, a publish
     // the host recorded since their last answer has them asked once more.
-    if (newSwarmRecord() && loaded) askNodes();
+    const fresh = newSwarmRecords();
+    if (fresh.length) askForRecords(fresh);
     $('add-files').disabled = !r.ok;
     // The line counts the pool's files; what a node holds counts toward no figure.
     const u = r.summary;
@@ -622,20 +644,24 @@
       .catch(() => null)
       .then((r) => {
         nodesAsk = null;
-        if (!r || !Array.isArray(r.folders)) return;
+        if (!r || !Array.isArray(r.folders)) return false;
         const same = JSON.stringify(r) === JSON.stringify(nodes);
         nodes = r;
-        if (!loaded || same) return;
+        if (!loaded || same) return true;
         paintFilter();
         render();
+        return true;
       });
     return nodesAsk;
   }
 
-  /** After an action here changed what a node holds: an answer asked for before it is not waited on. */
+  /**
+   * After something changed what a node holds: an answer asked for before it
+   * is not the one waited on. Answers whether the nodes answered.
+   */
   async function askNodesAgain() {
     if (nodesAsk) await nodesAsk;
-    await askNodes();
+    return askNodes();
   }
 
   /**
@@ -693,11 +719,12 @@
     const r = await api()
       .filesNodeDelete(
         swarm
-          ? { provider: 'swarm', ref: row.ref, name: row.name }
-          : { provider: 'radicle', rid: row.rid, name: row.name }
+          ? { provider: 'swarm', ref: row.ref }
+          : { provider: 'radicle', rid: row.rid }
       )
       .catch(() => null);
-    if (!r?.ok)
+    // The node no longer holds it: there is nothing to say, and the next answer takes the row away.
+    if (!r?.ok && !r?.missing)
       window.alert(
         swarm
           ? 'It is still on your Swarm node: the node could not remove it. Is the Swarm node running?'
@@ -831,6 +858,7 @@
       nodes = null;
       loaded = false;
       recordsAsked.clear();
+      recordsAsking.clear();
       return;
     }
     if (!nodes) {

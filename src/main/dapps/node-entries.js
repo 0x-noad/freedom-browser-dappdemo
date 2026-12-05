@@ -21,6 +21,9 @@ const ASK_MS = 4000;
 // Reading one pin's root, to see what it is.
 const PROBE_MS = 3000;
 const PROBE_AT_ONCE = 8;
+// Reading the one file an entry is, for **Copy to Shared**: a pin is on this
+// machine, so a read that takes longer than this is given up.
+const READ_MS = 60 * 1000;
 
 // The publish history's types (publish-history.js) that are a file or a
 // folder of files, and those that are neither: a single chunk, a
@@ -30,7 +33,8 @@ const FILE_TYPES = new Set(['data', 'file']);
 const FOLDER_TYPES = new Set(['directory']);
 const UNLISTED_TYPES = new Set(['chunk', 'soc', 'feed-create', 'feed-update', 'feed-entry']);
 
-const REF = /^[0-9a-f]{64}$/;
+// A reference: an address, and after it the key where the content is encrypted.
+const REF = /^[0-9a-f]{64}([0-9a-f]{64})?$/;
 
 function swarmService() {
   return require('../swarm/swarm-service');
@@ -56,14 +60,17 @@ async function within(ms, fn, otherwise) {
   }
 }
 
-/** A reference as the node's list of pins writes it: 64 hexadecimal characters, lower case. */
-function refOf(value) {
+/** A reference as text: 64 hexadecimal characters, or 128 where it carries a key; lower case. Null when it is neither. */
+function fullRefOf(value) {
   const text = typeof value === 'string' ? value : typeof value?.toHex === 'function' ? value.toHex() : '';
   const ref = text.toLowerCase().replace(/^0x/, '');
+  return REF.test(ref) ? ref : null;
+}
+
+/** A reference as the node's list of pins writes it: 64 hexadecimal characters, lower case. */
+function refOf(value) {
   // An encrypted reference carries its key after the address: the pin is the address.
-  return REF.test(ref.slice(0, 64)) && (ref.length === 64 || ref.length === 128)
-    ? ref.slice(0, 64)
-    : null;
+  return fullRefOf(value)?.slice(0, 64) ?? null;
 }
 
 /**
@@ -100,8 +107,8 @@ function publishesByRef() {
 }
 
 // What a reference the history does not know reads as: `{ what: 'file',
-// name }`, `{ what: 'folder' }` or null (neither). Content-addressed, so it
-// is read once.
+// name, path }`, `{ what: 'folder' }` or null (neither). Content-addressed,
+// so it is read once.
 const probed = new Map();
 // A root that did not read as a manifest, by when it was tried. A chunk a
 // dapp pinned never will; a node that faltered may the next time, so it is
@@ -109,23 +116,47 @@ const probed = new Map();
 const unread = new Map();
 const UNREAD_MS = 5 * 60 * 1000;
 
+/**
+ * The paths of the first files a manifest holds, at most `most` of them. The
+ * walk stops there: telling one file from several does not need the whole of
+ * a folder of thousands. `signal` ends every request of the walk.
+ */
+async function firstFiles(bee, ref, most, signal) {
+  const { MantarayNode } = require('@ethersphere/bee-js');
+  const ask = { signal };
+  const root = await MantarayNode.unmarshal(bee, ref, undefined, ask);
+  const found = [];
+  const walk = async (node) => {
+    for (const fork of node.forks.values()) {
+      if (found.length >= most) return;
+      const child = fork.node;
+      // A fork names its node by address only: the node's own bytes say what is at the path.
+      child.hydrate((await bee.data.download(child.selfAddress, undefined, ask)).toUint8Array());
+      child.path = fork.prefix;
+      child.parent = node;
+      if (child.targetAddress.some((byte) => byte !== 0)) found.push(child.fullPathString);
+      await walk(child);
+    }
+  };
+  await walk(root.core);
+  return found;
+}
+
 /** Reads a pin's root as a manifest: one file, a folder of files, or neither. */
 async function probe(ref) {
   if (probed.has(ref)) return probed.get(ref);
   if (Date.now() - (unread.get(ref) ?? -Infinity) < UNREAD_MS) return null;
+  const stop = new AbortController();
   let failed = false;
   const answer = await within(
     PROBE_MS,
     async () => {
       try {
-        const { MantarayNode } = require('@ethersphere/bee-js');
-        const bee = swarmService().getBee();
-        const root = await MantarayNode.unmarshal(bee, ref);
-        await root.loadRecursively(bee);
-        const files = root.collect();
+        const files = await firstFiles(swarmService().getBee(), ref, 2, stop.signal);
         if (files.length !== 1) return files.length ? { what: 'folder' } : null;
-        const name = String(files[0].fullPathString || '').replace(/^\/+/, '');
-        return { what: 'file', name: cleanName(name) };
+        // The file is read by this path: a manifest of one file need not name it as its index.
+        const path = String(files[0] || '').replace(/^\/+/, '');
+        return { what: 'file', name: cleanName(path), path };
       } catch {
         failed = true;
         return null;
@@ -133,8 +164,11 @@ async function probe(ref) {
     },
     undefined
   );
-  // Not answered in time: asked again the next time, and not listed now.
-  if (answer === undefined) return null;
+  // Not answered in time: the walk is ended, the pin is not listed now and is asked again the next time.
+  if (answer === undefined) {
+    stop.abort();
+    return null;
+  }
   if (failed) unread.set(ref, Date.now());
   else probed.set(ref, answer);
   return answer;
@@ -169,8 +203,11 @@ async function mapSome(list, fn, atOnce = PROBE_AT_ONCE) {
  * folder of files. `{ running, entries }`, `running: false` (and no entry)
  * while the node is not running.
  *
- * An entry: `{ ref, address, what, name, origin, others, outside, added,
- * size }`. From the publish history it takes who published it (`origin`:
+ * An entry: `{ ref, reference, path, address, what, name, origin, others,
+ * outside, added, size }`: `ref` is the pin, `reference` what the entry is
+ * read by (an encrypted publish's carries its key) and `path` where the one
+ * file is in a manifest that does not serve it at its root. From the publish
+ * history it takes who published it (`origin`:
  * the history's own word for the publish page, for Freedom Agent, or a
  * site's key), its name, when and how large; `others` are the origins of
  * later publishes of the same reference. A pin the history does not know
@@ -196,6 +233,8 @@ async function swarmEntries() {
     const full = String(first.reference).toLowerCase().replace(/^0x/, '');
     return {
       ref,
+      reference: full,
+      path: '',
       address: `bzz://${full}/`,
       what: FOLDER_TYPES.has(first.type) ? 'folder' : 'file',
       name: cleanName(first.name) || ref,
@@ -212,6 +251,8 @@ async function swarmEntries() {
     if (!is) return;
     entries.push({
       ref,
+      reference: ref,
+      path: (is.what === 'file' && is.path) || '',
       address: `bzz://${ref}/`,
       what: is.what,
       name: (is.what === 'file' && is.name) || ref,
@@ -240,28 +281,59 @@ async function unpinSwarm(ref) {
 
 /**
  * The one file a Swarm entry is, read from the node: `{ name, type, bytes }`.
- * Null when the node does not give it. `cap` is the largest file the caller
- * takes: a larger one is answered `{ tooLarge: true }`, unread where the node
- * says its size first.
+ * Null when the node does not give it, or not within `ms`. `reference` is
+ * the entry's own (with its key, where it was published encrypted) and
+ * `path` where the file is in its manifest ('' for the manifest's own index).
+ * `cap` is the largest file the caller takes: the read stops at the first
+ * byte past it and is answered `{ tooLarge: true }`.
  */
-async function readSwarmFile(ref, { cap = Infinity } = {}) {
-  const clean = refOf(ref);
-  if (!clean) return null;
-  try {
-    const file = await swarmService().getBee().file.download(clean);
-    const bytes = Buffer.from(
-      typeof file?.data?.toUint8Array === 'function' ? file.data.toUint8Array() : file?.data || []
-    );
-    if (bytes.length > cap) return { tooLarge: true, size: bytes.length };
+async function readSwarmFile(reference, { cap = Infinity, path = '', ms = READ_MS } = {}) {
+  const full = fullRefOf(reference);
+  if (!full) return null;
+  const stop = new AbortController();
+  const read = async () => {
+    // Each part of the path is written as an address takes it: a name may hold a space, "#" or "?".
+    const at = String(path || '')
+      .split('/')
+      .filter(Boolean)
+      .map(encodeURIComponent)
+      .join('/');
+    const file = await swarmService()
+      .getBee()
+      .file.downloadReadable(full, at, undefined, { signal: stop.signal });
+    const reader = file.data.getReader();
+    const parts = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > cap) {
+        stop.abort();
+        return { tooLarge: true };
+      }
+      parts.push(value);
+    }
     return {
       name: cleanName(file?.name),
       type: typeof file?.contentType === 'string' ? file.contentType.split(';')[0].trim() : '',
-      bytes,
+      bytes: Buffer.concat(parts, size),
     };
-  } catch (err) {
-    log.warn('[dapps] reading a file from the Swarm node failed:', err?.message || err);
-    return null;
-  }
+  };
+  const answer = await within(
+    ms,
+    () =>
+      read().catch((err) => {
+        log.warn('[dapps] reading a file from the Swarm node failed:', err?.message || err);
+        return null;
+      }),
+    undefined
+  );
+  if (answer !== undefined) return answer;
+  // Not read in time: the request is ended, and the file is not given.
+  stop.abort();
+  log.warn('[dapps] reading a file from the Swarm node took too long');
+  return null;
 }
 
 /**
@@ -301,5 +373,6 @@ module.exports = {
   readSwarmFile,
   radicleEntries,
   refOf,
+  _firstFiles: firstFiles,
   _reset,
 };

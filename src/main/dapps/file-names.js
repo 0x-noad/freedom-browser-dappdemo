@@ -25,4 +25,23 @@ function isValidFileName(name) {
   return true;
 }
 
-module.exports = { isValidFileName };
+/**
+ * `name` made a name the pool takes (§3), for a file the host itself names
+ * after something outside it: the last part of a path, without the characters
+ * a name may not hold, composed, and cut to the length a name may have. ''
+ * when nothing of it is left.
+ */
+function toValidFileName(name) {
+  if (typeof name !== 'string') return '';
+  const last = name.split(/[/\\]/).filter(Boolean).pop() || '';
+  let out = last
+    .normalize('NFC')
+    .replace(new RegExp(CONTROL_RE.source, 'g'), '')
+    .replace(new RegExp(DECEPTIVE_RE.source, 'g'), '')
+    .trim();
+  // Cut by whole characters: a part of a composed text is composed.
+  while (Buffer.byteLength(out, 'utf8') > 255) out = [...out].slice(0, -1).join('').trim();
+  return isValidFileName(out) ? out : '';
+}
+
+module.exports = { isValidFileName, toValidFileName };

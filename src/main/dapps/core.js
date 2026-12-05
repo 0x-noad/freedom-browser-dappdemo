@@ -28,6 +28,7 @@ const { validateScope } = require('./manifest-validator');
 const { announceMainProcessFetch } = require('./main-fetches');
 const { filesService, LIMITS, matchesQuery } = require('./files-service');
 const nodeEntries = require('./node-entries');
+const { toValidFileName } = require('./file-names');
 const { safeService, SAFE_LIMITS, quotaShape } = require('./safe-service');
 const dappExport = require('./dapp-export');
 const { plainCopies, PUBLISH_PAGE } = require('./plain-copies');
@@ -1548,7 +1549,8 @@ async function nodeFolders() {
       provider: 'swarm',
       running: swarm.running,
       available: available('swarm'),
-      entries: swarm.entries.map(({ origin, others, ...e }) => {
+      // `reference` and `path` are how main reads an entry's file: the page has its address.
+      entries: swarm.entries.map(({ origin, others, reference: _reference, path: _path, ...e }) => {
         // A pin the history does not know is the user's own doing, outside the host.
         const author = origin ? who(origin) : 'user';
         authors.push(author, ...others.map(who));
@@ -1569,6 +1571,7 @@ async function nodeFolders() {
         // one with no record is the user's (providers/radicle.md §9.3).
         const owners = added.filter((rec) => seedsOf(rec.key).includes(e.rid)).map((rec) => rec.key);
         const author = owners[0] || 'user';
+        authors.push(...owners);
         return { ...e, author, others: owners.slice(1), realm: isDevKey(author) ? 'dev' : 'web' };
       }),
     },
@@ -4098,7 +4101,12 @@ function registerDappsIpc(deps = {}) {
         out.held.push(...filesService.userListHeld(realm).map((f) => ({ ...f, realm })));
       }
       // A file's author that is no longer an added dapp was one once: the pool takes files from no one else.
-      out.gone = goneAuthors(out.items.map((f) => f.author), { once: true });
+      // Every dapp the user removed is named with them: what a node holds of one is listed under it, and
+      // the page hears of a removal here, at once, not when the nodes are next asked.
+      out.gone = {
+        ...goneAuthors(dappsStore.removedKeys()),
+        ...goneAuthors(out.items.map((f) => f.author), { once: true }),
+      };
       return { ...out, ok: true };
     } catch (err) {
       return { ...out, ok: false, error: toWire(err) };
@@ -4248,11 +4256,19 @@ function registerDappsIpc(deps = {}) {
         // One file only: the pool has no folders (providers/swarm.md §9.4).
         if (!listed || listed.what !== 'file') return { ok: false, missing: true };
         if (isDevKey(listed.origin || '')) return { ok: false, refused: 'development' };
-        const read = await nodeEntries.readSwarmFile(ref, { cap: LIMITS.FILE });
+        // Read by the entry's own reference (an encrypted publish's carries its
+        // key) and, in a manifest that does not serve its one file at the root, by the file's path.
+        const read = await nodeEntries.readSwarmFile(listed.reference || ref, {
+          cap: LIMITS.FILE,
+          path: listed.path,
+        });
         if (!read) return { ok: false, missing: true };
-        if (read.tooLarge) throw E.quota('file_too_large', LIMITS.FILE, read.size);
+        if (read.tooLarge) throw E.quota('file_too_large', LIMITS.FILE);
+        // The copy is named as the row is, made a name the pool takes; a row
+        // that has only its reference to show takes the node's name for the file.
+        const shown = listed.name === listed.ref ? '' : toValidFileName(listed.name);
         copy = {
-          name: read.name || listed.name,
+          name: shown || toValidFileName(read.name) || ref,
           type: read.type,
           data: read.bytes,
           // The host read these bytes from that reference itself (providers/files.md §8.6).
@@ -4290,15 +4306,27 @@ function registerDappsIpc(deps = {}) {
    * feed or file is touched); a repository is unseeded, as **Unseed** on a
    * details page does, with every seed record of it.
    */
-  surface('dapps:files-node-delete', async (event, { provider, ref, rid, name } = {}) => {
-    const shown = typeof name === 'string' ? name.slice(0, 255) : '';
-    let out;
-    if (provider === 'swarm') out = await nodeEntries.unpinSwarm(ref);
-    else if (provider === 'radicle') out = await unseedEverywhere(rid);
-    else return { ok: false };
+  surface('dapps:files-node-delete', async (event, { provider, ref, rid } = {}) => {
+    // Only an entry the folder lists is deleted, and the log names it as the
+    // folder does: a pin that is never listed (a chunk, a feed) is not the page's to unpin.
+    let held;
+    let listed;
+    if (provider === 'swarm') {
+      const pin = nodeEntries.refOf(ref);
+      held = await nodeEntries.swarmEntries();
+      listed = pin ? held.entries.find((e) => e.ref === pin) : null;
+    } else if (provider === 'radicle') {
+      held = await nodeEntries.radicleEntries();
+      listed = typeof rid === 'string' ? held.entries.find((e) => e.rid === rid) : null;
+    } else return { ok: false };
+    // A node that does not answer has deleted nothing; one that no longer holds the entry has nothing to delete.
+    if (!held.running) return { ok: false };
+    if (!listed) return { ok: false, missing: true };
+    const out =
+      provider === 'swarm' ? await nodeEntries.unpinSwarm(listed.ref) : await unseedEverywhere(listed.rid);
     if (out.ok)
       logChange('node-entry-deleted', null, {
-        detail: { provider, name: shown || (provider === 'swarm' ? nodeEntries.refOf(ref) : rid) },
+        detail: { provider, name: listed.name || listed.ref || listed.rid },
       });
     broadcastChanged(null);
     return out;

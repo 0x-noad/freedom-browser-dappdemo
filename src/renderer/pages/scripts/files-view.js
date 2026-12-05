@@ -278,6 +278,17 @@
     return { state: 'unknown', word: 'dApp', name: key };
   }
 
+  /**
+   * The authors that are no added dApp, from main's two answers: the files'
+   * (`fresh`, read again on every change, naming every removed dApp) over
+   * the nodes' (`before`, as old as the last time the nodes were asked). Of
+   * the older one, a dApp that is added now is left out: it is no longer gone.
+   */
+  function goneOf(before, fresh, dapps = new Map()) {
+    const kept = Object.entries(before || {}).filter(([key]) => !dapps.get(key)?.addedAt);
+    return { ...Object.fromEntries(kept), ...(fresh || {}) };
+  }
+
   /** An author by name, with what became of it: "Small Press (removed)", "press.example (not added)". */
   function authorLabel(key, who) {
     const a = authorOf(key, who);
@@ -403,6 +414,7 @@
     flatOf,
     inPlace,
     authorOf,
+    goneOf,
     authorLabel,
     authorTip,
     searchText,

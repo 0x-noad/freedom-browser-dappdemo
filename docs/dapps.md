@@ -1378,11 +1378,17 @@ them the files of the pool and what the user's two nodes hold now.
   `freedom://agent` the Agent); later publishers are the tooltip's "Also:"
   line. A pin the history does not know is read once as a manifest (one
   file, a folder, or neither: not listed) and is the user's, "Added outside
-  Freedom"; a root that did not read is tried again after five minutes.
+  Freedom"; a root that did not read is tried again after five minutes. The
+  read walks the manifest only as far as its second file (a folder of
+  thousands costs a handful of chunks) and is ended after three seconds;
+  one that was ended is asked again at the next look. A single file keeps
+  its path in the manifest: it is read by that path, since a manifest of
+  one file need not serve it at its root.
   Chunks, single-owner chunks and feed updates are not listed. Radicle:
   every repository the node seeds, by its name where the node has one, else
   its RID (the user's ruling; the spec says the RID); its author is the dApp
-  whose seed record names it, else the user.
+  whose seed record names it, else the user; a site with a seed record that
+  was never added reads "(not added)", as its pins do.
 - **Authors.** `User`, `Agent`, or the word `dApp` with the dApp's icon as a
   link to its details page. A removed dApp keeps the word with a grey bin
   and "<name> (removed)": `dapps-store.js` keeps `{ name, removedAt }` under
@@ -1390,7 +1396,10 @@ them the files of the pool and what the user's two nodes hold now.
   that published and was never added reads `dApp` with a grey question mark
   and "<address> (not added)" (the user's ruling). The publish history is
   the only record of who published: cleared, Freedom's own pins read as the
-  user's, added outside Freedom.
+  user's, added outside Freedom. `dapps:files-list` names every removed dApp
+  in `gone`, not only the authors of files, and the page puts that answer
+  over the nodes' older one (`goneOf`): a dApp removed or added again while
+  the page is open is named right at once, with no further question to a node.
 - **Location** shows the node that holds an entry now. A file in Files has
   the Swarm icon while the node pins the reference of its verified record
   (a dApp-reported record ties nothing); while the node does not run the
@@ -1406,17 +1415,23 @@ them the files of the pool and what the user's two nodes hold now.
 - **Copy to Shared** (`dapps:files-copy-to-shared`) adds a copy as the user's
   shared file, as Add does; a taken name gains a number. A dApp's private
   file needs the identity unlocked ("Copy a file to Shared"). A Swarm
-  entry's one file is read from the user's node, its size checked against
-  the pool after reading, and the copy carries a verified Swarm record, so
-  it is tied to its entry. **Delete** on a node entry
-  (`dapps:files-node-delete`) changes the node and nothing else. The log has
-  `file-copied-to-shared` and `node-entry-deleted`.
+  entry's one file is read from the user's node as a stream that stops at
+  the first byte past the per-file cap and is given up after a minute; an
+  encrypted publish is read by its whole reference, key included. The copy
+  is named as the row is, made a valid file name (`toValidFileName`: the
+  last part of a path, without what a name may not hold); a row that shows
+  only its reference takes the node's name for the file. It carries a
+  verified Swarm record, so it is tied to its entry. **Delete** on a node
+  entry (`dapps:files-node-delete`) changes the node and nothing else, and
+  only for an entry the folder lists: the reference or id is looked up in
+  the node's answer first, and the log names the entry as the folder does.
+  The log has `file-copied-to-shared` and `node-entry-deleted`.
 - **Where the code is.** `pages/scripts/files-view.js` is the page's model
   (rows, folders, the flat list, authors, sorting, each row's menu), pure and
   unit-tested (`src/renderer/lib/files-view.test.js`) as `dapp-log-view.js`
   is for the log; `files.js` draws it. A row's floating menu now stays open
   through a scroll that does not move its row (`dapps-page-kit.js`).
-  `dapps:files-purge-previous` is gone.
+  `dapps:files-purge-previous` is gone, and `purgePreviousIdentity()` with it.
 - **Tests.** `test-e2e/dapps-helpers.js` has `standInNodes` (both nodes stood
   in for in the main process: what each pins or seeds, and what was asked of
   it), `nodesAsked`, `lookAgain` and `openFolders`; no test and no gallery

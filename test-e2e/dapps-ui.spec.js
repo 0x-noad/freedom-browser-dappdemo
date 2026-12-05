@@ -2420,3 +2420,36 @@ test('files: the folders of the Swarm and Radicle nodes: what each holds now and
   await shows(1, 0, 1);
   await search.fill('');
 });
+
+test('files: a dApp removed while the page is open is named at once on what the nodes hold of it, the nodes not asked again', async ({
+  electronApp,
+  window,
+}) => {
+  test.setTimeout(60000);
+  await allowRealHttp(electronApp);
+  const filesUrl = `http://files.localhost:${port}/`;
+  const filesKey = `dev:files:${port}`;
+  await addDapp(electronApp, window, filesUrl, [{ id: 'files:own' }]);
+  // The Swarm node is stood in for: one file the dApp published, and no node is asked for anything.
+  const pinned = 'c3'.repeat(32);
+  await standInNodes(electronApp, {
+    swarm: { pins: [{ ref: pinned, name: 'report.txt', origin: filesKey, text: 'a report' }] },
+    radicle: null,
+  });
+  await navigate(window, 'freedom://files');
+  const filesPage = await pageFor(electronApp, '/pages/files.html');
+  await openFolders(filesPage, ['swarm']);
+  const author = filesPage.locator(
+    `[data-test="files-pin-row"][data-ref="${pinned}"] [data-test="files-author-cell"]`
+  );
+  await expect(author).toHaveAttribute('data-state', 'dapp');
+  await expect(author.locator('.dp-who')).toHaveAttribute('title', 'Files check (DEV)');
+  const asked = (await nodesAsked(electronApp)).listings.swarm;
+  // Removed with the page open and looked at: the files' answer names the
+  // removed dApp, so the entry reads by its last name without the nodes being asked.
+  await filesPage.evaluate((key) => window.freedomAPI.dappsRemove(key, false, false), filesKey);
+  await expect(author).toHaveAttribute('data-state', 'removed');
+  await expect(author.locator('.dp-who')).toHaveAttribute('title', 'Files check (removed)');
+  await expect(author.locator('a')).toHaveCount(0);
+  expect((await nodesAsked(electronApp)).listings.swarm).toBe(asked);
+});

@@ -338,6 +338,36 @@ describe('who a row is from', () => {
     );
   });
 
+  test('the nodes’ answer is older than the files’: a dApp removed or added since reads as it is now', () => {
+    const nodesSaid = {
+      // Removed when the nodes were asked, added again since: an added dApp once more.
+      [NOTES]: { name: 'Field Notes', removed: true },
+      // Never added, and still not: a record of it without an answer to its sheet changes nothing.
+      'press.example': { name: null, removed: false },
+      'radio.example': { name: null, removed: false },
+    };
+    const filesSay = { 'smallpress.eth': { name: 'Small Press', removed: true } };
+    const now = new Map([
+      [NOTES, { ...dapps.get(NOTES), addedAt: 1764806400000 }],
+      ['radio.example', { key: 'radio.example', name: 'Radio', addedAt: null }],
+    ]);
+    const gone = view.goneOf(nodesSaid, filesSay, now);
+    expect(gone).toEqual({
+      'press.example': { name: null, removed: false },
+      'radio.example': { name: null, removed: false },
+      'smallpress.eth': { name: 'Small Press', removed: true },
+    });
+    expect(view.authorOf(NOTES, { dapps: now, gone }).state).toBe('dapp');
+    // Removed since the nodes were asked: the files' answer names it, by its last name.
+    expect(view.authorLabel('smallpress.eth', { dapps: now, gone })).toBe('Small Press (removed)');
+    expect(view.authorLabel('radio.example', { dapps: now, gone })).toBe('radio.example (not added)');
+    // The files' answer is the one that stands where both speak of a key.
+    expect(view.goneOf({ 'a.eth': { name: 'Old', removed: true } }, { 'a.eth': { name: 'New', removed: true } })).toEqual({
+      'a.eth': { name: 'New', removed: true },
+    });
+    expect(view.goneOf(undefined, undefined)).toEqual({});
+  });
+
   test('the tooltip: the dApp’s name, (DEV), (removed), (not added), Added outside Freedom, and the others', () => {
     const tip = (row) => view.authorTip({ others: [], ...row }, who);
     expect(tip({ author: NOTES, realm: 'web' })).toBe('Field Notes');

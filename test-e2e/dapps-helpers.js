@@ -200,24 +200,48 @@ async function standInNodes(electronApp, { swarm = null, radicle = null } = {}) 
         if (nodes.swarm.unpinFails) throw new Error('the stood-in Swarm node keeps its pins');
         nodes.swarm.pins = held.filter((p) => p.ref !== String(ref));
       };
-      bee.file.download = async (ref) => {
-        const pin = pinOf(ref);
+      // The one file an entry is, streamed as the node streams it.
+      bee.file.downloadReadable = async (ref) => {
+        const pin = pinOf(String(ref).slice(0, 64));
         nodes.downloads.push(String(ref));
         if (!pin || typeof pin.text !== 'string')
           throw new Error('the stood-in Swarm node has no such file');
         return {
           name: pin.name || pin.files?.[0] || '',
           contentType: pin.contentType || 'text/plain',
-          data: { toUint8Array: () => new Uint8Array(Buffer.from(pin.text)) },
+          data: new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(Buffer.from(pin.text)));
+              controller.close();
+            },
+          }),
         };
       };
+      // A pin's root, as the host walks it: one node for each file, already
+      // read (the stood-in node has no chunk to give for it).
+      const STOOD_IN = new Uint8Array(32);
+      const realData = bee.data.download.bind(bee.data);
+      bee.data.download = async (reference, ...rest) =>
+        reference === STOOD_IN ? { toUint8Array: () => new Uint8Array() } : realData(reference, ...rest);
       req(at('node_modules/@ethersphere/bee-js')).MantarayNode.unmarshal = async (_bee, ref) => {
         const pin = pinOf(ref);
         if (!pin?.files) throw new Error('not a manifest');
-        return {
-          loadRecursively: async () => {},
-          collect: () => pin.files.map((f) => ({ fullPathString: f })),
-        };
+        const forks = new Map(
+          pin.files.map((file, i) => [
+            i,
+            {
+              prefix: null,
+              node: {
+                selfAddress: STOOD_IN,
+                targetAddress: new Uint8Array(32).fill(1),
+                forks: new Map(),
+                hydrate() {},
+                fullPathString: file,
+              },
+            },
+          ])
+        );
+        return { core: { forks } };
       };
       const manager = req(at('src/main/radicle-manager.js'));
       const unseed = (rid) => {
