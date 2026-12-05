@@ -428,13 +428,6 @@ const CONTROLS = [
     hidden: 'in the flat list of a search or the filter',
   },
   {
-    test: 'files-repo-open',
-    label: 'A repository’s name (its name where the node has one, else its rad: id)',
-    does: 'Opens the repository’s page (its rad: id) in a new tab.',
-    unlock: NO,
-    log: NOTHING,
-  },
-  {
     test: 'files-author-link',
     label:
       'The dApp’s icon and the word dApp, with an arrow on hover and on focus; tooltip and accessible name are the dApp’s name, with (DEV) for a dev: dApp',

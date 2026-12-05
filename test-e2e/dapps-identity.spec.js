@@ -340,19 +340,15 @@ test.describe('with an identity vault', () => {
     await expect(fileRows.first()).toHaveAttribute('data-visibility', 'private');
     // Location is the node that holds a file: a file in Files alone has no icon.
     await expect(fileRows.first().locator('[data-test="files-location-cell"] .dp-place')).toHaveCount(0);
-    // Locked but unsealed, a private file can be staged for freedom://publish
-    // as it can be exported; the staged copy is discarded here, unpublished.
-    const stagedAnswer = await page.evaluate(
-      (k) => window.freedomAPI.filesStagePublish({ realm: 'dev', author: k, name: 'p.txt' }),
-      `dev:files:${port}`
-    );
-    expect(Object.keys(stagedAnswer).sort()).toEqual(['id', 'ok']);
-    expect(stagedAnswer.id).toMatch(/^[0-9a-f]{64}$/);
+    // A private file is not staged for freedom://publish, whatever asks: it
+    // is refused for what it is, and nothing asks for the unlock.
+    expect(
+      await page.evaluate(
+        (k) => window.freedomAPI.filesStagePublish({ realm: 'dev', author: k, name: 'p.txt' }),
+        `dev:files:${port}`
+      )
+    ).toEqual({ ok: false, refused: 'private' });
     await expect(unlock).toBeHidden();
-    await electronApp.evaluate(() => {
-      const req = process.mainModule.require;
-      req(req('path').join(process.cwd(), 'src/main/dapps/plain-copies.js')).plainCopies.clear();
-    });
     // Sealed (as a fresh launch is): the files key leaves memory in the harness's hands.
     await electronApp.evaluate(() => {
       const req = process.mainModule.require;

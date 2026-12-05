@@ -399,23 +399,18 @@
     return fileIcon(fileKind(row.type, row.name));
   }
 
-  /** An entry's name: a file's with its facts as tooltip; a repository's a link to its page. */
+  /**
+   * An entry's name, as plain text: no name in the table is a link, an entry
+   * is opened from its menu. A file's facts and a Swarm entry's address are
+   * the name's tooltip; a repository's id is its row's.
+   */
   function nameNode(row) {
     const { el } = kit();
-    if (row.kind === 'repo') {
-      const link = el('a', 'mono dp-namelink', row.name);
-      link.href = '#';
-      link.dataset.test = 'files-repo-open';
-      link.addEventListener('click', (e) => {
-        e.preventDefault();
-        openRepository(row);
-      });
-      return link;
-    }
     const text = el('span', 'mono', row.name);
     if (row.kind === 'file') text.title = factsTitle(row.file);
     else if (row.kind === 'pin') text.title = row.address;
-    else text.title = [row.type || 'unknown type', row.added ? `Added ${fmtTime(row.added)}` : ''].filter(Boolean).join('\n');
+    else if (row.kind === 'held')
+      text.title = [row.type || 'unknown type', row.added ? `Added ${fmtTime(row.added)}` : ''].filter(Boolean).join('\n');
     return text;
   }
 
@@ -686,7 +681,7 @@
     refresh();
   }
 
-  /** Open, and a repository's name: the repository's page, in a new tab. */
+  /** Open on a repository: its page, in a new tab. */
   function openRepository(row) {
     api().openInNewTab(row.rid);
   }
@@ -741,6 +736,7 @@
     if (r.refused === 'clipboard_unavailable')
       return 'This file could not be put on the clipboard. Use Export instead.';
     if (r.refused === 'development') return 'A file of the development realm is not copied to Shared.';
+    if (r.refused === 'private') return 'A private file is not published to Swarm.';
     if (r.missing)
       return row?.kind === 'pin'
         ? 'Your Swarm node did not give that file.'

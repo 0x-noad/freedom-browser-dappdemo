@@ -1966,18 +1966,20 @@ test('files: the folders of the Swarm and Radicle nodes: what each holds now and
   await expect(kind).toHaveAttribute('data-kind', 'folder');
   await expect(kind).toHaveAttribute('aria-label', 'Repository');
   await expect(kind).toHaveClass(/dp-repo/);
-  await expect(nameOf(named).locator('a[data-test="files-repo-open"]')).toHaveText('heartwood');
+  // No name in the table is a link: a repository is opened from its menu.
+  await expect(nameOf(named).locator('.mono')).toHaveText('heartwood');
+  await expect(table.locator('td.name a')).toHaveCount(0);
   const seededBy = named.locator('[data-test="files-author-link"]');
   await expect(authorOf(named).locator('.dp-who-word')).toHaveText('dApp');
   await expect(authorOf(named)).not.toContainText('Radicle check');
   await expect(seededBy).toHaveAttribute('title', 'Radicle check (DEV)');
   await expect(seededBy).toHaveAttribute('aria-label', 'Radicle check (DEV)');
   await expect(named).toHaveAttribute('data-author', radicleKey);
-  // A repository a `dev:` dApp seeded has the DEV tag after its name: the link, then the tag.
+  // A repository a `dev:` dApp seeded has the DEV tag after its name: the name, then the tag.
   await expect(named).toHaveAttribute('data-realm', 'dev');
   expect(
     await nameOf(named).evaluate((td) => [...td.querySelectorAll('.dp-name > *')].map((n) => n.tagName))
-  ).toEqual(['A', 'SPAN']);
+  ).toEqual(['SPAN', 'SPAN']);
   await expect(nameOf(named)).toHaveText('heartwoodDEV');
   await expect(repo(BY_HAND)).toHaveAttribute('data-author', 'user');
   await expect(repo(BY_HAND)).toHaveAttribute('data-realm', 'web');
@@ -2158,8 +2160,8 @@ test('files: the folders of the Swarm and Radicle nodes: what each holds now and
     document.querySelector(`.tab[data-tab-id="${wv.dataset.tabId}"]`).click();
   });
 
-  // Open, and a click on a repository's name: the repository's page in a
-  // new tab; a Swarm entry's Open: its bzz:// address. (What the chrome is
+  // Open on a repository: its page in a new tab; on a Swarm entry: its
+  // bzz:// address; a click on a name opens nothing. (What the chrome is
   // asked to open is recorded here; no page is loaded.)
   await electronApp.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('internal:open-url-in-new-tab');
@@ -2168,7 +2170,9 @@ test('files: the folders of the Swarm and Radicle nodes: what each holds now and
       return { success: true };
     });
   });
-  await nameOf(named).locator('a').click();
+  await nameOf(named).locator('.mono').click();
+  await openMore(named);
+  await item('open').click();
   await openMore(repo(UNNAMED));
   await item('open').click();
   await openMore(photo);

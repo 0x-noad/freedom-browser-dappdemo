@@ -1442,6 +1442,22 @@ them the files of the pool and what the user's two nodes hold now.
   `files/menu-folder`, `files/previous-build` and `files/previous-identity`
   are gone.
 
+## After the spec's S27 (2026-12-05): no name a link, no private file staged
+
+P106 took rounds 22 and 23 as built, with two changes.
+
+- **No name in the table is a link.** A repository's name is plain text as
+  every other name is (`nameNode` in `files.js`; `files-repo-open` and
+  `.dp-namelink` are gone). A repository is opened from its menu's **Open**,
+  as a Swarm entry is; its `rad:` id stays the row's tooltip.
+- **A private file is never staged.** `dapps:files-stage-publish` answers
+  `{ ok: false, refused: 'private' }` for a file whose mark is `private`,
+  whatever asks, before its bytes are read and after the two refusals that
+  come first (a private window, the export's gate). The page offers
+  **Publish to Swarm** in Shared only, so its alert for that answer ("A
+  private file is not published to Swarm.") shows only were the call made
+  some other way. A shared file of a `dev:` dApp is staged as before.
+
 ## The surface gallery (the spec's S24, 2026-12-04)
 
 `npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the

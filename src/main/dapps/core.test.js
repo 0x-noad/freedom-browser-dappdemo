@@ -4023,63 +4023,82 @@ describe('freedom://files after the hands-on pass (2026-11-30): a row’s Publis
 
   describe('Publish to Swarm stages the file (dapps:files-stage-publish)', () => {
     test('a plaintext copy in the profile’s temp area, and only `{ ok, id }` for the page', async () => {
-      const out = await stage(dappFile('p.txt'));
+      const out = await stage(dappFile('s.txt'));
       expect(Object.keys(out).sort()).toEqual(['id', 'ok']);
       expect(out.ok).toBe(true);
       expect(out.id).toMatch(/^[0-9a-f]{64}$/);
       const files = tempFiles();
       expect(files).toHaveLength(1);
-      expect(path.basename(files[0])).toBe('p.txt');
-      expect(fs.readFileSync(files[0], 'utf8')).toBe('kept private');
+      expect(path.basename(files[0])).toBe('s.txt');
+      expect(fs.readFileSync(files[0], 'utf8')).toBe('shared');
       // Not in the user's Downloads or anywhere a dialog chose: under <userData>/tmp.
       expect(path.relative(path.join(tmpDir, 'tmp'), files[0]).startsWith('..')).toBe(false);
       if (process.platform !== 'win32') expect(fs.statSync(files[0]).mode & 0o777).toBe(0o600);
       // The id names it for the publish page alone.
-      expect(plainCopies.describe(out.id, { page: PUBLISH_PAGE })).toEqual({ name: 'p.txt', size: 12 });
+      expect(plainCopies.describe(out.id, { page: PUBLISH_PAGE })).toEqual({ name: 's.txt', size: 6 });
       expect(plainCopies.describe(out.id, { page: 'files' })).toBeNull();
       const entry = plainCopies.redeem(out.id, { page: PUBLISH_PAGE });
       expect(entry).toMatchObject({
-        name: 'p.txt',
+        name: 's.txt',
         type: 'text/plain',
         author: KEY,
         realm: 'dev',
-        cid: (await listed('p.txt')).cid,
+        cid: (await listed('s.txt')).cid,
       });
       // Staging publishes nothing, records nothing and logs nothing.
-      expect((await listed('p.txt')).publications).toBeUndefined();
+      expect((await listed('s.txt')).publications).toBeUndefined();
       expect(changeEvents()).not.toContain('file-published');
     });
 
-    test('the export’s gate: unsealed is enough, private or not; sealed, nothing is staged', async () => {
+    test('the export’s gate: unsealed is enough; sealed, nothing is staged', async () => {
       identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
-      expect((await stage(dappFile('p.txt'))).ok).toBe(true);
+      expect((await stage(dappFile('s.txt'))).ok).toBe(true);
       expect((await stage(mine)).ok).toBe(true);
       expect(promptsSent()).toEqual([]);
       expect(tempFiles()).toHaveLength(2);
       plainCopies.clear();
       identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true, sealed: true });
-      expect(await stage(dappFile('p.txt'))).toMatchObject({ ok: false, refused: 'locked', sealed: true });
+      expect(await stage(dappFile('s.txt'))).toMatchObject({ ok: false, refused: 'locked', sealed: true });
       identityKeys._setForTests({ exists: false, sealed: false, locked: false });
-      expect(await stage(dappFile('p.txt'))).toMatchObject({ ok: false, refused: 'no_identity' });
+      expect(await stage(dappFile('s.txt'))).toMatchObject({ ok: false, refused: 'no_identity' });
       expect(tempFiles()).toEqual([]);
       expect(plainCopies.size()).toBe(0);
     });
 
+    test('a private file is refused, whatever asks: only a file in Shared is staged', async () => {
+      const read = jest.spyOn(filesService, 'userRead');
+      try {
+        expect(await stage(dappFile('p.txt'))).toEqual({ ok: false, refused: 'private' });
+        // Unlocked or not: it is what the file is, not a gate the user can pass.
+        identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+        expect(await stage(dappFile('p.txt'))).toEqual({ ok: false, refused: 'private' });
+        // Its bytes are never read, nothing is written in the clear and nothing asks for the unlock.
+        expect(read).not.toHaveBeenCalled();
+      } finally {
+        read.mockRestore();
+      }
+      expect(promptsSent()).toEqual([]);
+      expect(tempFiles()).toEqual([]);
+      expect(plainCopies.size()).toBe(0);
+      // The same dApp's shared file is staged.
+      expect((await stage(dappFile('s.txt'))).ok).toBe(true);
+    });
+
     test('a private window stages nothing; a file that is not there is missing; no path is taken', async () => {
       const privateSender = { ...win, isPrivate: true };
-      expect(await stage(dappFile('p.txt'), privateSender)).toEqual({
+      expect(await stage(dappFile('s.txt'), privateSender)).toEqual({
         ok: false,
         refused: 'private_window',
       });
       for (const target of [
         dappFile('nope.txt'),
-        { realm: 'web', author: KEY, name: 'p.txt' },
+        { realm: 'web', author: KEY, name: 's.txt' },
         { path: path.join(tmpDir, 'mine.txt') },
         { realm: 'dev', author: KEY, name: '../mine.txt' },
         {},
         undefined,
         null,
-        'p.txt',
+        's.txt',
       ])
         expect(await stage(target)).toEqual({ ok: false, missing: true });
       expect(tempFiles()).toEqual([]);
@@ -4088,7 +4107,7 @@ describe('freedom://files after the hands-on pass (2026-11-30): a row’s Publis
 
   describe('the publication is recorded on the file (onUserPublished)', () => {
     test('a verified Swarm record, a change entry, and the pages are told', async () => {
-      const { id } = await stage(dappFile('p.txt'));
+      const { id } = await stage(dappFile('s.txt'));
       const staged = plainCopies.redeem(id, { page: PUBLISH_PAGE });
       const told = [];
       const before = electron.BrowserWindow.getAllWindows;
@@ -4100,16 +4119,16 @@ describe('freedom://files after the hands-on pass (2026-11-30): a row’s Publis
       } finally {
         electron.BrowserWindow.getAllWindows = before;
       }
-      expect((await listed('p.txt')).publications).toEqual({
+      expect((await listed('s.txt')).publications).toEqual({
         swarm: { ref: REF, at: expect.any(Number), verified: true },
       });
-      expect((await listed('p.txt')).location).toBe('published');
-      expect((await listed('s.txt')).publications).toBeUndefined();
+      expect((await listed('s.txt')).location).toBe('published');
+      expect((await listed('p.txt')).publications).toBeUndefined();
       expect(rowsOf('change').at(-1)).toMatchObject({
         event: 'file-published',
         by: 'user',
         dapp: { key: KEY },
-        detail: { name: 'p.txt', provider: 'swarm' },
+        detail: { name: 's.txt', provider: 'swarm' },
       });
       expect(told).toEqual([['dapps:changed', { key: null }]]);
     });
@@ -4127,19 +4146,19 @@ describe('freedom://files after the hands-on pass (2026-11-30): a row’s Publis
       const guest = makeGuest(URL_CORE);
       const staged = async (name) =>
         plainCopies.redeem((await stage(dappFile(name))).id, { page: PUBLISH_PAGE });
-      const changed = await staged('p.txt');
-      await request(guest, 'files_write', { name: 'p.txt', data: 'other bytes', type: 'text/plain' });
+      const changed = await staged('s.txt');
+      await request(guest, 'files_write', { name: 's.txt', data: 'other bytes', type: 'text/plain' });
       expect(core.onUserPublished(changed, REF)).toBe(false);
-      expect((await listed('p.txt')).publications).toBeUndefined();
+      expect((await listed('s.txt')).publications).toBeUndefined();
+      // A reference that is not one, and nothing at all.
+      expect(core.onUserPublished(await staged('s.txt'), 'not-a-reference')).toBe(false);
+      expect(core.onUserPublished(undefined, REF)).toBe(false);
       const gone = await staged('s.txt');
       await handlers['dapps:files-delete']({ sender: win }, { items: [dappFile('s.txt')] });
       expect(core.onUserPublished(gone, REF)).toBe(false);
-      // A reference that is not one, and nothing at all.
-      expect(core.onUserPublished(await staged('p.txt'), 'not-a-reference')).toBe(false);
-      expect(core.onUserPublished(undefined, REF)).toBe(false);
       expect(changeEvents()).not.toContain('file-published');
       // Sealed since: the index cannot be read, the publish is not undone, nothing throws.
-      const sealedLater = await staged('p.txt');
+      const sealedLater = plainCopies.redeem((await stage(mine)).id, { page: PUBLISH_PAGE });
       identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true, sealed: true });
       expect(core.onUserPublished(sealedLater, REF)).toBe(false);
     });

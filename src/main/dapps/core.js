@@ -4168,20 +4168,22 @@ function registerDappsIpc(deps = {}) {
   // A file's own row in the explorer: **Publish to Swarm** and **Copy**. Both
   // hand the file out in the clear, as an export does, so both are behind
   // the export's gate, and neither takes or answers a filesystem path.
-  const readForUser = (f) =>
-    f && typeof f.author === 'string' && typeof f.name === 'string'
-      ? filesService.userRead(realmOf(f), f.author, f.name)
-      : null;
+  const namesFile = (f) => f && typeof f.author === 'string' && typeof f.name === 'string';
+  const readForUser = (f) => (namesFile(f) ? filesService.userRead(realmOf(f), f.author, f.name) : null);
+  const entryForUser = (f) => (namesFile(f) ? filesService.entryOf(realmOf(f), f.author, f.name) : null);
   // **Publish to Swarm**: a plaintext copy is staged for freedom://publish
   // (plain-copies.js) and the page is answered the id that names it, which
   // only the publish page can redeem, once. Nothing is uploaded here: the
   // publish page shows the file and waits for Publish. A private window
   // cannot publish (publish-service.js), so nothing is staged from one.
+  // Only a file in Shared is published: the page offers it nowhere else, and
+  // a private file is refused here whatever asks, before its bytes are read.
   surface('dapps:files-stage-publish', async (event, target = {}) => {
     if (isPrivateWebContents(event?.sender)) return { ok: false, refused: 'private_window' };
     const gate = await gateUnsealed(event.sender, 'Publish a file')();
     if (gate) return { ok: false, refused: gate.reason };
     try {
+      if (entryForUser(target)?.visibility === 'private') return { ok: false, refused: 'private' };
       const r = await readForUser(target);
       if (!r) return { ok: false, missing: true };
       const id = plainCopies.stage({

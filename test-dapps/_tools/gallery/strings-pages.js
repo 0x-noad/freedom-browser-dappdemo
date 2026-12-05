@@ -1650,6 +1650,14 @@ const files = [
   ),
   p(
     'files',
+    'files.refused.private',
+    'A private file is not published to Swarm.',
+    FILES,
+    'the system’s alert box after Publish to Swarm, were it asked for a private file (the menu offers it in Shared only)',
+    [['files-row-publish', 'alert']]
+  ),
+  p(
+    'files',
     'files.refused.missing.pin',
     'Your Swarm node did not give that file.',
     FILES,
