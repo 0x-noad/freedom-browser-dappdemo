@@ -414,6 +414,8 @@
         return [
           row.count > 1 || !Number.isFinite(d.files) ? 'Deleted files' : `Deleted ${plural(d.files, 'file')}`,
           ...from,
+          // A file a previous build left is named as one (§6.12).
+          d.from === 'previous-build' ? ' (previous build)' : '',
           many,
         ];
       case 'files-added':

@@ -387,6 +387,16 @@ test('change, Agent and session entries; a custody answer is seen from both side
   activity.recordChange({ event: 'dapp-added', dapp: NOTES, detail: { capabilities: ['files:own'] } });
   activity.recordChange({ event: 'files-deleted', detail: { files: 1 }, fold: true });
   activity.recordChange({ event: 'files-deleted', detail: { files: 1 }, fold: true });
+  // Another `from` is another kind: it starts an entry and folds with its own.
+  const previous = { files: 1, from: 'previous-build' };
+  activity.recordChange({ event: 'files-deleted', detail: previous, fold: true });
+  activity.recordChange({ event: 'files-deleted', detail: previous, fold: true });
+  activity.recordChange({ event: 'files-deleted', detail: { files: 1 }, fold: true });
+  expect(rowsOf('change').slice(-3)).toMatchObject([
+    { event: 'files-deleted', count: 2 },
+    { event: 'files-deleted', count: 2, detail: { from: 'previous-build' } },
+    { event: 'files-deleted', detail: { files: 1 } },
+  ]);
   activity.recordAgent({ event: 'switch', detail: { switch: 'read', on: true } });
   const conv = activity.agentGroup('conversation', 'c1', { conversation: 'c1' });
   expect(activity.agentGroup('conversation', 'c1')).toBe(conv);

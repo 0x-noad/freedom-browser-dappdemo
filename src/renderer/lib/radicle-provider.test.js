@@ -366,7 +366,7 @@ describe('radicle-provider', () => {
         'https://app.example',
         'rad:zExample',
         webview,
-        { userSeeded: false }
+        { notOwnSeed: false }
       );
       expect(execute).toHaveBeenCalledWith('radicle_seed', { rid: 'rad:zExample' }, 'https://app.example', {
         webContentsId: 41,
@@ -582,7 +582,7 @@ describe('radicle-provider', () => {
         'https://app.example',
         'rad:zExample',
         webview,
-        { userSeeded: true }
+        { notOwnSeed: true }
       );
       expect(execute).toHaveBeenCalledWith(
         'radicle_unseed',
@@ -666,7 +666,7 @@ describe('radicle-provider', () => {
         'https://app.example',
         'rad:zExample',
         webview,
-        { userSeeded: false }
+        { notOwnSeed: false }
       );
       expect(execute).toHaveBeenCalledWith(
         'radicle_seed',
@@ -676,7 +676,7 @@ describe('radicle-provider', () => {
       );
     });
 
-    test('unseeding a repo the user seeded by hand prompts even under node auto-approve', async () => {
+    test('unseeding a repo the site did not seed prompts even under node auto-approve', async () => {
       const { webview, sendRequest, consentMocks, execute } = await loadProvider({
         permission: { origin: 'https://app.example' },
         autoApprove: true,
@@ -690,7 +690,7 @@ describe('radicle-provider', () => {
         'https://app.example',
         'rad:zExample',
         webview,
-        { userSeeded: true }
+        { notOwnSeed: true }
       );
       expect(execute).toHaveBeenCalledWith(
         'radicle_unseed',

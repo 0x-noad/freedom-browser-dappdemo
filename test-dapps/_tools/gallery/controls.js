@@ -515,7 +515,7 @@ const CONTROLS = [
     unlock: NO,
     log: 'nothing itself',
     hidden:
-      'on a prompt whose permission cannot be auto-approved, on a tab Freedom Agent holds, and for unseeding a repository the user seeded by hand',
+      'on a prompt whose permission cannot be auto-approved, on a tab Freedom Agent holds, and for unseeding a repository the dApp did not seed (seeded by hand, or by another dApp)',
   },
   {
     test: 'dapp-percall-copy',

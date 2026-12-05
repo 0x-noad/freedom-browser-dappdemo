@@ -221,10 +221,10 @@ test.describe('live window.dapp with the Radicle provider', () => {
     }
     expect(byName('radicle_requestAccess resolves at once')).not.toMatchObject({ result: 'fail' });
     // The fixture repo was imported by this identity, so its unseed prompted
-    // as user-seeded (providers/radicle.md §3).
+    // as one the dapp did not seed (providers/radicle.md §3).
     // Such a prompt offers no Auto-approve (providers/radicle.md §3).
     const byHand = seen.find(
-      (p) => /unseed a repository/i.test(p) && /seeded this repository yourself/i.test(p)
+      (p) => /unseed a repository/i.test(p) && /did not seed this repository/i.test(p)
     );
     expect(byHand).toBeTruthy();
     expect(byHand).not.toMatch(/Auto-approve/);

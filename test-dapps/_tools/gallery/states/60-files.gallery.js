@@ -473,6 +473,31 @@ test('a previous build’s files', async ({ g }) => {
     spec: [...SPEC, 'providers/files.md §8.11'],
     tolerance: 0.005,
   });
+
+  // Delete on the previous build's file, then on one of the dApp's own: a
+  // line of the log each, of two kinds that do not fold together.
+  const remove = async (name, kind) => {
+    await page.locator('#files-search').fill(name);
+    await row(page, name, kind).locator('[data-test="files-more"]').click();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('[data-test="files-row-delete"]').click();
+    await expect(row(page, name, kind)).toHaveCount(0);
+  };
+  await g.tick(20);
+  await remove('journal.md', 'held');
+  await g.tick(20);
+  await remove('april.md');
+  const log = await g.internal('freedom://dapps/log');
+  await expect(log.locator('#log-sessions')).toContainText('(previous build)');
+  await g.capturePage(log, {
+    surface: 'log',
+    root: '#log-sessions',
+    state: 'previous-build-delete',
+    title:
+      'A previous build’s file deleted on freedom://files: its own line, “… (previous build)”, apart from the delete of the dApp’s own file',
+    reach: `${left} On freedom://files, Delete on journal.md of the previous build, then on april.md; open freedom://dapps/log.`,
+    spec: ['SPEC §6.12', 'SPEC §10.5', 'SPEC §10.9'],
+  });
 });
 
 test.describe('with the developer setting on', () => {

@@ -93,9 +93,6 @@ jest.mock('./node-entries', () => ({
 jest.mock('../radicle/radicle-permissions', () => ({
   listSeeds: (origin) => mockSeedsOf(origin),
   removeSeedRecord: jest.fn(),
-  // providers/radicle.md §8: rad:z1 is the fixture dapp's own seed; any other
-  // repository was seeded by hand.
-  seedOwner: (rid) => (rid === 'rad:z1' ? 'dev:core:8080' : null),
 }));
 jest.mock('./shipped-providers', () => ({
   projectGrants: jest.fn(),
@@ -3370,7 +3367,7 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
       expect(held()).toEqual({ 'swarm:publish': false });
     });
 
-    test('unseeding a repository the user seeded by hand is never auto-approvable (providers/radicle.md §3)', async () => {
+    test('unseeding a repository the dapp did not seed is never auto-approvable (providers/radicle.md §3)', async () => {
       await addCore(guest, [{ id: 'radicle:node' }]);
       const unseed = (rid) => ({ provider: 'radicle', method: 'radicle_unseed', rid, view: { action: 'Unseed a repository' } });
       let pending = ask(unseed('rad:zByHand'));
@@ -3381,12 +3378,21 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
         title: 'Confirm unseeding',
         wants: 'wants to unseed a repository',
         action: 'Unseed a repository',
-        info: 'Your node stops sharing this repository and stops fetching its updates. You seeded this repository yourself, so unseeding it always asks.',
+        info: 'Your node stops sharing this repository and stops fetching its updates. This dApp did not seed this repository, so unseeding it always asks.',
       });
       expect(byHand.model.perCall.autoApproveInfo).toBeUndefined();
       expect((await pending).result).toEqual({ approved: true, autoApprove: false });
       expect(held()).toEqual({ 'radicle:node': false });
-      // The dapp's own seed, and any seed: offered.
+      // One another dapp seeded is no more this dapp's than one seeded by hand.
+      mockSeedsOf = (owner) => (owner === 'radio.eth' ? ['rad:zOthers'] : ['rad:z1', 'rad:z2']);
+      pending = ask(unseed('rad:zOthers'));
+      expect((await answer({ outcome: 'deny' })).model.perCall).toMatchObject({
+        seededByHand: true,
+        autoApprove: false,
+      });
+      await pending;
+      mockSeedsOf = () => ['rad:z1', 'rad:z2'];
+      // The dapp's own seed: offered.
       pending = ask(unseed('rad:z1'));
       expect((await answer({ outcome: 'deny' })).model.perCall).toMatchObject({
         seededByHand: false,
@@ -4641,6 +4647,27 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
         dapp: { key: NOTES },
         detail: { from: 'previous-build' },
       });
+    });
+
+    test('Delete on a previous build’s file is logged as one, and folds with its own kind alone (§6.12)', async () => {
+      const ctx = addNotes();
+      await write(ctx, 'drafts.md', 'held words');
+      await write(ctx, 'notes.md', 'more held words');
+      expect(filesService.holdDapp(NOTES)).toMatchObject({ private: 2 });
+      await write(ctx, 'own.md', 'the new build’s own');
+      const del = (args) => handlers['dapps:files-delete']({ sender: win }, args);
+      const heldOf = (f) => ({ realm: f.realm, owner: f.owner, id: f.id });
+      const [first, second] = (await list()).held;
+      expect(await del({ held: [heldOf(first)] })).toEqual({ ok: true });
+      expect(await del({ held: [heldOf(second)] })).toEqual({ ok: true });
+      expect(await del({ items: [{ realm: 'web', author: NOTES, name: 'own.md' }] })).toEqual({ ok: true });
+      expect((await list()).held).toEqual([]);
+      expect(rowsOf('change').slice(-2)).toMatchObject([
+        { event: 'files-deleted', dapp: { key: NOTES }, count: 2, detail: { from: 'previous-build' } },
+        { event: 'files-deleted', dapp: { key: NOTES }, detail: { files: 1 } },
+      ]);
+      expect(rowsOf('change').at(-1).detail.from).toBeUndefined();
+      expect(rowsOf('change').at(-1).count || 1).toBe(1);
     });
 
     test('the one file a Swarm entry is: read from the node, with the host’s own verified record', async () => {

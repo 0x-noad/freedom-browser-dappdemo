@@ -987,7 +987,7 @@ test.describe('window.dapp in the development realm', () => {
     await rows.nth(1).locator('.dapps-info').click();
     // What this action does, then why this one always asks.
     await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
-      'Your node stops sharing this repository and stops fetching its updates. You seeded this repository yourself, so unseeding it always asks.'
+      'Your node stops sharing this repository and stops fetching its updates. This dApp did not seed this repository, so unseeding it always asks.'
     );
     await window.locator('#dapp-sheet-reject').click();
     await expect.poll(() => evalInGuest(window, url, 'window.__r')).toBe('4001 undefined');

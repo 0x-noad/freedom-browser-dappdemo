@@ -2286,7 +2286,7 @@ const clip = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
  * named the parameters the call gave (`view.given`). A fact the entry has no
  * row for is not drawn.
  */
-function perCallView(view, { method, capability, byHand }) {
+function perCallView(view, { method, capability, notOwnSeed }) {
   const v = view && typeof view === 'object' ? view : {};
   const given = (Array.isArray(v.facts) ? v.facts : [])
     .filter((f) => f && typeof f.label === 'string' && typeof f.value === 'string')
@@ -2310,7 +2310,7 @@ function perCallView(view, { method, capability, byHand }) {
     // What this one action does, for the Action's (i), and why a hand-seeded
     // unseed always asks (providers/radicle.md §3). An entry without a line
     // has no (i).
-    info: [words.info, byHand ? words.infoWhenSeededByHand : null].filter(Boolean).join(' '),
+    info: [words.info, notOwnSeed ? words.infoWhenSeededByHand : null].filter(Boolean).join(' '),
     facts: words.rows.map((label) => given.find((f) => f.label === label)).filter(Boolean),
   };
   if (words.content && typeof v.content === 'string' && v.content) {
@@ -2322,10 +2322,15 @@ function perCallView(view, { method, capability, byHand }) {
   return out;
 }
 
-/** providers/radicle.md §3: a repository no dapp's seed is recorded against was seeded by hand. */
-function seededByHand(key, rid) {
+/**
+ * providers/radicle.md §3: whether the dapp did not seed the repository, which
+ * is one with no seed record of this dapp's: the user seeded it by hand, or
+ * another dapp did. The registry's entry keeps "seeded by hand" in its name
+ * from when the rule covered that case alone.
+ */
+function notSeededBy(key, rid) {
   try {
-    return require('../radicle/radicle-permissions').seedOwner(String(rid || '')) !== key;
+    return !require('../radicle/radicle-permissions').listSeeds(key).includes(String(rid || ''));
   } catch {
     return true;
   }
@@ -2341,7 +2346,7 @@ function seededByHand(key, rid) {
  * **Auto-approve** row, off by default. Allow with it switched on sets
  * always-allow for that capability of that dapp, exactly as the details page
  * does. Never offered on a tab Freedom Agent holds (§9.2: Allow runs that
- * one), nor for unseeding a repository the user seeded by hand
+ * one), nor for unseeding a repository the dapp did not seed
  * (providers/radicle.md §3).
  */
 async function perCallPrompt(guest, desc, { provider, method, view, rid } = {}) {
@@ -2354,10 +2359,10 @@ async function perCallPrompt(guest, desc, { provider, method, view, rid } = {}) 
   // Agent control switched off for this dapp: refused at once, no prompt.
   // The chrome records the refusal as it does a declined custody prompt.
   if (agent && !agentControlAllowed(key)) throw E.unauthorized('agent_custody');
-  const byHand = method === 'radicle_unseed' && seededByHand(key, rid);
-  const said = perCallView(view, { method, capability: cap.id, byHand });
+  const notOwnSeed = method === 'radicle_unseed' && notSeededBy(key, rid);
+  const said = perCallView(view, { method, capability: cap.id, notOwnSeed });
   if (!said) throw E.invalidParams('invalid_params');
-  const eligible = registry.alwaysAllowEligible(cap.id) && !agent && !byHand;
+  const eligible = registry.alwaysAllowEligible(cap.id) && !agent && !notOwnSeed;
   const model = custodyModel(guest, desc, {
     perCall: {
       provider,
@@ -2365,7 +2370,7 @@ async function perCallPrompt(guest, desc, { provider, method, view, rid } = {}) 
       capability: cap.id,
       method,
       agent,
-      seededByHand: byHand,
+      seededByHand: notOwnSeed,
       autoApprove: eligible,
       ...(eligible ? { autoApproveInfo: registry.autoApproveInfoOf(cap.id) } : {}),
       ...said,
@@ -4007,8 +4012,9 @@ function registerDappsIpc(deps = {}) {
       try {
         const out = fn(args);
         if (out !== false && note) {
-          const n = note(args, out);
-          if (n) logChange(n.event, n.key || null, { detail: n.detail, fold: Boolean(n.fold) });
+          // One entry, or several where one act is recorded as more than one kind.
+          for (const n of [note(args, out)].flat())
+            if (n) logChange(n.event, n.key || null, { detail: n.detail, fold: Boolean(n.fold) });
         }
         broadcastChanged(args?.key || null);
         return { ok: out !== false };
@@ -4180,15 +4186,26 @@ function registerDappsIpc(deps = {}) {
         for (const f of items) filesService.userDelete(realmOf(f), f.author, f.name);
         for (const f of held) filesService.userDeleteHeld(realmOf(f), f.owner, f.id);
       },
-      ({ items = [], held = [] }) =>
-        items.length + held.length
+      // A previous build's file is recorded as one, apart from the files of
+      // the dapp's own: the two never fold together (§6.12, §10.5).
+      ({ items = [], held = [] }) => [
+        items.length
           ? {
               event: 'files-deleted',
-              key: oneDapp([...items.map((f) => f.author), ...held.map((f) => f.owner)]),
-              detail: { files: items.length + held.length },
+              key: oneDapp(items.map((f) => f.author)),
+              detail: { files: items.length },
               fold: true,
             }
-          : null
+          : null,
+        held.length
+          ? {
+              event: 'files-deleted',
+              key: oneDapp(held.map((f) => f.owner)),
+              detail: { files: held.length, from: 'previous-build' },
+              fold: true,
+            }
+          : null,
+      ]
     )
   );
   surface('dapps:files-export', (event, { items = [], held = [] } = {}) =>

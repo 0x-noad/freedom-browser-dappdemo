@@ -1505,6 +1505,30 @@ The fork follows it.
   (`compareWithSpec` in `build.js`; `DAPPSPEC_DIR`, or the folder beside this
   one): each difference is a `NOTE` of the run and fails nothing.
 
+## After the spec's S29 (2026-12-05): an unseed of another's seed, a previous build's delete
+
+- **`radicle_unseed` always asks, with no Auto-approve row, when the calling
+  dApp has no seed record of the repository**: the user seeded it by hand, or
+  another dApp did. The rule reads the dApp's own list (`notSeededBy` in
+  `core.js`; `seedOwner(rid, asker)` in `radicle-permissions.js` answers with
+  the asker's own key where it has a record). The (i) line's second sentence
+  is "This dApp did not seed this repository, so unseeding it always asks."
+  (the registry's `infoWhenSeededByHand`, which keeps its name). The host's
+  own unseed screen for a site without a record says "(this site did not seed
+  it)".
+- **A second dApp's seed is not recorded.** `handleSeed` in
+  `radicle-provider-ipc.js` writes a record only when no dApp has one and the
+  node did not seed the repository already, so a repository has at most one
+  record: its first seeder's. A dApp that seeds a repository already seeded
+  is asked at every unseed of it.
+- **Delete on a previous build's file on `freedom://files` is logged as
+  one**: "Deleted 1 file from {dapp} (previous build)" (`files-deleted` with
+  `detail.from: 'previous-build'`). A delete of both kinds writes two lines.
+  Folding compares `detail.from` too (`recordChange` in `activity-log.js`),
+  so the line folds with its own kind alone.
+- The gallery's catalogue has `log.line.files-deleted.previous-build` and
+  `log.row.time.other-day`; the state `log/previous-build-delete` is new.
+
 ## The surface gallery (the spec's S24, 2026-12-04)
 
 `npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the

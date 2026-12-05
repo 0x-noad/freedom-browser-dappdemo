@@ -2133,8 +2133,20 @@ const lines = [
   line(
     'files-deleted',
     'Deleted {count} files from {dapp}',
-    'files were deleted on freedom://files: “Deleted 1 file”, with “ from {dapp}” when they were one dApp’s; several such lines in a row fold into “Deleted files (×{count})”',
-    { composed: true, pattern: /^Deleted (\d+ files?|files)( from .+?)?( \(×\d+\))?$/s }
+    'files were deleted on freedom://files: “Deleted 1 file”, with “ from {dapp}” when they were one dApp’s; several such lines in a row fold into “Deleted files (×{count})”, with “ from {dapp}” before the count in the same case. A previous build’s file has a line of its own kind (`log.line.files-deleted.previous-build`)',
+    {
+      composed: true,
+      pattern: /^Deleted (\d+ files?|files)(?!.* \(previous build\))( from .+?)?( \(×\d+\))?$/s,
+    }
+  ),
+  line(
+    'files-deleted.previous-build',
+    'Deleted {count} files from {dapp} (previous build)',
+    'a file a previous build of a dApp left was deleted on freedom://files: “Deleted 1 file from {dapp} (previous build)”; several such lines in a row for one dApp fold into “Deleted files from {dapp} (previous build) (×{count})”, and never with the deletes of the dApp’s own files',
+    {
+      composed: true,
+      pattern: /^Deleted (\d+ files?|files)( from .+?)? \(previous build\)( \(×\d+\))?$/s,
+    }
   ),
   line(
     'files-added',
@@ -2381,13 +2393,14 @@ const logRows = [
     '{hours}:{minutes}',
     'the first column of a line: when, by the 24-hour clock',
     ['.dlog-time'],
-    // A line of another day than its session's has the day and month first
-    // (`format.time`): "3 Nov, 00:33".
-    {
-      composed: true,
-      pattern: new RegExp(`^(\\d{1,2} [A-Z][a-z]{2}, )?${CLOCK}$`),
-      ...HEAD,
-    }
+    { composed: true, pattern: new RegExp(`^${CLOCK}$`), ...HEAD }
+  ),
+  head(
+    'log.row.time.other-day',
+    '{day} {month}, {hours}:{minutes}',
+    'the first column of a line of another day than its session’s start: the day and the month’s first three letters before the time (“3 Nov, 00:33”)',
+    ['.dlog-time'],
+    { composed: true, pattern: new RegExp(`^\\d{1,2} [A-Z][a-z]{2}, ${CLOCK}$`), ...HEAD }
   ),
   head(
     'log.row.user',

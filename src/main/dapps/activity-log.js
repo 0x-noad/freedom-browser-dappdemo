@@ -462,8 +462,9 @@ function recordCall(dapp, visitId, call) {
 
 /**
  * What the user or the host did. `fold: true` folds into the entry before it
- * when that is the same event by the same hand for the same dapp (the
- * explorer's file actions). `visit` is the open visit a dapp's own change
+ * when that is the same event by the same hand for the same dapp, of the same
+ * `detail.from` (the explorer's file actions; a previous build's files fold
+ * with their own kind alone). `visit` is the open visit a dapp's own change
  * happened in (a capability it gave up): the entry keeps its id, and the
  * views give the row that visit's actor.
  */
@@ -476,7 +477,8 @@ function recordChange({ event, dapp = null, detail, by = 'user', fold = false, v
     last.type === 'change' &&
     last.event === event &&
     last.by === by &&
-    (last.dapp?.key || null) === (dapp?.key || null)
+    (last.dapp?.key || null) === (dapp?.key || null) &&
+    (last.detail?.from || null) === (detail?.from || null)
   ) {
     last.count = (last.count || 1) + 1;
     last.until = Date.now();

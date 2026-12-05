@@ -124,7 +124,7 @@
         const wasSeeded = before.some((r) => r.rid === rid());
         const r = await radicle.seed({ rid: rid() });
         assert(r.seeded === true, 'seeded'); assert(r.status && r.status.state, 'status');
-        return `state=${r.status.state}${wasSeeded ? ' (was already seeded: the unseed below should prompt as user-seeded)' : ''}`;
+        return `state=${r.status.state}${wasSeeded ? ' (was already seeded: the unseed below should prompt as not this dApp’s seed)' : ''}`;
       });
 
       await test('radicle_getSeedStatus returns the snapshot shape', async () => {

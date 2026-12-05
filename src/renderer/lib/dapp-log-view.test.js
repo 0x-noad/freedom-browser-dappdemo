@@ -407,6 +407,13 @@ describe('a line reads who, then Label: action', () => {
     expect(view.rowText(row('files-deleted', { files: 1 }, { count: 4, dapp: NOTES }))).toBe(
       'Files: Deleted files from Field Notes (×4)'
     );
+    // A previous build's file is named as one, folded or not.
+    expect(view.rowText(row('files-deleted', { files: 1, from: 'previous-build' }, { dapp: NOTES }))).toBe(
+      'Files: Deleted 1 file from Field Notes (previous build)'
+    );
+    expect(
+      view.rowText(row('files-deleted', { files: 1, from: 'previous-build' }, { count: 3, dapp: NOTES }))
+    ).toBe('Files: Deleted files from Field Notes (previous build) (×3)');
     expect(read(row('files-deleted', { what: 'previous-identity' }))).toEqual([
       'User',
       'files',

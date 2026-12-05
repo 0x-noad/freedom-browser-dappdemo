@@ -279,8 +279,8 @@ test('per-call prompts: Radicle', async ({ g }) => {
     `window.radicle.unseed({ rid: '${RID_BY_HAND}' })`,
     r(
       'radicle-unseed-by-hand',
-      'Confirm unseeding a repository the user seeded by hand: no Auto-approve row',
-      'radicle.unseed for a repository no dApp’s seed is recorded against',
+      'Confirm unseeding a repository the dApp did not seed (here one the user seeded by hand): no Auto-approve row',
+      'radicle.unseed for a repository with no seed record of this dApp’s (no dApp’s seed is recorded against it; one another dApp seeded reads the same)',
       {
         spec: ['SPEC §6.2', 'providers/radicle.md §3', 'providers/radicle.md §9'],
       }
@@ -290,8 +290,8 @@ test('per-call prompts: Radicle', async ({ g }) => {
       await g.captureSheet(
         r(
           'radicle-unseed-by-hand-info',
-          'The hand-seeded unseed with the Action’s (i) open: why it always asks',
-          'radicle.unseed for a repository no dApp’s seed is recorded against; click the (i) of the Action',
+          'The unseed of a repository the dApp did not seed, with the Action’s (i) open: why it always asks',
+          'radicle.unseed for a repository with no seed record of this dApp’s; click the (i) of the Action',
           {
             spec: ['SPEC §6.2', 'providers/radicle.md §3'],
             variantOf: 'radicle-unseed-by-hand',

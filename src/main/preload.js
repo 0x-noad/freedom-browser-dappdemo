@@ -1076,7 +1076,7 @@ contextBridge.exposeInMainWorld('radiclePermissions', {
   getAutoApprove: (origin, type) => ipcRenderer.invoke('radicle:get-auto-approve', origin, type),
   setAutoApprove: (origin, type, enabled) =>
     ipcRenderer.invoke('radicle:set-auto-approve', origin, type, enabled),
-  seedOwner: (rid) => ipcRenderer.invoke('radicle:seed-owner', rid),
+  seedOwner: (rid, asker) => ipcRenderer.invoke('radicle:seed-owner', rid, asker),
 });
 
 contextBridge.exposeInMainWorld('radicleProvider', {

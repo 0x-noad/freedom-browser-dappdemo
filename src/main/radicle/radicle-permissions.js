@@ -196,15 +196,16 @@ function registerRadiclePermissionsIpc() {
   ipcMain.handle(IPC.RADICLE_SET_AUTO_APPROVE, (_event, origin, type, enabled) =>
     setAutoApprove(origin, type, enabled)
   );
-  ipcMain.handle(IPC.RADICLE_SEED_OWNER, (_event, rid) => seedOwner(rid));
+  ipcMain.handle(IPC.RADICLE_SEED_OWNER, (_event, rid, asker) => seedOwner(rid, asker));
 
   console.log('[RadiclePermissions] IPC handlers registered');
 }
 
 /**
  * Seed records (providers/radicle.md §8): the dapp key recorded against each
- * RID a dapp's `radicle_seed` was approved for. A repo with no record is
- * user-seeded and its unseed always prompts, whatever the auto-approve says.
+ * RID a dapp's `radicle_seed` was approved for. An unseed of a repo that has
+ * no record of the dapp that asks always prompts, whatever the auto-approve
+ * says: the user seeded it by hand, or another dapp did (§3).
  */
 function recordSeed(origin, rid) {
   const permissions = loadPermissions();
@@ -234,11 +235,20 @@ function removeSeedRecord(rid) {
   return changed;
 }
 
-/** The dapp key recorded against `rid`, or null for a user-seeded repo. */
-function seedOwner(rid) {
+/**
+ * The dapp key recorded against `rid`, or null for a user-seeded repo. Where
+ * more than one key has a record of it, `asker`'s own is the answer when it
+ * has one: what is asked is whether the repo is that dapp's seed (§3).
+ */
+function seedOwner(rid, asker = null) {
   const permissions = loadPermissions();
+  const has = (entry) => Array.isArray(entry?.seeds) && entry.seeds.includes(rid);
+  if (typeof asker === 'string' && asker) {
+    const own = normalizeOrigin(asker);
+    if (has(permissions[own])) return own;
+  }
   for (const [key, entry] of Object.entries(permissions)) {
-    if (Array.isArray(entry.seeds) && entry.seeds.includes(rid)) return key;
+    if (has(entry)) return key;
   }
   return null;
 }

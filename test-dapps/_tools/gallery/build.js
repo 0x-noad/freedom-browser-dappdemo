@@ -312,7 +312,7 @@ function registryStrings() {
       })
     );
     add(`${id}.infoWhenSeededByHand`, p.infoWhenSeededByHand, `${at}.infoWhenSeededByHand`, {
-      when: `added to the Action’s (i) when the user seeded the repository by hand, on the ${when}`,
+      when: `added to the Action’s (i) when the dApp did not seed the repository (the user seeded it by hand, or another dApp did), on the ${when}`,
     });
     if (p.info && p.infoWhenSeededByHand)
       add(
@@ -320,7 +320,7 @@ function registryStrings() {
         `${p.info} ${p.infoWhenSeededByHand}`,
         `${at}.info + ${at}.infoWhenSeededByHand`,
         {
-          when: `under the Action, once its (i) is clicked, when the user seeded the repository by hand: the two joined by a space, on the ${when}`,
+          when: `under the Action, once its (i) is clicked, when the dApp did not seed the repository (the user seeded it by hand, or another dApp did): the two joined by a space, on the ${when}`,
         }
       );
     add(`${id}.heading`, p.heading, `${at}.heading`, {
