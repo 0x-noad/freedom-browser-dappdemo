@@ -720,7 +720,7 @@ const STRINGS = [
   s('update.ok', 'OK', UI, 'the right button of the update notice and of Update failed'),
   s(
     'release-note.label',
-    'Release notes:',
+    'Release notes',
     UI,
     'the label of the last row of the facts on the update notice, when the new build has a release note that is new; the note is drawn under it, in the same row. Signing key changed shows no release note'
   ),
@@ -728,7 +728,7 @@ const STRINGS = [
     'release-note.more-from.author',
     'More from the author',
     CORE,
-    'the link at the bottom of the row Release notes on the update notice, when the note has an address; its tooltip is the address.'
+    'the link at the bottom of the row Release notes on the update notice, when the note has an address Freedom opens (SPEC §4.2); its tooltip is the address. A note whose address Freedom does not open has no link, and the address is not written.'
   ),
 
   // Update failed.

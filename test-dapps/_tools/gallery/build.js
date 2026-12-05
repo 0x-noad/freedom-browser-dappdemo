@@ -610,7 +610,18 @@ in six characters drawn at random, saved as \`000000\` (and so in a visit’s
 closed list of suggestions is saved empty; and under a sheet the pane’s
 Session log, which is not on screen, is saved without its rows. A screenshot
 that differs from the last run’s in no more than 16 pixels (not counting a
-difference of a shade or two) is not written again.
+difference of a shade or two) is not written again, as long as its saved
+page is the last run’s too.
+
+## The Radicle icon’s size
+
+The Radicle icon is pixel art on a grid of eleven squares a side
+(providers/radicle.md §1), and SPEC §12.2 says a host should draw such an
+icon at a whole number of device pixels a square where the surface allows:
+11 px or 22 px. Freedom draws it 10 px high wherever it appears, to sit
+with the 10 px icons of the tags beside it. That is deliberate, at the
+user’s wish, and not a rounding: the pictures here show it as the app
+draws it.
 
 ## Licence of the stylesheets
 

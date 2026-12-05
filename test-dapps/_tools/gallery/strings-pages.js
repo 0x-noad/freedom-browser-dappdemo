@@ -317,7 +317,7 @@ const details = [
     'details.link.cut',
     '{start}…',
     KIT,
-    'a homepage, a source or an author’s address longer than 28 characters (a `rad:` source: 16), without its scheme: its start, whole in the tooltip',
+    'a homepage, a source or an author’s address longer than 28 characters (a `rad:` source: 16), without its scheme: its start, whole in the tooltip. An address Freedom does not open (SPEC §4.2: any scheme but https, bzz, ipfs, ipns, web3, rad, and http for a dev: dApp) is the same words as plain text, with the address as its tooltip, and no link',
     ['dapp-homepage', 'dapp-source', 'dapp-author-link'],
     { composed: true, pattern: /^\S{16,28}…$/ }
   ),
@@ -366,7 +366,7 @@ const details = [
     'details.release-note',
     'Release note',
     DAPPS,
-    'the label of the approved build’s release note, when its manifest gives one (signed or not); the note’s address, when it gives one, is a link under the note, written whole',
+    'the label of the approved build’s release note, when its manifest gives one (signed or not); the note’s address, when it gives one, is a link under the note, written whole (plain text, and no link, when Freedom does not open it, SPEC §4.2)',
     ['dapp-release-note']
   ),
 
@@ -2572,6 +2572,11 @@ const FIXTURE = [
   /^bzz:\/\/[0-9a-f]{64}\/?$/,
   // an author's addresses without their scheme
   /^[a-z]+\.example(\/\S*)?$/,
+  // addresses Freedom does not open (SPEC §4.2), written as text, and their author
+  'freedom://settings',
+  'freedom://dapps/log',
+  'ftp://kiln.example/src',
+  'Kiln Works',
   // file names of every kind the gallery writes, alone or after their author
   /^([a-z0-9.:-]+\/)?[a-z0-9-]+\.(md|txt|png|json|html|pdf|csv|svg)$/,
   /^(text|image|application)\/[a-z*]+$/,

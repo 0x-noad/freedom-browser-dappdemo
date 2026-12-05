@@ -352,6 +352,27 @@ test('Update: the update notice', async ({ g }) => {
     variantOf: 'release-note-long',
   });
   await g.back();
+  // An address Freedom does not open (SPEC §4.2): the words alone, no link.
+  await g.serve('notes', 'v1.7.1', {
+    patch: {
+      version: '1.7.1',
+      releaseNote: { text: 'Open your settings to finish the update.', url: 'freedom://settings' },
+    },
+  });
+  await waiting('notes');
+  await expect(g.window.locator('[data-test="dapp-release-note-text"]')).toBeVisible();
+  await expect(g.window.locator('[data-test="dapp-release-note-url"]')).toHaveCount(0);
+  await g.captureSheet({
+    surface: 'sheet-update',
+    state: 'release-note-url-not-opened',
+    title: 'Update with a release note whose address Freedom does not open: the words, and no link',
+    reach:
+      'As version-only, the new build (1.7.1) carrying a release note whose url is freedom://settings.',
+    spec: ['SPEC §5.3', 'SPEC §4.2'],
+    rows: [152],
+    variantOf: 'release-note',
+  });
+  await g.back();
 
   // Permissions added.
   await g.add('weather');

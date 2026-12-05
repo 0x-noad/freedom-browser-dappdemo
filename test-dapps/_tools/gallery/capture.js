@@ -29,7 +29,8 @@ const SHOT = { animations: 'disabled', caret: 'hide' };
 // tinted box or a line of grey text can come out one shade off in a few
 // hundred pixels (seen: one picture in ten). A picture is the same as the
 // one on disk when no more than SAME_PICTURE of its pixels differ from it by
-// more than SAME_SHADE (of 255) in a channel; the one on disk is then kept.
+// more than SAME_SHADE (of 255) in a channel and the page saved beside it is
+// the one on disk too; the one on disk is then kept.
 const SAME_PICTURE = 16;
 const SAME_SHADE = 2;
 
@@ -616,9 +617,18 @@ ${links}
 ${snap.isBody ? html : `<body${attrText(snap.bodyAttrs)}>${open}${html}${close}</body>`}${scroll}
 </html>
 `;
+    // The page as it is drawn, without its entry of the index (a state's
+    // place in the run moves when another is added before it).
+    const drawn = (text) => text.replace(/^<meta name="dapps-gallery"[^\n]*\n/m, '');
+    const pageOnDisk = fs.existsSync(`${base}.html`)
+      ? fs.readFileSync(`${base}.html`).toString()
+      : null;
+    const samePage = pageOnDisk !== null && drawn(pageOnDisk) === drawn(doc);
     fs.writeFileSync(`${base}.html`, doc);
 
-    // The screenshots: written, unless the one on disk is the same picture.
+    // The screenshots: written, unless the one on disk is the same picture
+    // of the same page. A change of a few pixels that the page shows too
+    // (a colon taken off a label) is a change, and is written.
     // An internal page is checked on a window of the picture's own size: as
     // wide as the page is laid out and as tall as all it holds.
     const view = def.viewport || (def.page && snap.isBody ? { width, height } : WINDOW);
@@ -632,7 +642,7 @@ ${snap.isBody ? html : `<body${attrText(snap.bodyAttrs)}>${open}${html}${close}<
           b: shots[theme].toString('base64'),
           shade: SAME_SHADE,
         });
-        if (differing >= 0 && differing <= SAME_PICTURE) {
+        if (samePage && differing >= 0 && differing <= SAME_PICTURE) {
           // Kept, and marked as made by this run (a full run removes what it did not make).
           const now = new Date();
           fs.utimesSync(file, now, now);

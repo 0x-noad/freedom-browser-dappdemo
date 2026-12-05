@@ -259,6 +259,31 @@ test('a dApp just added, one with a single permission, and a key that is no dApp
     variantOf: 'full',
   });
 
+  // Addresses of the author's that Freedom does not open (SPEC §4.2): text, never a link.
+  await g.serve('kiln', 'base', {
+    patch: {
+      homepage: 'freedom://settings',
+      source: 'ftp://kiln.example/src',
+      author: { name: 'Kiln Works', url: 'file:///Users/Shared/kiln.html' },
+      releaseNote: { text: 'Firing schedules can be shared.', url: 'freedom://dapps/log' },
+    },
+  });
+  await g.add('kiln');
+  page = await details(g, 'kiln', { tab: false });
+  for (const id of ['dapp-homepage', 'dapp-source', 'dapp-release-note-url'])
+    await expect(page.locator(`[data-test="${id}"]`)).not.toHaveClass(/dp-link/);
+  await expect(page.locator('[data-test="dapp-author-link"]')).toHaveCount(0);
+  await part(page, g, tile('about'), {
+    state: 'about-urls-not-opened',
+    title:
+      'The About tile of a dApp whose manifest gives addresses Freedom does not open: each is text, none a link',
+    reach:
+      'Kiln, its manifest giving homepage freedom://settings, source ftp://kiln.example/src, an author url file:///Users/Shared/kiln.html and a release note whose url is freedom://dapps/log, added. Open freedom://dapps and click its tile.',
+    spec: [...SPEC, 'SPEC §4.2'],
+    rows: [152],
+    variantOf: 'full',
+  });
+
   const missing = await g.internal('freedom://dapps/nothing.eth');
   await expect(missing.locator('[data-test="dapp-missing"]')).toBeVisible();
   await g.capturePage(missing, {
