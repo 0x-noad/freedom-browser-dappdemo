@@ -15,6 +15,7 @@ const DAPPS = 'src/renderer/pages/scripts/dapps.js';
 const DAPPS_HTML = 'src/renderer/pages/dapps.html';
 const FILES = 'src/renderer/pages/scripts/files.js';
 const FILES_HTML = 'src/renderer/pages/files.html';
+const VIEW = 'src/renderer/pages/scripts/files-view.js';
 const KIT = 'src/renderer/pages/scripts/dapps-page-kit.js';
 const LOGVIEW = 'src/renderer/pages/scripts/dapp-log-view.js';
 const PUBLISH = 'src/renderer/pages/scripts/publish.js';
@@ -1012,8 +1013,17 @@ const details = [
 
 // -- freedom://files (SPEC §10.5; providers/files.md §9.1) ------------------------
 
+// An entry's row, by what the entry is: a file of Files, a previous build's file, a Swarm entry, a repository.
+const ROWS = ['files-row', 'files-held-row', 'files-pin-row', 'files-repo-row'];
+const tips = (tests) => tests.flatMap((test) => [[test, 'tip']]);
+const named = (tests) =>
+  tests.flatMap((test) => [
+    [test, 'tip'],
+    [test, 'name'],
+  ]);
+
 const KINDS = [
-  ['folder', 'Repository', 'a repository a dApp seeded'],
+  ['folder', 'Repository', 'a repository the Radicle node seeds'],
   ['image', 'Image', 'an image'],
   ['video', 'Video', 'a video'],
   ['audio', 'Audio', 'a sound'],
@@ -1029,13 +1039,8 @@ const KINDS = [
     `files.kind.${id}`,
     text,
     KIT,
-    `tooltip and accessible name of the icon at the start of a row: ${what}, by the file’s type and, failing that, its name`,
-    [
-      ['files-row', 'tip'],
-      ['files-row', 'name'],
-      ['files-folder-row', 'tip'],
-      ['files-folder-row', 'name'],
-    ]
+    `tooltip and accessible name of the icon at the start of an entry’s row: ${what}, by the entry’s type and, failing that, its name`,
+    named(ROWS)
   )
 );
 
@@ -1089,36 +1094,6 @@ const files = [
     'a note over the toolbar when the store’s file cannot be read; Add is then greyed',
     ['files-identity-notice']
   ),
-  p(
-    'files',
-    'files.previous-identity',
-    'From a previous identity: {size} in {count} files, unreadable unless that recovery phrase is imported again.',
-    FILES,
-    'a note over the toolbar, when the store holds files another recovery phrase encrypted (“1 file” for one)',
-    ['files-previous-identity'],
-    {
-      composed: true,
-      pattern: new RegExp(
-        `^From a previous identity: ${SIZE} in \\d+ files?, unreadable unless that recovery phrase is imported again\\.$`
-      ),
-    }
-  ),
-  p(
-    'files',
-    'files.previous-identity.delete',
-    'Delete',
-    FILES,
-    'the button at the end of that note, in red',
-    ['files-purge-previous']
-  ),
-  p(
-    'files',
-    'files.previous-identity.confirm',
-    'Delete the files a previous identity left? This cannot be undone.',
-    FILES,
-    'the system’s confirm box after a click on that Delete',
-    [['files-purge-previous', 'ask']]
-  ),
   p('files', 'files.search', 'Search files…', FILES_HTML, 'the search field, while empty', [
     ['files-search', 'hint'],
   ]),
@@ -1168,50 +1143,104 @@ const files = [
     ['.dp-menu-h', '.dp-menu-group'],
     { where: [at('files-filter-option')] }
   ),
-  p('files', 'files.author.you', 'You', FILES, 'in the filter’s menu: the files the user added', [
-    'files-filter-option',
-    'files-filter',
-  ]),
-  p(
-    'files',
-    'files.author.agent',
-    'Freedom Agent',
-    FILES,
-    'in the filter’s menu: the files Freedom Agent added',
-    ['files-filter-option', 'files-filter']
-  ),
   p(
     'files',
     'files.place.private',
     'Files (private)',
-    FILES,
-    'in the filter’s menu: files marked private',
-    ['files-filter-option', 'files-filter']
+    VIEW,
+    'in the filter’s menu: the private files of dApps, and the files a previous build left. Also tooltip and accessible name of the icon of a dApp’s folder',
+    ['files-filter-option', 'files-filter', ...named(['files-folder'])]
   ),
-  p('files', 'files.place.swarm', 'Swarm', KIT, 'in the filter’s menu: files published to Swarm', [
-    'files-filter-option',
-    'files-filter',
-  ]),
+  p(
+    'files',
+    'files.place.swarm',
+    'Swarm',
+    VIEW,
+    'the name of the Swarm node’s folder, and tooltip and accessible name of its icon. In the filter’s menu: what the Swarm node holds, and the files of Files it holds a copy of',
+    ['files-filter-option', 'files-filter', 'files-folder', ...named(['files-folder'])]
+  ),
   p(
     'files',
     'files.place.radicle',
     'Radicle',
-    KIT,
-    'in the filter’s menu: the repositories dApps seeded',
-    ['files-filter-option', 'files-filter']
+    VIEW,
+    'the name of the Radicle node’s folder, and tooltip and accessible name of its icon. In the filter’s menu: the repositories the Radicle node seeds',
+    ['files-filter-option', 'files-filter', 'files-folder', ...named(['files-folder'])]
   ),
   p(
     'files',
     'files.place.shared',
     'Files (shared)',
+    VIEW,
+    'in the filter’s menu: the files in Shared',
+    ['files-filter-option', 'files-filter']
+  ),
+  p(
+    'files',
+    'files.folder.shared',
+    'Shared',
+    VIEW,
+    'the name of the first folder, which holds every shared file; also tooltip and accessible name of its icon',
+    ['files-folder', ...named(['files-folder'])]
+  ),
+  p(
+    'files',
+    'files.folder.held',
+    '{dApp} (previous build)',
+    VIEW,
+    'the name of the folder at the end of a dApp’s folder: the private files a build left when its dApp was re-added after a signing-key change',
+    ['files-folder'],
+    { composed: true, pattern: /^.+ \(previous build\)$/ }
+  ),
+  p(
+    'files',
+    'files.folder.held.icon',
+    'Previous build',
+    KIT,
+    'tooltip and accessible name of that folder’s icon',
+    named(['files-folder'])
+  ),
+  p(
+    'files',
+    'files.folder.open',
+    'Open {name}',
     FILES,
-    'in the filter’s menu: files marked shared that are nowhere but on this computer. Also tooltip and accessible name of the folder icon in such a file’s Location',
-    [
-      'files-filter-option',
-      'files-filter',
-      ['files-location-cell', 'tip'],
-      ['files-location-cell', 'name'],
-    ]
+    'the accessible name of the arrow at the start of a closed folder’s row (the whole row opens the folder)',
+    [['files-folder-twist', 'name']],
+    { composed: true, pattern: /^Open .+$/ }
+  ),
+  p(
+    'files',
+    'files.folder.close',
+    'Close {name}',
+    FILES,
+    'its accessible name while the folder is open',
+    [['files-folder-twist', 'name']],
+    { composed: true, pattern: /^Close .+$/ }
+  ),
+  p(
+    'files',
+    'files.folder.empty',
+    'Empty',
+    FILES,
+    'the one line of an open folder of a node that runs and holds nothing, and of a dApp’s folder with nothing in it',
+    ['files-folder-note']
+  ),
+  p(
+    'files',
+    'files.node.swarm.off',
+    'Swarm node is not running',
+    VIEW,
+    'the one line of the Swarm folder, open, while the node does not run or Swarm is switched off. For that time also tooltip and accessible name of the dimmed Swarm icon in the Location of a file Freedom itself published',
+    ['files-folder-note', ...named(['files-location-cell'])]
+  ),
+  p(
+    'files',
+    'files.node.radicle.off',
+    'Radicle node is not running',
+    VIEW,
+    'the one line of the Radicle folder, open, while the node does not run or Radicle is switched off',
+    ['files-folder-note']
   ),
   p('files', 'files.add', 'Add', FILES_HTML, 'the first button at the right of the toolbar', [
     'files-add',
@@ -1283,7 +1312,7 @@ const files = [
     'unknown type',
     FILES,
     'the first line of the tooltip of a file’s name, for a file with no type (its type otherwise)',
-    [['files-row', 'tip']]
+    tips(['files-row', 'files-held-row'])
   ),
   p('files', 'files.facts.cid', 'CID {cid}', FILES, 'the second line of that tooltip', [
     ['files-row', 'tip'],
@@ -1293,8 +1322,8 @@ const files = [
     'files.facts.added',
     'Added {time}',
     FILES,
-    `the third line: when the file was added, as ${LOCALE}`,
-    [['files-row', 'tip']],
+    `a line of that tooltip: when the file was added, as ${LOCALE}`,
+    tips(['files-row', 'files-held-row']),
     { pattern: new RegExp(`^Added ${DT}$`) }
   ),
   p(
@@ -1329,103 +1358,138 @@ const files = [
     'files.added.tooltip',
     '{time}',
     FILES,
-    `the tooltip of a row’s date: when the file was added, as ${LOCALE}`,
-    [['files-row.dim', 'tip']],
-    { composed: true, pattern: new RegExp(`^${DT}$`), where: [at('files-row', 'tooltip')] }
+    `the tooltip of a row’s date: when the entry was added, as ${LOCALE}`,
+    tips(ROWS.map((test) => `${test}.dim`)),
+    {
+      composed: true,
+      pattern: new RegExp(`^${DT}$`),
+      where: ROWS.map((test) => at(test, 'tooltip')),
+    }
   ),
   p(
     'files',
     'files.added',
     '{day} {month}',
     FILES,
-    'the Added column: the day and the month’s first three letters (“2 Nov”), with the year once it is another year’s',
-    ['files-row.dim', 'files-held-row.dim'],
-    { composed: true, pattern: /^\d{1,2} [A-Z][a-z]{2}( \d{4})?$/, where: [at('files-row')] }
+    'the Added column: the day and the month’s first three letters (“2 Nov”), with the year once it is another year’s. Empty for a node entry Freedom has no record of',
+    ROWS.map((test) => `${test}.dim`),
+    {
+      composed: true,
+      pattern: /^\d{1,2} [A-Z][a-z]{2}( \d{4})?$/,
+      where: ROWS.map((test) => at(test)),
+    }
   ),
   p(
     'files',
     'files.author.user',
     'User',
-    FILES,
-    'the Author column of a file the user added',
-    ['.dp-who-word'],
-    { where: [at('files-author-cell')] }
+    VIEW,
+    'the Author column of what the user added, published or seeded, and of a node entry Freedom has no record of; the user’s line in the filter’s menu',
+    ['.dp-who-word', 'files-filter-option', 'files-filter'],
+    { where: [at('files-author-cell'), at('files-filter-option'), at('files-filter')] }
   ),
   p(
     'files',
     'files.author.agent.word',
     'Agent',
-    FILES,
-    'the Author column of a file Freedom Agent added',
-    ['.dp-who-word'],
-    { where: [at('files-author-cell')] }
+    VIEW,
+    'the Author column of what Freedom Agent added or published; its line in the filter’s menu',
+    ['.dp-who-word', 'files-filter-option', 'files-filter'],
+    { where: [at('files-author-cell'), at('files-filter-option'), at('files-filter')] }
   ),
   p(
     'files',
     'files.author.dapp',
     'dApp',
-    FILES,
-    'the Author column of a dApp’s file or repository; the dApp’s name is its tooltip (its key, for a dApp no longer added). With the dApp’s icon it is a link to the details page',
+    VIEW,
+    'the Author column of a dApp’s file, Swarm entry or repository, and of a dApp’s folder; who it is, is its tooltip. With the dApp’s own icon it is a link to the details page. With a grey bin (a dApp the user removed) or a grey question mark (a site that published and was never added) it is no link',
     ['.dp-who-word'],
-    { where: [at('files-author-link')] }
+    { where: [at('files-author-link'), at('files-author-cell')] }
   ),
   p(
     'files',
     'files.author.dev',
     '{name} (DEV)',
-    FILES,
-    'tooltip and accessible name of the Author of a `dev:` dApp’s file',
-    [
-      ['files-author-link', 'tip'],
-      ['files-author-link', 'name'],
-    ],
+    VIEW,
+    'tooltip and accessible name of the Author of a `dev:` dApp’s entry and folder (the name alone for any other added dApp)',
+    named(['files-author-link']),
     { composed: true, pattern: /^.+ \(DEV\)$/ }
   ),
   p(
     'files',
-    'files.location.private',
-    'Private',
+    'files.author.removed',
+    '{name} (removed)',
+    VIEW,
+    'the tooltip of the Author of an entry of a dApp the user removed: its last name, or its key where none is kept. Also that dApp’s line in the filter’s menu',
+    [...tips(['files-author-cell']), 'files-filter-option', 'files-filter'],
+    { composed: true, pattern: /^.+ \(removed\)$/ }
+  ),
+  p(
+    'files',
+    'files.author.unknown',
+    '{address} (not added)',
+    VIEW,
+    'the tooltip of the Author of a Swarm entry a site published that was never added as a dApp: the site’s address. Also that site’s line in the filter’s menu',
+    [...tips(['files-author-cell']), 'files-filter-option', 'files-filter'],
+    { composed: true, pattern: /^.+ \(not added\)$/ }
+  ),
+  p(
+    'files',
+    'files.author.outside',
+    'Added outside Freedom',
+    VIEW,
+    'the tooltip of the Author (User) of a node entry Freedom has no record of: a pin or a seeded repository put on the node by other means',
+    tips(['files-author-cell'])
+  ),
+  p(
+    'files',
+    'files.author.also',
+    'Also: {names}',
+    VIEW,
+    'a further line of the Author tooltip of a node entry several publishes or seed records made: the others, by name',
+    tips(['files-author-cell', 'files-author-link']),
+    { composed: true, pattern: /^Also: .+$/ }
+  ),
+  p(
+    'files',
+    'files.tag.held',
+    'previous build',
     FILES,
-    'tooltip and accessible name of the lock in a row’s Location: a file marked private',
-    [
-      ['files-location-cell', 'tip'],
-      ['files-location-cell', 'name'],
-    ]
+    'after the name of a previous build’s file in the flat list, muted',
+    ['files-row-tag']
+  ),
+  p(
+    'files',
+    'files.kind.folder-of-files',
+    'Folder',
+    FILES,
+    'tooltip and accessible name of the icon at the start of a Swarm entry that is a folder of files',
+    named(['files-pin-row'])
+  ),
+  p(
+    'files',
+    'files.pin.address',
+    'bzz://{reference}/',
+    FILES,
+    'the tooltip of a Swarm entry’s name: its address',
+    tips(['files-pin-row']),
+    { composed: true, pattern: /^bzz:\/\/[0-9a-f]{64}\/$/ }
   ),
   p(
     'files',
     'files.location.swarm',
     'On Swarm',
-    FILES,
-    'tooltip and accessible name of the Swarm icon in a row’s Location: a publication Freedom made or checked',
-    [
-      ['files-location-cell', 'tip'],
-      ['files-location-cell', 'name'],
-    ],
-    { composed: true }
-  ),
-  p(
-    'files',
-    'files.location.swarm.reported',
-    'On Swarm · dApp-reported',
-    FILES,
-    'that tooltip for a publication the dApp reported and Freedom did not check',
-    [
-      ['files-location-cell', 'tip'],
-      ['files-location-cell', 'name'],
-    ],
-    { composed: true }
+    VIEW,
+    'tooltip and accessible name of the Swarm icon in Location: the Swarm node holds the entry now (a Swarm entry; a file of Files whose publication Freedom verified and the node still pins)',
+    named(['files-location-cell'])
   ),
   p(
     'files',
     'files.location.radicle',
     'On Radicle',
-    FILES,
+    VIEW,
     'tooltip and accessible name of the Radicle icon in a repository’s Location',
-    [
-      ['files-location-cell', 'tip'],
-      ['files-location-cell', 'name'],
-    ]
+    named(['files-location-cell'])
   ),
   p('files', 'files.more', 'Actions', FILES, 'the tooltip of a row’s three dots', [
     ['files-more', 'tip'],
@@ -1456,35 +1520,44 @@ const files = [
   ),
   p(
     'files',
-    'files.menu.mark',
-    'Mark `{mark}`',
+    'files.menu.publish',
+    'Publish to Swarm',
     FILES,
-    'the first line of a file’s menu: the mark the file does not have, `shared` or `private`, set as code. Greyed for a file the user or Freedom Agent added',
-    ['files-row-mark'],
-    { composed: true, pattern: /^Mark ?(shared|private)$/ }
+    'the first line of the menu of a file in Shared, while the Swarm node runs and does not already hold the file',
+    ['files-row-publish']
   ),
   p(
     'files',
-    'files.menu.mark.none',
-    'Files you or Freedom Agent added are always shared',
+    'files.menu.to-shared',
+    'Copy to Shared',
     FILES,
-    'the tooltip of that line where it is greyed',
-    [['files-row-mark', 'tip']]
+    'a line of the menu of a dApp’s private file, of a previous build’s file, and of a Swarm entry that is one file with no copy in Shared yet',
+    ['files-row-to-shared']
   ),
-  p('files', 'files.menu.publish', 'Publish to Swarm', FILES, 'the second line of a file’s menu', [
-    'files-row-publish',
-  ]),
+  p(
+    'files',
+    'files.menu.export',
+    'Export',
+    FILES,
+    'a line of the menu of a previous build’s file',
+    ['files-row-export']
+  ),
   p(
     'files',
     'files.menu.copy',
     'Copy',
     FILES,
-    'a line of a row’s menu: a file’s third, a repository’s second',
+    'a line of an entry’s menu: a file goes on the clipboard as a file; a Swarm entry’s address and a repository’s id, as text',
     ['files-row-copy']
   ),
-  p('files', 'files.menu.open', 'Open', FILES, 'the first line of a repository’s menu', [
-    'files-row-open',
-  ]),
+  p(
+    'files',
+    'files.menu.open',
+    'Open',
+    FILES,
+    'the first line of the menu of a Swarm entry and of a repository',
+    ['files-row-open']
+  ),
   p(
     'files',
     'files.menu.delete',
@@ -1512,6 +1585,31 @@ const files = [
   ),
   p(
     'files',
+    'files.delete.confirm.tied',
+    'Delete {name}? This cannot be undone. dApps reading a shared file will see it disappear. The copy on your Swarm node stays.',
+    FILES,
+    'that box for a shared file the Swarm node holds a copy of',
+    [['files-row-delete', 'ask']],
+    { composed: true }
+  ),
+  p(
+    'files',
+    'files.pin.delete.confirm',
+    'Delete {name}? This removes it from your Swarm node. It stays on the Swarm network until its postage runs out.',
+    FILES,
+    'that box for a Swarm entry',
+    [['files-row-delete', 'ask']]
+  ),
+  p(
+    'files',
+    'files.pin.delete.failed',
+    'It is still on your Swarm node: the node could not remove it. Is the Swarm node running?',
+    FILES,
+    'the system’s alert box when the node did not remove the entry',
+    [['files-row-delete', 'alert']]
+  ),
+  p(
+    'files',
     'files.unseed.confirm',
     'Delete {name}? This unseeds the repository on this node.',
     FILES,
@@ -1536,6 +1634,30 @@ const files = [
   ),
   p(
     'files',
+    'files.copy.address.failed',
+    'The address could not be put on the clipboard.',
+    FILES,
+    'the system’s alert box when Copy of a Swarm entry fails',
+    [['files-row-copy', 'alert']]
+  ),
+  p(
+    'files',
+    'files.refused.development',
+    'A file of the development realm is not copied to Shared.',
+    FILES,
+    'the system’s alert box after Copy to Shared, were it asked for a file of a `dev:` dApp (the menu does not offer it)',
+    [['files-row-to-shared', 'alert']]
+  ),
+  p(
+    'files',
+    'files.refused.missing.pin',
+    'Your Swarm node did not give that file.',
+    FILES,
+    'the system’s alert box after Copy to Shared on a Swarm entry the node no longer holds or cannot read',
+    [['files-row-to-shared', 'alert']]
+  ),
+  p(
+    'files',
     'files.refused.private-window',
     'Publishing is unavailable in private windows.',
     FILES,
@@ -1555,10 +1677,11 @@ const files = [
     'files.refused.missing',
     'That file is no longer in your files.',
     FILES,
-    'the system’s alert box after Publish to Swarm or Copy of a file that went meanwhile',
+    'the system’s alert box after Publish to Swarm, Copy or Copy to Shared of a file that went meanwhile',
     [
       ['files-row-publish', 'alert'],
       ['files-row-copy', 'alert'],
+      ['files-row-to-shared', 'alert'],
     ]
   ),
   p(
@@ -1566,10 +1689,11 @@ const files = [
     'files.refused.failed',
     '{action} failed: {reason}',
     FILES,
-    'the system’s alert box when Publish to Swarm or Copy fails: the line’s own words, then the reason (“{action} failed.” when there is none)',
+    'the system’s alert box when Publish to Swarm, Copy or Copy to Shared fails: the line’s own words, then the reason (“{action} failed.” when there is none)',
     [
       ['files-row-publish', 'alert'],
       ['files-row-copy', 'alert'],
+      ['files-row-to-shared', 'alert'],
     ],
     { composed: true }
   ),
@@ -1578,38 +1702,24 @@ const files = [
     'files.empty',
     'No files yet',
     FILES,
-    'in place of the list while there is no file and no repository',
-    ['files-page']
+    'the one line of Shared, open, while it holds no file',
+    ['files-folder-note']
   ),
   p(
     'files',
     'files.empty.search',
     'No file matches',
-    FILES,
-    'in place of the list when the filter and the search show nothing',
+    FILES_HTML,
+    'in place of the flat list when the filter and the search show nothing',
     ['files-page']
   ),
-  p(
-    'files',
-    'files.held',
-    'Previous build',
-    FILES_HTML,
-    'the heading of a second list under the first: private files a build left when its dApp was re-added after a signing-key change',
-    ['files-held']
-  ),
-  p('files', 'files.held.export', 'Export', FILES, 'the first button of a row of that list', [
-    'files-held-export',
-  ]),
-  p('files', 'files.held.delete', 'Delete', FILES, 'the second button of such a row, in red', [
-    'files-held-delete',
-  ]),
   p(
     'files',
     'files.held.confirm',
     'Delete {name} of the previous build? This cannot be undone.',
     FILES,
-    'the system’s confirm box after a click on that Delete',
-    [['files-held-delete', 'ask']]
+    'that box for a file of a previous build',
+    [['files-row-delete', 'ask']]
   ),
 
   // freedom://publish, with a file sent from freedom://files.
@@ -1998,7 +2108,7 @@ const lines = [
   line(
     'files-deleted.previous-identity',
     'Deleted the files left by a previous identity',
-    'Delete on the note of freedom://files (files-deleted)'
+    'kept from an earlier log: Delete on the note freedom://files had for the files of a previous identity (files-deleted). The page no longer has the note, so nothing writes the line now'
   ),
   line(
     'files-deleted',
@@ -2015,7 +2125,7 @@ const lines = [
   line(
     'file-remarked',
     'Marked {file} from {dapp} {mark}',
-    'a file’s mark was changed on freedom://files (file-remarked): the file, its dApp, then `shared` or `private`; several in a row fold into “Re-marked files from {dapp} (×{count})”',
+    'kept from an earlier log: a file’s mark was changed on freedom://files (file-remarked): the file, its dApp, then `shared` or `private`; several in a row fold into “Re-marked files from {dapp} (×{count})”. The page no longer changes a mark, so nothing writes the line now',
     {
       composed: true,
       pattern: /^(Marked .+ (shared|private)|Re-marked files( from .+?)?( \(×\d+\))?)$/s,
@@ -2030,13 +2140,31 @@ const lines = [
   line(
     'file-copied',
     'Copied {file} from {dapp} ({mark}, {size})',
-    'a file was copied on freedom://files (file-copied); its mark and size in brackets, each when known',
-    { composed: true, pattern: /^Copied .+$/s }
+    'a file was copied to the clipboard on freedom://files (file-copied); its mark and size in brackets, each when known',
+    { composed: true, pattern: /^Copied (?!.* to Shared$).+$/s }
+  ),
+  line(
+    'file-copied-to-shared',
+    'Copied {file} from {dapp} to Shared',
+    'Copy to Shared on freedom://files (file-copied-to-shared): from a dApp’s private file; “Copied {file} from {dapp} (previous build) to Shared” from a previous build’s file',
+    { composed: true, pattern: /^Copied .+ from .+ to Shared$/s }
+  ),
+  line(
+    'file-copied-to-shared.swarm',
+    'Copied {file} from Swarm to Shared',
+    'Copy to Shared on a Swarm entry of freedom://files (file-copied-to-shared)',
+    { composed: true, pattern: /^Copied .+ from Swarm to Shared$/s }
+  ),
+  line(
+    'node-entry-deleted',
+    'Deleted {name} from the {provider} node',
+    'Delete on a Swarm entry or a repository of freedom://files (node-entry-deleted): the entry’s name as the page showed it, then Swarm or Radicle',
+    { composed: true, pattern: /^Deleted .+ from the (Swarm|Radicle) node$/s }
   ),
   line(
     'provider-control.unseed',
     'Unseeded {repository} ({provider}) for {dapp}',
-    'unseed on the Radicle tile, or Delete of a repository on freedom://files (provider-control)',
+    'unseed on the Radicle tile of a details page (provider-control). Delete of a repository on freedom://files writes node-entry-deleted',
     { composed: true }
   ),
   line(
@@ -2580,6 +2708,10 @@ const FIXTURE = [
   // file names of every kind the gallery writes, alone or after their author
   /^([a-z0-9.:-]+\/)?[a-z0-9-]+\.(md|txt|png|json|html|pdf|csv|svg)$/,
   /^(text|image|application)\/[a-z*]+$/,
+  // a folder of files on the Swarm node, and repositories, by their names
+  'seed-swap',
+  'dotfiles',
+  'field-notes',
   // a file's content address
   /^baf[a-z0-9]{40,}$/,
 ];
@@ -2594,6 +2726,7 @@ const FIXTURE_PLACES = ['dapp-description'];
 const JOINED = [
   { in: 'dlog-entry.dlog-dim', by: ' · ', kind: 'text' },
   { in: 'files-row.mono', by: '\n', kind: 'attribute' },
+  { in: 'files-held-row.mono', by: '\n', kind: 'attribute' },
 ];
 
 // Two more reasons the unlock prompt gives, asked for from a page.

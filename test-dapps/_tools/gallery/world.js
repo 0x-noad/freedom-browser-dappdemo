@@ -6,6 +6,7 @@
 'use strict';
 
 const { expect } = require('../../../test-e2e/fixtures');
+const { standInNodes } = require('../../../test-e2e/dapps-helpers');
 
 /** Text of exactly `bytes` bytes, as code for a dApp's page. */
 const text = (bytes) => `'x'.repeat(${bytes})`;
@@ -38,7 +39,64 @@ const REF = {
   account: '0x8a3f2c61d0e94b75a1c8f3d26e0b497c5a1d3e60',
   rad1: 'rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5',
   rad2: 'rad:z4V1sjrXqjvFdnCUbxPFqd5p4DtH5',
+  rad3: 'rad:z2u2CP3ZJzB7ZqE8jHrau19yjcfCQ',
+  // What the stood-in Swarm node has pinned beside Field Notes' publishes.
+  poster: '2a7d91c4e06b3f58a1d7c92e4b60f3a5817d2c9e4f06b3a58d1c7e92b4f603a5',
+  broadside: '63b0e8a1d5f2c7493e6a0b81d5f2c7a4936e0b8a1d52fc7493a6e0b81d5f27c4',
+  swap: 'a90c4e7f12b6d3850a9c4e7f1b26d385a09c4e71fb26d3850a9c4e7f12b6d385',
+  seeds: '5e1f7a3c9b0d24685e1f7a39cb0d24685e1f7a3c9b0d42685e1f7a3c9b0d2468',
+  readme: 'd8243b6f0a9e1c75d8243b6f0a9e17c5d8243b60fa9e1c75d8243b6f0a9e1c75',
+  bundle: '17c5a3e9f0b2d6841c75a3e9f0b2d68417c5a39ef0b2d68417c5a3e9f0b2d684',
+  chunk: 'fb06d2948c1e7a35fb06d2948c1e73a5fb06d29481ce7a35fb06d2948c1e7a35',
 };
+
+/** The site that published to Swarm and was never added as a dApp. */
+const SITE = 'https://seedswap.example';
+
+/**
+ * The user's two nodes, stood in for (test-e2e/dapps-helpers.js
+ * `standInNodes`): no node is asked for anything. `held` is `{ swarm,
+ * radicle }`, each null for a node that is not running.
+ */
+const nodes = (g, held) => standInNodes(g.app, held);
+
+/**
+ * What the two nodes hold in the pages' world, after `notesRecords` (whose
+ * two publishes the Swarm node has pinned): a file the user published, one
+ * Small Press published, a folder of files a site that was never added
+ * published, one Freedom Agent published, and three pins put on the node
+ * outside Freedom (one file, a folder of files, a lone chunk); the two
+ * repositories Field Notes asked to seed (the node has a name for one) and
+ * one the user seeded by hand.
+ */
+const held = (g) => ({
+  swarm: {
+    pins: [
+      { ref: REF.zine, name: 'zine.pdf', origin: g.key('notes') },
+      { ref: REF.notebook, name: 'march.md', origin: g.key('notes') },
+      {
+        ref: REF.poster,
+        name: 'allotment-poster.pdf',
+        origin: 'freedom://publish',
+        contentType: 'application/pdf',
+        text: `%PDF-1.4\n${'x'.repeat(310 * 1024 - 9)}`,
+      },
+      { ref: REF.broadside, name: 'broadside.pdf', origin: g.key('press'), size: 84 * 1024 },
+      { ref: REF.swap, name: 'seed-swap', type: 'directory', origin: SITE, size: 2400 * 1024 },
+      { ref: REF.seeds, name: 'seed-list.md', origin: 'freedom://agent', size: 2100 },
+      { ref: REF.readme, outside: true, files: ['readme.txt'], text: 'x'.repeat(640) },
+      { ref: REF.bundle, outside: true, files: ['index.html', 'style.css'] },
+      { ref: REF.chunk, outside: true },
+    ],
+  },
+  radicle: {
+    repos: [
+      { rid: REF.rad1, name: 'field-notes' },
+      { rid: REF.rad2 },
+      { rid: REF.rad3, name: 'dotfiles' },
+    ],
+  },
+});
 
 /** Field Notes' Safe and files, written by the dApp itself. */
 async function notesData(g) {
@@ -299,6 +357,9 @@ module.exports = {
   REF,
   notesData,
   notesRecords,
+  SITE,
+  nodes,
+  held,
   standIn,
   agentFile,
   paneSections,

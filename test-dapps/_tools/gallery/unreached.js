@@ -90,48 +90,9 @@ module.exports = [
   {
     surface: 'details',
     state: 'confirmations',
-    what: 'What the page asks before it deletes: “Delete everything {name} keeps in its safe? This cannot be undone.”, “Delete the safe of the previous build? This cannot be undone.”, “Delete what a previous identity left of this safe? This cannot be undone.”',
+    what: 'What the page asks before it deletes (“Delete {name}? This cannot be undone.”, with a second sentence for a shared file and a third for one the Swarm node holds a copy of; “Delete {name} of the previous build? …”; “Delete {name}? This removes it from your Swarm node. …” for a Swarm entry; “Delete {name}? This unseeds the repository on this node.”) and what it says when something is refused or fails (a publish in a private window, a file gone, a file the Swarm node did not give, a clipboard that takes no file, an address or an id that could not be copied, an entry still on the Swarm node, a repository still seeded, a file of the development realm, the files Add could not take).',
     drawnBy:
-      'confirmThen, from safeTile (src/renderer/pages/scripts/dapps.js), with window.confirm',
-    why: 'Dialogs of the system, outside the page: they have no DOM to save and a screenshot of the window does not hold them. The run reads their words and checks them; they are in strings.json.',
-  },
-  {
-    surface: 'details',
-    state: 'copied',
-    what: 'A copy link of the Safe or Swarm tile reading “copied”, and a copy button’s tooltip “Copied”, just after a click.',
-    drawnBy:
-      'safeKeyLine and swarmTile (src/renderer/pages/scripts/dapps.js); copyButton (src/renderer/pages/scripts/dapps-page-kit.js)',
-    why: 'It lasts about a second and nothing holds it. The words are in strings.json.',
-  },
-  {
-    surface: 'details',
-    state: 'activity-filtered',
-    what: 'The activity log of a dApp, filtered.',
-    drawnBy: 'renderActivity (src/renderer/pages/scripts/dapps.js)',
-    why: 'The details page has no filter and no search: it shows the dApp’s rows of the latest sessions, and History opens freedom://dapps/log in a new tab with no filter set. The log page filters by Type and by Who and searches (log/type-*, log/who-*, log/search); typing the dApp’s name in its search finds the dApp’s rows.',
-    rows: [167],
-  },
-  {
-    surface: 'details',
-    state: 'safe-damaged',
-    what: 'The Safe tile’s line “This safe is damaged and could not be opened.”',
-    drawnBy:
-      'safeTile (src/renderer/pages/scripts/dapps.js), from the Safe section’s unavailable (src/main/dapps/core.js)',
-    why: 'It needs a Safe file on disk that cannot be read as one; the run writes none by hand.',
-  },
-  {
-    surface: 'files',
-    state: 'damaged',
-    what: 'The notice “The files store is damaged and could not be opened.”',
-    drawnBy: 'renderIdentity (src/renderer/pages/scripts/files.js), for the state “unavailable”',
-    why: 'It needs a files store on disk that cannot be read as one; the run writes none by hand.',
-  },
-  {
-    surface: 'files',
-    state: 'confirmations',
-    what: 'What the page asks before it deletes (“Delete {name}? This cannot be undone.”, with a second sentence for a shared file; “Delete {name}? This unseeds the repository on this node.”; “Delete {name} of the previous build? …”; “Delete the files a previous identity left? …”) and what it says when something is refused (a publish in a private window, a file gone, a clipboard that takes no file, a repository still seeded, the files Add could not take).',
-    drawnBy:
-      'confirmDelete, confirmUnseed, heldRow, renderIdentity, refusalText, publishToSwarm, copyFile, copyRepositoryId and the Add handler of wire (src/renderer/pages/scripts/files.js), with window.confirm and window.alert',
+      'confirmDelete, confirmDeleteHeld, confirmNodeDelete, refusalText, publishToSwarm, copyFile, copyAddress, copyToShared and the Add handler of wire (src/renderer/pages/scripts/files.js), with window.confirm and window.alert',
     why: 'Dialogs of the system, outside the page. Their words are in strings.json; the run reads and checks the confirmations it raises.',
   },
   {

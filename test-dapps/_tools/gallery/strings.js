@@ -152,10 +152,10 @@ const UNLOCK_REASONS = [
     'Agent can read shared files or Agent can add shared files is switched on',
   ],
   [
-    'share-private-file',
-    'Share a private file',
+    'copy-to-shared',
+    'Copy a file to Shared',
     CORE,
-    'a private file is marked shared on freedom://files',
+    'Copy to Shared on a dApp’s private file, or on a previous build’s file, on freedom://files',
   ],
   ['raise-pool', 'Raise total dApp storage', CORE, 'Total dApp storage is set to a larger figure'],
   [

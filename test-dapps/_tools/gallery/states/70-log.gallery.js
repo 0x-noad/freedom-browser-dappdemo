@@ -7,7 +7,8 @@
 
 const fs = require('node:fs');
 const { test, expect } = require('../fixtures');
-const { text, standIn, paneSections, set, threeDays, THREE_DAYS } = require('../world');
+const { openFolders } = require('../../../../test-e2e/dapps-helpers');
+const { text, standIn, paneSections, set, threeDays, nodes, REF, THREE_DAYS } = require('../world');
 
 const SPEC = ['SPEC §10.9', 'SPEC §6.12'];
 const BOX = '#log-sessions';
@@ -36,8 +37,10 @@ test('three sessions, the filters, the search, Export and Clear all', async ({ g
   test.setTimeout(420_000);
   g = await threeDays(g);
   // What the user does to stored data from the browser's own pages: a Safe
-  // value copied on the dApp's details page, a file added and one re-marked
-  // on freedom://files (the system's picker and clipboard stood in for).
+  // value copied on the dApp's details page; on freedom://files a file
+  // added, a dApp's private file copied to Shared and an entry deleted from
+  // the Swarm node (the system's picker and clipboard, and both nodes, stood
+  // in for: no node is asked for anything).
   const mine = testInfo.outputPath('allotment-rota.txt');
   fs.writeFileSync(mine, 'x'.repeat(1480));
   await standIn(g, [mine]);
@@ -46,24 +49,49 @@ test('three sessions, the filters, the search, Export and Clear all', async ({ g
   const details = await g.internal(`freedom://dapps/${encodeURIComponent(g.key('notes'))}`);
   await details.locator('[data-test="safe-key"] [data-test="safe-copy"]').first().click();
   await g.tick(40);
+  await nodes(g, {
+    swarm: {
+      pins: [
+        {
+          ref: REF.poster,
+          name: 'allotment-poster.pdf',
+          size: 310 * 1024,
+          text: '%PDF-1.4\n',
+          contentType: 'application/pdf',
+        },
+      ],
+    },
+    radicle: { repos: [] },
+  });
   const files = await g.internal('freedom://files');
+  await openFolders(files);
   await files.locator('[data-test="files-add"]').click();
   await expect(files.locator('tr[data-name="allotment-rota.txt"]')).toBeVisible();
   await g.tick(20);
-  await files.locator('tr[data-name="march.md"] [data-test="files-more"]').click();
-  await files.locator('[data-test="files-row-mark"]').click();
-  await expect(files.locator('tr[data-name="march.md"]')).toHaveAttribute(
-    'data-visibility',
-    'private'
-  );
+  await files
+    .locator('tr[data-test="files-row"][data-name="may.md"] [data-test="files-more"]')
+    .click();
+  await files.locator('[data-test="files-row-to-shared"]').click();
+  await expect(files.locator('tr[data-test="files-row"][data-name="may.md"]')).toHaveCount(2);
+  await g.tick(20);
+  // Delete on the Swarm node's entry: the page's own confirm is accepted, and the stood-in node unpins.
+  files.once('dialog', (dialog) => dialog.accept());
+  await files
+    .locator(
+      'tr[data-test="files-pin-row"][data-name="allotment-poster.pdf"] [data-test="files-more"]'
+    )
+    .click();
+  await files.locator('[data-test="files-row-delete"]').click();
+  await expect(files.locator('tr[data-test="files-pin-row"]')).toHaveCount(0);
   await g.tick(60);
 
   const page = await g.internal('freedom://dapps/log');
   await expect(page.locator('#log')).toBeVisible();
   const sessions = page.locator('[data-test="dlog-session"]');
   await expect(sessions).toHaveCount(3);
-  await expect(page.locator(BOX)).toContainText('Marked march.md');
-  const open = `${THREE_DAYS} Then, on Field Notes’ details page, copy of a Safe value; on freedom://files, Add (one file) and Mark private on march.md (the system’s picker and clipboard are stood in for). Open freedom://dapps/log.`;
+  await expect(page.locator(BOX)).toContainText('Copied may.md from Field Notes to Shared');
+  await expect(page.locator(BOX)).toContainText('Deleted allotment-poster.pdf from the Swarm node');
+  const open = `${THREE_DAYS} Then, on Field Notes’ details page, copy of a Safe value; on freedom://files, Add (one file), Copy to Shared on Field Notes’ private file may.md, and Delete on allotment-poster.pdf in the Swarm folder, a file the user had published (the system’s picker and clipboard, and both nodes, are stood in for). Open freedom://dapps/log.`;
 
   await whole(page, g, {
     state: 'sessions',
