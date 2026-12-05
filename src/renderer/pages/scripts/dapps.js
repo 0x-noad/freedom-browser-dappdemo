@@ -302,23 +302,31 @@
         })
       );
     const host = (url) => String(url).replace(/^https?:\/\//, '').replace(/\/$/, '');
-    // §10.4: the author's URLs open in a new tab on a click only.
-    if (d.homepage) box.appendChild(line('Homepage', newTabLink(shorten(host(d.homepage), 28, 0), d.homepage, { test: 'dapp-homepage' })));
+    // §10.4, §4.2: an author's URL opens in a new tab on a click only, and
+    // only where main says the host opens it (`d.opens`). Another is the
+    // address as text, in full on hover, and opens nothing.
+    const authorUrl = (text, url, opens, test) => {
+      if (opens) return newTabLink(text, url, { test });
+      const plain = el('span', 'dp-author-url', text);
+      plain.title = url;
+      plain.dataset.test = test;
+      return plain;
+    };
+    if (d.homepage) box.appendChild(line('Homepage', authorUrl(shorten(host(d.homepage), 28, 0), d.homepage, d.opens?.homepage, 'dapp-homepage')));
     // providers/radicle.md §9.2: a `rad:` source opens the repository page.
     if (d.source)
       box.appendChild(
-        line('Source', newTabLink(shorten(host(d.source), d.source.startsWith('rad:') ? 16 : 28, 0), d.source, {
-          test: 'dapp-source',
-        }))
+        line('Source', authorUrl(shorten(host(d.source), d.source.startsWith('rad:') ? 16 : 28, 0), d.source, d.opens?.source, 'dapp-source'))
       );
     // One value: the author's name, as a link when the manifest gives a URL
-    // (the URL itself when it gives no name).
+    // the host opens (the URL itself when it gives no name).
     if (d.author?.name || d.author?.url) {
       let value;
-      if (d.author.url) value = newTabLink(d.author.name || shorten(host(d.author.url), 28, 0), d.author.url, { test: 'dapp-author-link' });
-      else value = el('span', 'dp-author', d.author.name);
+      if (d.author.url && d.opens?.author) value = newTabLink(d.author.name || shorten(host(d.author.url), 28, 0), d.author.url, { test: 'dapp-author-link' });
+      else value = el('span', 'dp-author', d.author.name || shorten(host(d.author.url), 28, 0));
       value.classList.add('dp-author');
       if (d.author.name) value.title = d.author.url ? `${d.author.url} · the dApp's own words` : "The dApp's own words";
+      else if (!d.opens?.author) value.title = d.author.url;
       box.appendChild(line('Author', value, { test: 'dapp-author' }));
     }
     if (d.minSpecVersion && d.needsNewerHost) {
@@ -337,7 +345,7 @@
       quote.dataset.test = 'dapp-release-note-text';
       row.appendChild(quote);
       if (d.releaseNote.url) {
-        const link = newTabLink(d.releaseNote.url, d.releaseNote.url, { test: 'dapp-release-note-url' });
+        const link = authorUrl(d.releaseNote.url, d.releaseNote.url, d.opens?.releaseNote, 'dapp-release-note-url');
         link.classList.add('dp-release-url');
         row.appendChild(link);
       }

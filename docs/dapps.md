@@ -1311,7 +1311,7 @@ the log):
   dApp's ordinary update still shows its note.
 - On the update notice the note is no longer a block of its own under the
   heading "From the author". It is the last row of the facts table,
-  **Release notes:**, one tall row: the label on a line of its own, the
+  **Release notes**, one tall row: the label on a line of its own, the
   author's words under it behind the bar, and at the bottom of the row a
   link in the host's words, "More from the author", with the new-tab arrow,
   in place of the address in full. The link's tooltip is the address.
@@ -1326,6 +1326,30 @@ the log):
   tall row; the row is `dapp-notice-release-note`.
 - The row's layout differs from SPEC §5.3 (a heading; the address in full)
   and is to be handed back once the look is settled.
+
+**Changed for the spec's S25 (P104), 2026-12-04:**
+
+- The label is **Release notes**, without a colon.
+- **Author URLs** (SPEC §4.2). `author-urls.js` says which of a manifest's
+  addresses Freedom opens: `https`, `bzz`, `ipfs`, `ipns`, `web3`, `rad`,
+  and `http` for a `dev:` dApp. The rule is main's. `dapps:get` answers
+  `opens` (`homepage`, `source`, `author`, `releaseNote`, each true or
+  false) and the details page draws a link only where it is true; another
+  address is the same text with the address as its tooltip, and opens
+  nothing. On the update notice a note whose address is not opened is sent
+  as its text alone (`pendingModel.releaseNote` has no `url` and no `more`),
+  so no link is drawn and the address is not written out. The Session log
+  writes a note's address as text, as before.
+- A release note of nothing but white space makes the manifest invalid:
+  `releaseNote.text: must not be blank`.
+- A limit in characters counts Unicode code points (`chars` in
+  `manifest-validator.js`), for every string the validator bounds.
+- `registry.json` is the spec's again. `promptWords` picks between two
+  entries of one method by `whenParam` (SPEC §12.6): the chrome names the
+  parameters a call gave (`view.given` from `describePerCall`, an empty one
+  not counting), and main takes the entry whose every name holds. The
+  fewest-rows rule is gone. A method with no entry takes its capability's
+  entry marked `fallback`. A standing note's id is the registry's `noteId`.
 
 ## The surface gallery (the spec's S24, 2026-12-04)
 
@@ -1383,7 +1407,8 @@ is. The tool is `test-dapps/_tools/gallery/`:
   not on screen and may or may not have its latest row yet, is saved without
   its rows; and a screenshot that differs from the one on disk in 16 pixels
   or fewer, not counting a difference of a shade or two, is not written
-  again.
+  again, as long as the page saved beside it is unchanged too (a colon
+  taken off a label is a dozen pixels, and is a change).
 
 Where a state cannot be reached by a user's steps the state's `reach` says
 what was set from the main process: the vault's state, Freedom Agent's hold on

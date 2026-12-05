@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const log = require('electron-log');
 const { describeDappOrigin, isDevKey } = require('./dapp-key');
+const { opensAuthorUrl } = require('./author-urls');
 const { setDeveloperRealm } = require('../../shared/origin-utils');
 const dappsStore = require('./dapps-store');
 const grants = require('./grants-store');
@@ -1251,8 +1252,13 @@ function pendingModel(key) {
     minSpecVersion: p.manifest?.minSpecVersion || null,
     requires: newer ? requiresFreedomLine(p.manifest?.minSpecVersion) : null,
     // §5.3: the author's words about this build; `more` is the host's link
-    // to the note's address.
-    releaseNote: note && { ...note, more: NOTE_MORE_AUTHOR },
+    // to the note's address. An address the host does not open (§4.2) is
+    // not written out there and gets no link: the notice has the text alone.
+    releaseNote:
+      note &&
+      (note.url && opensAuthorUrl(note.url, { dev: isDevKey(key) })
+        ? { ...note, more: NOTE_MORE_AUTHOR }
+        : { text: note.text }),
     // §5.3: the rows the new build asks for start on, like every requested
     // row; the user switches off what they refuse before OK.
     addedRows: [
@@ -2193,8 +2199,9 @@ const clip = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
  * prompt for the method. The words are the registry's (SPEC §10.10: title,
  * line, action, the action's (i), the rows and their order, the content
  * block's label); the chrome worked the values out of the call's parameters
- * (`view.facts` by label, `view.content`), bounded here for drawing. A fact
- * the entry has no row for is not drawn.
+ * (`view.facts` by label, `view.content`), bounded here for drawing, and
+ * named the parameters the call gave (`view.given`). A fact the entry has no
+ * row for is not drawn.
  */
 function perCallView(view, { method, capability, byHand }) {
   const v = view && typeof view === 'object' ? view : {};
@@ -2206,10 +2213,12 @@ function perCallView(view, { method, capability, byHand }) {
       value: clip(f.value, VIEW_VALUE),
       ...(f.mono ? { mono: true } : {}),
     }));
-  const words = registry.promptWords('per-call', method, {
-    capability,
-    rows: given.map((f) => f.label),
-  });
+  // Which of the call's parameters it gave, by name: what tells two entries
+  // of one method apart (SPEC §12.6, `whenParam`).
+  const params = (Array.isArray(v.given) ? v.given : [])
+    .filter((name) => typeof name === 'string' && name.length <= 64)
+    .slice(0, VIEW_FACTS);
+  const words = registry.promptWords('per-call', method, { capability, given: params });
   if (!words) return null;
   const out = {
     title: words.title,
@@ -3155,6 +3164,22 @@ function safeValueText({ kind, data }) {
   }
 }
 
+/**
+ * §4.2, **Author URLs**: for each of a recorded manifest's addresses, whether
+ * the host opens it. A `source` that is a Radicle RID is no URL of the
+ * author's: it opens the host's repository page (providers/radicle.md §9.2).
+ */
+function authorUrlsOpened(rec) {
+  const m = rec.manifest || {};
+  const opens = (url) => Boolean(url) && opensAuthorUrl(url, { dev: isDevKey(rec.key) });
+  return {
+    homepage: opens(m.homepage),
+    source: opens(m.source),
+    author: opens(m.author?.url),
+    releaseNote: opens(m.releaseNote?.url),
+  };
+}
+
 function detailsFor(key) {
   const rec = dappsStore.get(key);
   if (!rec) return null;
@@ -3167,6 +3192,9 @@ function detailsFor(key) {
     releaseNote: releaseNoteOf(rec.manifest),
     source: rec.manifest?.source || null,
     author: rec.manifest?.author || null,
+    // §4.2: which of the author's URLs the host opens. Another is shown as
+    // text and never opened.
+    opens: authorUrlsOpened(rec),
     reference: rec.reference,
     publicKey: rec.publicKey,
     sections: sectionsFor(rec, grant),

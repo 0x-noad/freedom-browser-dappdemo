@@ -646,7 +646,7 @@
             open('changing'),
             REVIEW,
           ],
-          see: 'The row “Release notes:”: this build’s release note, the author’s own words on two lines, and the link “More from the author” to its address. “Requested permissions”: what the new build asks for, tagged, on, with its reason. “Relinquished permissions”: what it gave up, struck through, with no toggle.',
+          see: 'The row “Release notes”: this build’s release note, the author’s own words on two lines, and the link “More from the author” to its address. “Requested permissions”: what the new build asks for, tagged, on, with its reason. “Relinquished permissions”: what it gave up, struck through, with no toggle.',
           covers: ['notice.update-rows'],
           guide: 'update-more',
         },

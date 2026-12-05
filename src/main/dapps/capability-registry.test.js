@@ -68,21 +68,46 @@ describe('the registry’s prompt words', () => {
     });
     expect(registry.promptWords('storage', 'files_write')).toMatchObject({ title: 'More storage' });
     expect(registry.promptWords('custody', 'safe_keys')).toMatchObject({ title: 'Safe read' });
-    const publish = (rows) =>
-      registry.promptWords('per-call', 'swarm_publishData', { rows }).action;
-    expect(publish(['Name', 'Type', 'Size'])).toBe('Publish a file');
-    expect(publish(['Type', 'Size'])).toBe('Publish data');
+    // SPEC §12.6: the entry whose every `whenParam` name holds for the call.
+    const publish = (given) =>
+      registry.promptWords('per-call', 'swarm_publishData', { given }).action;
+    expect(publish(['data', 'name', 'contentType'])).toBe('Publish a file');
+    expect(publish(['data', 'contentType'])).toBe('Publish data');
     expect(publish([])).toBe('Publish data');
+    expect(registry.promptWords('per-call', 'swarm_publishData').action).toBe('Publish data');
+    // Every method with two entries of one kind tells them apart by `whenParam`.
+    const seen = new Map();
+    for (const p of registry.prompts)
+      for (const m of p.methods) {
+        const id = `${p.kind} ${m}`;
+        seen.set(id, [...(seen.get(id) || []), p]);
+      }
+    for (const [id, entries] of seen)
+      if (entries.length > 1) expect([id, entries.every((p) => p.whenParam)]).toEqual([id, true]);
   });
 
-  test('a method with no entry: its capability’s nameless entry where there is one, else none', () => {
+  test('a standing note is read from the registry with its id', () => {
+    expect(registry.promptWords('custody', 'files_setVisibility')).toMatchObject({
+      note: expect.any(String),
+      noteId: 'visibility-own-files',
+    });
+    for (const p of registry.prompts)
+      expect([p.title, Boolean(p.note)]).toEqual([p.title, Boolean(p.noteId)]);
+  });
+
+  test('a method with no entry: its capability’s `fallback` entry where there is one, else none', () => {
     expect(
       registry.promptWords('per-call', 'radicle_future', { capability: 'radicle:signing' })
     ).toMatchObject({
       title: 'Confirm write',
       action: '{method}',
       content: 'Parameters',
+      fallback: true,
     });
+    // The fallback is the one entry that lists no method.
+    expect(registry.prompts.filter((p) => !p.methods.length)).toEqual([
+      expect.objectContaining({ fallback: true, capability: 'radicle:signing' }),
+    ]);
     // radicle_sync never prompts: the signed writes' entry is not its.
     expect(
       registry.promptWords('per-call', 'radicle_sync', { capability: 'radicle:node' })

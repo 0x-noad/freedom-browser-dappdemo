@@ -2103,7 +2103,8 @@ describe('a build’s release note (§4.2, §5.3, §5.7, §6.12, §10.4)', () =>
     serve({ ...manifestV1, version: '2.1.0', releaseNote: { text: 'Second thoughts.' } });
     await recheck();
     const alone = core.pendingModel(KEY);
-    expect(alone.releaseNote).toEqual({ more: 'More from the author', text: 'Second thoughts.' });
+    // No address, so no link and no words for one.
+    expect(alone.releaseNote).toEqual({ text: 'Second thoughts.' });
     expect([alone.addedRows, alone.removed]).toEqual([[], []]);
     core.resolvePending(KEY, 'approve', []);
 
@@ -2161,6 +2162,77 @@ describe('a build’s release note (§4.2, §5.3, §5.7, §6.12, §10.4)', () =>
     await recheck();
     expect(core.pendingModel(KEY)).toMatchObject({ kind: 'invalid', releaseNote: null });
     expect(core.pendingModel(KEY).errors).toContain('releaseNote.urgent: unknown field');
+  });
+
+  test('a blank note makes the manifest invalid (§4.2)', async () => {
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    serve({ ...manifestV1, version: '2.0.0', releaseNote: { text: ' \n ' } });
+    await recheck();
+    expect(core.pendingModel(KEY)).toMatchObject({ kind: 'invalid', releaseNote: null });
+    expect(core.pendingModel(KEY).errors).toContain('releaseNote.text: must not be blank');
+  });
+
+  test('an author’s URL is opened only for the schemes of §4.2: no link on the notice, text on the details page', async () => {
+    const guest = makeGuest(URL_CORE);
+    await request(guest, 'dapp_getManifest');
+    await addCore(guest, [{ id: 'files:own' }]);
+    // The host's own pages, a local file and another program are never opened.
+    serve({
+      ...manifestV1,
+      version: '2.0.0',
+      homepage: 'freedom://settings',
+      source: 'file:///etc/passwd',
+      author: { name: 'A', url: 'vscode://open' },
+      releaseNote: { text: 'Read this.', url: 'freedom://dapps/log' },
+    });
+    await recheck();
+    // The notice has the words alone: the address is not written out and there is no link.
+    expect(core.pendingModel(KEY).releaseNote).toEqual({ text: 'Read this.' });
+    core.resolvePending(KEY, 'approve', []);
+    const closed = await handlers['dapps:get']({}, KEY);
+    expect(closed.opens).toEqual({ homepage: false, source: false, author: false, releaseNote: false });
+    // The details page still has each address, to show as text.
+    expect(closed).toMatchObject({
+      homepage: 'freedom://settings',
+      source: 'file:///etc/passwd',
+      author: { url: 'vscode://open' },
+      releaseNote: { url: 'freedom://dapps/log' },
+    });
+
+    // https, a dapp scheme and a Radicle source open; so does http, for this development dapp.
+    serve({
+      ...manifestV1,
+      version: '3.0.0',
+      homepage: 'bzz://c0ffee/',
+      source: 'rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5',
+      author: { name: 'A', url: 'http://localhost:8080/me' },
+      releaseNote: { text: 'And this.', url: 'https://example.org/notes/3' },
+    });
+    await recheck();
+    expect(core.pendingModel(KEY).releaseNote).toEqual({
+      text: 'And this.',
+      url: 'https://example.org/notes/3',
+      more: 'More from the author',
+    });
+    core.resolvePending(KEY, 'approve', []);
+    expect((await handlers['dapps:get']({}, KEY)).opens).toEqual({
+      homepage: true,
+      source: true,
+      author: true,
+      releaseNote: true,
+    });
+    // A dapp with none of them opens none.
+    serve({ ...manifestV1, version: '4.0.0' });
+    await recheck();
+    core.resolvePending(KEY, 'approve', []);
+    expect((await handlers['dapps:get']({}, KEY)).opens).toEqual({
+      homepage: false,
+      source: false,
+      author: false,
+      releaseNote: false,
+    });
   });
 });
 
@@ -3160,6 +3232,8 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
           { label: 'Colour', value: 'no such row' },
           { label: 7, value: 'dropped' },
         ],
+        // The parameters the call gave, by name: what picks the entry (SPEC §12.6).
+        given: ['data', 'name', 7, 'x'.repeat(65)],
       },
     };
 
@@ -3198,6 +3272,14 @@ describe('the sheet, the notices and the prompts drawn in the pane (the agreed m
       });
       expect((await pending).error).toMatchObject({ code: 4001, data: { reason: 'user_rejected' } });
       expect(held()).toEqual({ 'swarm:publish': false });
+      // A call that gave no name is the other entry, whatever facts came with it.
+      for (const given of [['data'], [], undefined, 'name']) {
+        const nameless = ask({ ...PUBLISH, view: { ...PUBLISH.view, given } });
+        const drawn = (await answer({ outcome: 'deny' })).model.perCall;
+        expect([given, drawn.action]).toEqual([given, 'Publish data']);
+        expect(drawn.facts).toEqual([{ label: 'Size', value: '5 B' }]);
+        await nameless;
+      }
     });
 
     test('Allow runs the call once; Allow with Auto-approve on sets always-allow for that capability of that dapp', async () => {

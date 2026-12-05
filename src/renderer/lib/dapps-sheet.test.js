@@ -508,11 +508,11 @@ describe('a build’s release note (SPEC §5.3, §5.7)', () => {
     const box = releaseNote({ more: 'More from the author', text: 'Notes.' });
     const [table] = kvTable([
       { label: 'Version', value: '1 → 2' },
-      { label: 'Release notes:', block: box, test: 'dapp-notice-release-note' },
+      { label: 'Release notes', block: box, test: 'dapp-notice-release-note' },
     ]);
     const row = table.querySelector('[data-test="dapp-notice-release-note"]');
     expect(row.classList.contains('block')).toBe(true);
-    expect(row.children[0].textContent).toBe('Release notes:');
+    expect(row.children[0].textContent).toBe('Release notes');
     expect(row.children[1]).toBe(box);
     expect(table.children[table.children.length - 1]).toBe(row);
   });

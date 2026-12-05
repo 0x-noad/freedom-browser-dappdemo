@@ -346,7 +346,7 @@ test.describe('window.dapp in the development realm', () => {
       // author's words as plain text with their line breaks; at the bottom
       // of the row the host's link, which names the address in its tooltip.
       const noteBox = window.locator('[data-test="dapp-release-note"]');
-      await expect(noteBox.locator('xpath=preceding-sibling::*[1]')).toHaveText('Release notes:');
+      await expect(noteBox.locator('xpath=preceding-sibling::*[1]')).toHaveText('Release notes');
       await expect(
         window.locator('[data-test="dapp-notice-facts"] > :last-child')
       ).toHaveAttribute('data-test', 'dapp-notice-release-note');

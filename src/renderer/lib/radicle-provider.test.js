@@ -225,6 +225,7 @@ describe('radicle-provider', () => {
             { label: 'Labels', value: 'bug' },
           ],
           content: 'Steps',
+          given: ['rid', 'title', 'description', 'labels'],
         },
       });
       expect(execute).toHaveBeenCalledWith('radicle_createIssue', params, 'https://app.example', {

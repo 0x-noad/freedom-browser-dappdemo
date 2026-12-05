@@ -993,9 +993,6 @@ const CUSTODY_ROWS = {
   Publication: (write) => ({ value: write.detail }),
 };
 
-// The standing note of a prompt is dismissed by id (Settings, Dismissed messages).
-const CUSTODY_NOTE_IDS = { setVisibility: 'visibility-own-files' };
-
 /**
  * SPEC §9.2: a write on a tab Freedom Agent holds. The prompt shows the
  * write's content; for the Safe the action and the size, never the key. A
@@ -1049,8 +1046,13 @@ function showCustodyWrite(prompt) {
           test: 'dapp-custody-content',
         })
       : [];
-  const noteId = CUSTODY_NOTE_IDS[write.action];
-  setBody([...facts, ...content, words.note && noteId ? standingNote(noteId, words.note) : null]);
+  // The standing note of a prompt is dismissed by its id, the registry's
+  // (`noteId`; Settings, Dismissed messages).
+  setBody([
+    ...facts,
+    ...content,
+    words.note && words.noteId ? standingNote(words.noteId, words.note) : null,
+  ]);
   setActions({
     ...custodyActions(strings),
     approve: {
@@ -1311,7 +1313,7 @@ function updateFacts(model, { action = 'Update dApp', signing = null, more = [] 
 function releaseNoteRow(model) {
   if (!model.releaseNote) return null;
   return {
-    label: 'Release notes:',
+    label: 'Release notes',
     test: 'dapp-notice-release-note',
     block: releaseNote(model.releaseNote, {
       onOpen: (url) => openInNewTabWithTarget(url, null),

@@ -25,11 +25,18 @@ describe('what a per-call prompt says of a call', () => {
         { label: 'Type', value: 'text/markdown' },
         { label: 'Size', value: '4.6 KB' },
       ],
+      given: ['data', 'contentType', 'name'],
     });
-    // Without a name the call has no Name fact: main words it "Publish data".
-    expect(
-      describePerCall('swarm', 'swarm_publishData', { data: 'x' }).facts.map((f) => f.label)
-    ).toEqual(['Type', 'Size']);
+    // Without a name the call has no Name fact and names no `name` among
+    // what it gave: main words it "Publish data" (SPEC §12.6, `whenParam`).
+    const nameless = describePerCall('swarm', 'swarm_publishData', { data: 'x' });
+    expect(nameless.facts.map((f) => f.label)).toEqual(['Type', 'Size']);
+    expect(nameless.given).toEqual(['data']);
+    // An empty name is no name.
+    for (const name of ['', null, undefined])
+      expect(describePerCall('swarm', 'swarm_publishData', { data: 'x', name }).given).toEqual([
+        'data',
+      ]);
   });
 
   test('several files: their count, the first paths and the total', () => {
@@ -58,11 +65,13 @@ describe('what a per-call prompt says of a call', () => {
         { label: 'Revision', value: 'r2', mono: true },
       ],
       content: 'Looks good',
+      given: ['rid', 'patchId', 'revisionId', 'body'],
     });
     // A write the registry has no entry for still shows its parameters.
     expect(describePerCall('radicle', 'radicle_future', { rid: 'rad:z1', x: 1 })).toEqual({
       facts: [{ label: 'Repository', value: 'rad:z1', mono: true }],
       content: '{"rid":"rad:z1","x":1}',
+      given: ['rid', 'x'],
     });
     expect(describePerCall('swarm', 'swarm_readData', {})).toBeNull();
   });
@@ -131,7 +140,7 @@ describe('what a per-call prompt says of a call', () => {
       provider: 'radicle',
       method: 'radicle_seed',
       rid: 'rad:z1',
-      view: { facts: [{ label: 'Repository', value: 'rad:z1', mono: true }] },
+      view: { facts: [{ label: 'Repository', value: 'rad:z1', mono: true }], given: ['rid'] },
     });
     const refusal = (reason) =>
       window.dapps.perCallPrompt.mockResolvedValue({

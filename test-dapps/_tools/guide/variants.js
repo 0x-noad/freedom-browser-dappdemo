@@ -22,7 +22,7 @@ const SECOND_KEY = seed('freedom-dapp-guide:second key');
 const THIRD_KEY = seed('freedom-dapp-guide:third key');
 
 // SPEC §4.2, §5.3: the author's note on a build. Version 2.0.0 carries one
-// with an address, so its update notice shows the row “Release notes:”
+// with an address, so its update notice shows the row “Release notes”
 // with its link “More from the author”; a build under another key, or
 // under none, carries one too, which the signing-key warning does not
 // show. Version 1.1.0 has none: the notice without the row.

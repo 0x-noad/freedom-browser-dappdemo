@@ -70,37 +70,44 @@ function autoApproveInfoOf(id) {
 }
 
 // The words every prompt shares, the per-dapp Freedom Agent settings and the
-// prompts themselves, as drawn. A prompt's `methods`, `capability` and `when`
-// are identifiers and stay as written.
+// prompts themselves, as drawn. A prompt's `methods`, `capability`, `when`,
+// `whenParam`, `fallback` and `noteId` are identifiers and stay as written.
 const promptStrings = drawn(registry.promptStrings);
 const custodySettings = drawn(registry.custodySettings);
-const prompts = registry.prompts.map(({ methods, capability, when, ...words }) => ({
-  ...drawn(words),
-  methods,
-  capability,
-  ...(when ? { when } : {}),
-}));
+const prompts = registry.prompts.map(
+  ({ methods, capability, when, whenParam, fallback, noteId, ...words }) => ({
+    ...drawn(words),
+    methods,
+    capability,
+    ...(when ? { when } : {}),
+    ...(whenParam ? { whenParam } : {}),
+    ...(fallback ? { fallback: true } : {}),
+    ...(noteId ? { noteId } : {}),
+  })
+);
 
 /**
  * The words of the prompt a call raises: its registry entry of that `kind`
- * (`per-call`, `custody` or `storage`). Where a method has more than one
- * entry of a kind (a publish with and without a name), the entry is the
- * shortest one whose rows hold every fact the call has (`rows`, by label). A
- * method with no entry of its own takes the entry of its `capability` that
- * names no method, where there is one (a Radicle signed write). Null when
- * there is none.
+ * (`per-call`, `custody` or `storage`), picked as SPEC §12.6 says. Where a
+ * method has more than one entry of a kind (a publish with and without a
+ * name), each carries a `whenParam`, parameter names to `true` (the call
+ * gives it) or `false` (it does not), and the entry is the one whose every
+ * name holds; `given` is the names of the parameters the call gave. `when`
+ * says the same in words and is never read. A method with no entry of its
+ * own takes its `capability`'s entry marked `fallback`, where there is one
+ * (a Radicle signed write the registry does not list). Null when there is
+ * none.
  */
-function promptWords(kind, method, { capability = null, rows = [] } = {}) {
+function promptWords(kind, method, { capability = null, given = [] } = {}) {
   const own = prompts.filter((p) => p.kind === kind && p.methods.includes(method));
   if (own.length > 1) {
-    const fits = own
-      .filter((p) => rows.every((label) => p.rows.includes(label)))
-      .sort((a, b) => a.rows.length - b.rows.length);
-    return fits[0] || own[0];
+    const holds = (p) =>
+      Object.entries(p.whenParam || {}).every(([name, gives]) => given.includes(name) === gives);
+    return own.find((p) => p.whenParam && holds(p)) || own[0];
   }
   return (
     own[0] ||
-    prompts.find((p) => p.kind === kind && p.capability === capability && !p.methods.length) ||
+    prompts.find((p) => p.kind === kind && p.capability === capability && p.fallback) ||
     null
   );
 }

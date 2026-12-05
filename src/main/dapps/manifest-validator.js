@@ -83,6 +83,17 @@ function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
+/**
+ * A string's length as its limit counts it (§4.5): in Unicode code points, as
+ * the schema's `maxLength` does, and never in UTF-16 code units. A name of 32
+ * emoji is within its limit.
+ */
+function chars(v) {
+  let n = 0;
+  for (const _ of v) n++;
+  return n;
+}
+
 function str(errors, obj, key, max, required, where = key) {
   const v = obj[key];
   if (v === undefined) {
@@ -91,7 +102,7 @@ function str(errors, obj, key, max, required, where = key) {
   }
   if (typeof v !== 'string') errors.push(`${where}: must be a string`);
   else if (v.length < 1) errors.push(`${where}: must not be empty`);
-  else if (v.length > max) errors.push(`${where}: longer than ${max} characters`);
+  else if (chars(v) > max) errors.push(`${where}: longer than ${max} characters`);
 }
 
 function validateScope(errors, where, scope, kind) {
@@ -120,7 +131,7 @@ function validateScope(errors, where, scope, kind) {
       if (typeof item !== 'string') errors.push(`${where}.scope.${k}: items must be strings`);
       else if (k === 'types' && !MIME_PATTERN_RE.test(item))
         errors.push(`${where}.scope.types: "${item}" is not a MIME pattern`);
-      else if (k === 'authors' && (item.length < 1 || item.length > 256))
+      else if (k === 'authors' && (item.length < 1 || chars(item) > 256))
         errors.push(`${where}.scope.authors: item length out of range`);
     }
   }
@@ -211,7 +222,7 @@ function validateManifest(value, opts = {}) {
 
   if (typeof value.icon === 'string' && value.icon.length) {
     const isData = DATA_ICON_RE.test(value.icon);
-    const isPath = !isData && RELATIVE_PATH_RE.test(value.icon) && value.icon.length <= 256;
+    const isPath = !isData && RELATIVE_PATH_RE.test(value.icon) && chars(value.icon) <= 256;
     if (!isData && !isPath) errors.push('icon: must be a relative path or an image data: URI');
     else if (opts.scheme === 'web3' && !isData) errors.push('icon: must be a data: URI on web3://');
     else if (opts.scheme && opts.scheme !== 'web3' && isData)
@@ -230,6 +241,9 @@ function validateManifest(value, opts = {}) {
         if (k !== 'text' && k !== 'url') errors.push(`releaseNote.${k}: unknown field`);
       }
       str(errors, note, 'text', LIMITS.releaseNote, true, 'releaseNote.text');
+      // A note of nothing but white space says nothing (schema `pattern: \S`).
+      if (typeof note.text === 'string' && note.text.length && !/\S/.test(note.text))
+        errors.push('releaseNote.text: must not be blank');
       if (note.url !== undefined) {
         str(errors, note, 'url', LIMITS.url, false, 'releaseNote.url');
         if (typeof note.url === 'string' && !URL_RE.test(note.url))

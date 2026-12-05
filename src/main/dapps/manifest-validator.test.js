@@ -159,6 +159,38 @@ describe('validateManifest', () => {
     ]);
   });
 
+  test('a release note of nothing but white space is refused (§4.2)', () => {
+    const withNote = (text) => validateManifest({ ...base(), releaseNote: { text } });
+    for (const blank of [' ', '\n\n', ' \t\r\n ', '\u00a0\u2003'])
+      expect(withNote(blank).errors).toEqual(['releaseNote.text: must not be blank']);
+    expect(withNote(' a ').ok).toBe(true);
+    expect(withNote('\n.\n').ok).toBe(true);
+  });
+
+  test('a limit in characters counts Unicode code points, never UTF-16 units (§4.5)', () => {
+    // One emoji is one code point and two UTF-16 units.
+    const emoji = (n) => '\u{1F331}'.repeat(n);
+    expect(emoji(1)).toHaveLength(2);
+    expect(validateManifest({ ...base(), name: emoji(32) }).ok).toBe(true);
+    expect(validateManifest({ ...base(), name: emoji(33) }).errors).toEqual([
+      'name: longer than 32 characters',
+    ]);
+    expect(validateManifest({ ...base(), version: emoji(32) }).ok).toBe(true);
+    expect(validateManifest({ ...base(), description: emoji(160) }).ok).toBe(true);
+    expect(validateManifest({ ...base(), description: emoji(161) }).ok).toBe(false);
+    expect(validateManifest({ ...base(), author: { name: emoji(64) } }).ok).toBe(true);
+    expect(validateManifest({ ...base(), author: { name: emoji(65) } }).ok).toBe(false);
+    expect(validateManifest({ ...base(), releaseNote: { text: emoji(500) } }).ok).toBe(true);
+    expect(validateManifest({ ...base(), releaseNote: { text: emoji(501) } }).errors).toEqual([
+      'releaseNote.text: longer than 500 characters',
+    ]);
+    const url = (n) => `https://example.org/${emoji(n)}`;
+    expect(validateManifest({ ...base(), homepage: url(236) }).ok).toBe(true);
+    expect(validateManifest({ ...base(), homepage: url(237) }).errors).toEqual([
+      'homepage: longer than 256 characters',
+    ]);
+  });
+
   test('publicKey and signature are required together', () => {
     expect(validateManifest({ ...base(), publicKey: 'z' + 'A'.repeat(44) }).ok).toBe(false);
     expect(

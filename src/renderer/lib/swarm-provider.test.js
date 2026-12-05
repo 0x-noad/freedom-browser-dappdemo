@@ -441,6 +441,8 @@ describe('Agent custody and site auto-approve', () => {
             { label: 'Type', value: 'text/plain' },
             { label: 'Size', value: '5 B' },
           ],
+          // The parameters the call gave, by name (SPEC §12.6, `whenParam`).
+          given: ['data', 'contentType', 'name'],
         },
       });
       expect(window.swarmProvider.execute).toHaveBeenCalledWith(
@@ -605,7 +607,7 @@ describe('feed writes with a locked vault', () => {
       expect(window.dapps.perCallPrompt).toHaveBeenCalledWith(41, {
         provider: 'swarm',
         method: 'swarm_writeFeedEntry',
-        view: { facts: [{ label: 'Feed', value: 'blog', mono: true }] },
+        view: { facts: [{ label: 'Feed', value: 'blog', mono: true }], given: ['name'] },
       });
       expect(window.dapps.awaitUnlock.mock.invocationCallOrder[0]).toBeLessThan(
         window.dapps.perCallPrompt.mock.invocationCallOrder[0]

@@ -164,15 +164,19 @@ function describeRadicle(method, p) {
 }
 
 /**
- * What the chrome knows of one call: `{ facts, content? }`, or null for a
- * Swarm method no prompt is drawn for. `content` is the text of the prompt's
- * content block, where the call has one.
+ * What the chrome knows of one call: `{ facts, given, content? }`, or null
+ * for a Swarm method no prompt is drawn for. `content` is the text of the
+ * prompt's content block, where the call has one. `given` names the
+ * parameters the call gave, an empty one counting as not given, as a fact
+ * of it would not be drawn: main picks the registry's entry by them where a
+ * method has two (SPEC §12.6, `whenParam`).
  */
 export function describePerCall(provider, method, params) {
   const p = params && typeof params === 'object' ? params : {};
   const view = provider === 'swarm' ? describeSwarm(method, p) : describeRadicle(method, p);
   if (!view) return null;
-  return { ...view, facts: view.facts.filter(Boolean) };
+  const given = Object.keys(p).filter((name) => shown(p[name]) !== '');
+  return { ...view, facts: view.facts.filter(Boolean), given };
 }
 
 /**
