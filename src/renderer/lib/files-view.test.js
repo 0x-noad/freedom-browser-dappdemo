@@ -81,8 +81,8 @@ const nodes = {
       provider: 'radicle',
       running: true,
       entries: [
-        { rid: 'rad:z1', name: 'heartwood', author: NOTES, others: [WEATHER], realm: 'web' },
-        { rid: 'rad:z2', name: null, author: 'user', others: [], realm: 'web' },
+        { rid: 'rad:z1', name: 'heartwood', author: NOTES, realm: 'web' },
+        { rid: 'rad:z2', name: null, author: 'user', realm: 'web' },
       ],
     },
   ],
@@ -169,6 +169,8 @@ describe('the rows', () => {
       ['heartwood', 'rad:z1', NOTES, true],
       ['rad:z2', 'rad:z2', 'user', true],
     ]);
+    // A repository has one seed record at most: its row names no others.
+    expect(r.radicle.every((row) => !('others' in row))).toBe(true);
     // A private file's verified record ties the pin, but the pin is not one of a file in Shared.
     const priv = view.rowsOf({ items: [file('p.txt', NOTES, { visibility: 'private', ...verified('d') })], nodes });
     expect(priv.swarm.find((row) => row.ref === ref('d'))).toMatchObject({ tied: true, inShared: false });

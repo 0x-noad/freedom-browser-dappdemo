@@ -141,7 +141,6 @@
         name: e.name || e.rid,
         rid: e.rid,
         author: e.author || 'user',
-        others: e.others || [],
         outside: false,
         realm: e.realm === 'dev' ? 'dev' : 'web',
         folder: true,
@@ -301,7 +300,7 @@
    * The Author cell's tooltip: an added dApp's name with "(DEV)" for a
    * `dev:` dApp; a removed or never added one's name and which it is;
    * "Added outside Freedom" on a node entry the host has no record of; and,
-   * on a row several publishes or seed records made, the others by name.
+   * on a Swarm entry several publishes made, the others by name.
    */
   function authorTip(row, who) {
     const a = authorOf(row.author, who);

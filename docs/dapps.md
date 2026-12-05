@@ -1528,6 +1528,10 @@ The fork follows it.
   so the line folds with its own kind alone.
 - The gallery's catalogue has `log.line.files-deleted.previous-build` and
   `log.row.time.other-day`; the state `log/previous-build-delete` is new.
+- **After the spec's S30:** a repository's row on `freedom://files` names
+  no others. `radicle_seed` writes one record a repository, so "Also:
+  {names}" in the Author tooltip is a Swarm entry's alone, and where a
+  file edited by hand holds a second record the first is the author.
 
 ## The surface gallery (the spec's S24, 2026-12-04)
 

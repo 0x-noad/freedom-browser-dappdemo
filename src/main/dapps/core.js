@@ -1586,12 +1586,13 @@ async function nodeFolders() {
       running: radicle.running,
       available: available('radicle'),
       entries: radicle.entries.map((e) => {
-        // The dapps whose seed record names the repository, the first recorded first;
-        // one with no record is the user's (providers/radicle.md §9.3).
-        const owners = added.filter((rec) => seedsOf(rec.key).includes(e.rid)).map((rec) => rec.key);
-        const author = owners[0] || 'user';
-        authors.push(...owners);
-        return { ...e, author, others: owners.slice(1), realm: isDevKey(author) ? 'dev' : 'web' };
+        // The dapp whose seed record names the repository: a repository has one
+        // record at most (providers/radicle.md §8), and where a file holds more
+        // the first is its author. One with no record is the user's (§9.3).
+        const owner = added.find((rec) => seedsOf(rec.key).includes(e.rid))?.key;
+        const author = owner || 'user';
+        if (owner) authors.push(owner);
+        return { ...e, author, realm: isDevKey(author) ? 'dev' : 'web' };
       }),
     },
   ];

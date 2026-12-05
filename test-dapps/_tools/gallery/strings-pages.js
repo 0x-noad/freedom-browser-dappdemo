@@ -1458,7 +1458,7 @@ const files = [
     'files.author.also',
     'Also: {names}',
     VIEW,
-    'a further line of the Author tooltip of a node entry several publishes or seed records made: the others, by name',
+    'a further line of the Author tooltip of a Swarm entry several publishes made: the others, by name',
     tips(['files-author-cell', 'files-author-link']),
     { composed: true, pattern: /^Also: .+$/ }
   ),

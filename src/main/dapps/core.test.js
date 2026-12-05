@@ -4514,7 +4514,7 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
       expect(dappsStore.removedOf('press.example')).toBeNull();
     });
 
-    test('a repository is the dapp’s whose seed record names it, the first recorded first; else the user’s', async () => {
+    test('a repository is the dapp’s whose seed record names it, the first where a file holds more; else the user’s', async () => {
       addNotes();
       dappsStore.upsert('radio.eth', { realm: 'web', manifest: { name: 'Radio' }, addedAt: 2 });
       grants.ensureEntry('radio.eth');
@@ -4532,24 +4532,26 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
         running: true,
         available: true,
         entries: [
-          { rid: 'rad:z1', name: 'heartwood', author: NOTES, others: [], realm: 'web' },
-          { rid: 'rad:z2', name: null, author: NOTES, others: ['radio.eth'], realm: 'web' },
+          { rid: 'rad:z1', name: 'heartwood', author: NOTES, realm: 'web' },
+          // `radicle_seed` writes one record a repository (providers/radicle.md §8):
+          // a second, of a file edited by hand, names no one on the page.
+          { rid: 'rad:z2', name: null, author: NOTES, realm: 'web' },
           // Seeded by hand, the user's own, or kept when its dapp was removed.
-          { rid: 'rad:zHand', name: 'by-hand', author: 'user', others: [], realm: 'web' },
+          { rid: 'rad:zHand', name: 'by-hand', author: 'user', realm: 'web' },
         ],
       });
     });
 
-    test('a repository seeded by a site that was never added is named as such, as its pins are', async () => {
+    test('a repository whose seed record is of a dapp with no grants is named as not added, as its pins are', async () => {
       addNotes();
-      // A record with no answer to its sheet: the site connected to Radicle upstream's way.
+      // A record with no grants: re-added after a signing-key change, its sheet not yet answered.
       dappsStore.upsert('press.example', { realm: 'web', name: 'Small Press' });
       mockSeedsOf = (key) => (key === 'press.example' ? ['rad:z1', 'rad:z2'] : key === NOTES ? ['rad:z2'] : []);
       mockRadicle = { running: true, entries: [{ rid: 'rad:z1', name: 'zine' }, { rid: 'rad:z2', name: null }] };
       const out = await nodes();
       expect(out.folders[1].entries.map((e) => [e.rid, e.author, e.others])).toEqual([
-        ['rad:z1', 'press.example', []],
-        ['rad:z2', NOTES, ['press.example']],
+        ['rad:z1', 'press.example', undefined],
+        ['rad:z2', NOTES, undefined],
       ]);
       expect(out.gone).toEqual({ 'press.example': { name: null, removed: false } });
     });
