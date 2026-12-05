@@ -95,11 +95,29 @@ describe('a row’s menu, placed against the window (freedom://files)', () => {
     expect(at({ top: 100, bottom: 128, left: 950, right: 978 }).left).toBe(792);
   });
 
-  test('the places of the Location column and filter: one icon each, private in its own tone', () => {
-    expect(Object.keys(kit.PLACES)).toEqual(['private', 'swarm', 'radicle']);
-    expect(kit.PLACES.private).toEqual({ icon: 'files-private', label: 'Private', tone: 'private' });
-    expect(kit.PLACES.swarm).toEqual({ icon: 'swarm', label: 'Swarm', provider: 'swarm' });
-    expect(kit.PLACES.radicle).toEqual({ icon: 'radicle', label: 'Radicle', provider: 'radicle' });
+  test('the places of the Filter and the Location column: one icon each, private in its own tone', () => {
+    expect(kit.PLACES).toEqual({
+      shared: { icon: 'folder', provider: 'files' },
+      private: { icon: 'files-private', tone: 'private' },
+      swarm: { icon: 'swarm', provider: 'swarm' },
+      radicle: { icon: 'radicle', provider: 'radicle' },
+    });
+  });
+
+  test('the folders of freedom://files: Shared plain, a node’s with its icon, a dApp’s with a padlock', () => {
+    expect(kit.FOLDER_ICONS).toEqual({
+      shared: { label: 'Shared' },
+      swarm: { label: 'Swarm', badge: 'swarm' },
+      radicle: { label: 'Radicle', badge: 'radicle' },
+      private: { label: 'Files (private)', badge: 'lock' },
+      held: { label: 'Previous build', badge: 'lock' },
+    });
+    // A badge is the specification's own icon or one of the kit's drawings.
+    for (const { badge } of Object.values(kit.FOLDER_ICONS))
+      if (badge) expect(Boolean(kit.SPEC_ICONS[badge] || kit.ICONS[badge])).toBe(true);
+    // What the page's menus and its Author column draw.
+    for (const id of ['twist', 'to-shared', 'unknown', 'trash', 'launch', 'copy', 'export'])
+      expect([id, Array.isArray(kit.ICONS[id]) && kit.ICONS[id].length > 0]).toEqual([id, true]);
   });
 
   test('Swarm and Radicle have no drawing of this host’s: theirs are the specification’s files (SPEC §12.2)', () => {
@@ -305,35 +323,6 @@ describe('a click on a column heading (freedom://files)', () => {
     const current = Object.freeze({ by: 'name', dir: 1 });
     expect(kit.nextSort(current, 'name')).not.toBe(current);
     expect(current).toEqual({ by: 'name', dir: 1 });
-  });
-});
-
-describe('the list while no heading is chosen: folders first (freedom://files)', () => {
-  const names = (rows) => rows.map((r) => r.name);
-
-  test('every folder comes before every file, each group in the order it came in', () => {
-    const rows = [
-      { name: 'new.txt' },
-      { name: 'b-repo', folder: true },
-      { name: 'old.txt' },
-      { name: 'a-repo', folder: true },
-    ];
-    expect(names(kit.foldersFirst(rows))).toEqual(['b-repo', 'a-repo', 'new.txt', 'old.txt']);
-    // A new list: the one given is not reordered.
-    expect(names(rows)).toEqual(['new.txt', 'b-repo', 'old.txt', 'a-repo']);
-  });
-
-  test('files alone, folders alone and nothing at all stay as they are', () => {
-    expect(names(kit.foldersFirst([{ name: 'a' }, { name: 'b' }]))).toEqual(['a', 'b']);
-    expect(
-      names(
-        kit.foldersFirst([
-          { name: 'y', folder: true },
-          { name: 'x', folder: true },
-        ])
-      )
-    ).toEqual(['y', 'x']);
-    expect(kit.foldersFirst([])).toEqual([]);
   });
 });
 

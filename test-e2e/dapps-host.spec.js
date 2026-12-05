@@ -13,6 +13,7 @@ const {
   evalInGuest,
   pageFor,
   addDapp,
+  openFolders,
 } = require('./dapps-helpers');
 
 test.use({ seedSettings: { dappsDeveloperRealm: true } });
@@ -95,6 +96,7 @@ test('the same fixture on two ports is two dapps; Wipe dev data removes the dev 
   // pool's usage beside the pool's, and the production file stands.
   await navigate(window, 'freedom://files');
   const filesPage = await pageFor(electronApp, '/pages/files.html');
+  await openFolders(filesPage);
   const rows = filesPage.locator('[data-test="files-row"]');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toHaveAttribute('data-author', `ipfs://${CID}`);

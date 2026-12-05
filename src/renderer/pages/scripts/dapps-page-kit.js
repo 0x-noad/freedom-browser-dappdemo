@@ -140,13 +140,20 @@
       ['path', { d: 'm20 20-4-4' }],
     ],
     chevron: [['path', { d: 'm6 9 6 6 6-6' }]],
+    // A folder's twist in freedom://files: it points right, and down once the folder is open.
+    twist: [['path', { d: 'm9 6 6 6-6 6' }]],
+    // Copy to Shared: the folder with a plus.
+    'to-shared': [
+      ['path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }],
+      ['path', { d: 'M12 10v6M9 13h6' }],
+    ],
+    // An author the host has no dApp for: a question mark.
+    unknown: [
+      ['path', { d: 'M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3' }],
+      ['path', { d: 'M12 17h.01' }],
+    ],
     up: [['path', { d: 'm6 15 6-6 6 6' }]],
     down: [['path', { d: 'm6 9 6 6 6-6' }]],
-    share: [
-      ['circle', { cx: 9, cy: 8, r: 3 }],
-      ['path', { d: 'M3 20a6 6 0 0 1 12 0' }],
-      ['path', { d: 'M17 8a3 3 0 0 1 0 6M21 20a6 6 0 0 0-3-5.2' }],
-    ],
     more: [
       ['circle', { cx: 5, cy: 12, r: 1 }],
       ['circle', { cx: 12, cy: 12, r: 1 }],
@@ -352,12 +359,14 @@
     return tag;
   }
 
-  // Where a file is (freedom://files): the place's icon in the place's
-  // colour. The Location column and the Location filter draw the same ones.
+  // The places of freedom://files, each with its icon in its colour: the two
+  // marks of Files, which the Filter offers, and the nodes, which the Filter
+  // offers and the Location column draws for what a node holds.
   const PLACES = {
-    private: { icon: 'files-private', label: 'Private', tone: 'private' },
-    swarm: { icon: 'swarm', label: 'Swarm', provider: 'swarm' },
-    radicle: { icon: 'radicle', label: 'Radicle', provider: 'radicle' },
+    shared: { icon: 'folder', provider: 'files' },
+    private: { icon: 'files-private', tone: 'private' },
+    swarm: { icon: 'swarm', provider: 'swarm' },
+    radicle: { icon: 'radicle', provider: 'radicle' },
   };
 
   /** A place's icon for a table cell, named for screen readers; `title` is its tooltip. */
@@ -494,15 +503,45 @@
     return byName || 'file';
   }
 
-  /** A row's first cell (freedom://files): the icon of what the row is, named for screen readers. */
-  function fileIcon(kind) {
+  /**
+   * A row's first cell (freedom://files): the icon of what the row is, named
+   * for screen readers. `label` names a folder that is no repository.
+   */
+  function fileIcon(kind, label) {
     const known = FILE_KINDS[kind] ? kind : 'file';
+    const named = label || FILE_KINDS[known].label;
     const mark = el('span', 'dp-ficon');
     mark.dataset.kind = known;
     mark.setAttribute('role', 'img');
-    mark.setAttribute('aria-label', FILE_KINDS[known].label);
-    mark.title = FILE_KINDS[known].label;
+    mark.setAttribute('aria-label', named);
+    mark.title = named;
     mark.appendChild(icon(FILE_KINDS[known].icon));
+    return mark;
+  }
+
+  // The folders of freedom://files (SPEC §10.5): Shared is the plain folder;
+  // a node provider's is the folder in the provider's colour with the
+  // provider's icon over its lower right corner; a dApp's has a padlock in
+  // outline there, and its previous-build folder is that drawing in grey.
+  const FOLDER_ICONS = {
+    shared: { label: 'Shared' },
+    swarm: { label: 'Swarm', badge: 'swarm' },
+    radicle: { label: 'Radicle', badge: 'radicle' },
+    private: { label: 'Files (private)', badge: 'lock' },
+    held: { label: 'Previous build', badge: 'lock' },
+  };
+
+  /** A folder's icon (freedom://files): `variant` is one of FOLDER_ICONS. */
+  function folderIcon(variant) {
+    const known = FOLDER_ICONS[variant] ? variant : 'shared';
+    const { label, badge } = FOLDER_ICONS[known];
+    const mark = fileIcon('folder', label);
+    if (!badge) return mark;
+    mark.classList.add('dp-pfolder');
+    mark.dataset.folder = known;
+    const plate = el('span', 'dp-fbadge');
+    plate.appendChild(icon(badge, { strokeWidth: 2.2, cls: 'dp-flock' }));
+    mark.appendChild(plate);
     return mark;
   }
 
@@ -516,12 +555,6 @@
     if (!current || current.by !== by) return { by, dir: 1 };
     return current.dir === 1 ? { by, dir: -1 } : null;
   }
-
-  /** The list's order while no heading is chosen: the folders, then the files, each as they came. */
-  const foldersFirst = (rows) => [
-    ...rows.filter((r) => r.folder),
-    ...rows.filter((r) => !r.folder),
-  ];
 
   /**
    * What a pick in the Filter menu leaves (freedom://files): `picked` is an
@@ -657,11 +690,19 @@
       if (trigger.isConnected) trigger.focus();
     });
     // A floating menu is placed once, against the window: it does not follow
-    // its row when the page moves under it, so it closes instead.
+    // its row when the page moves under it, so it closes instead. A scroll
+    // that brought the row into view just before the menu opened is told
+    // after it: the menu stays while its trigger is where it was placed from.
     const closeFloating = () => {
       if (openMenu?.float) closeMenu();
     };
-    window.addEventListener('scroll', closeFloating, true);
+    const closeMoved = () => {
+      if (!openMenu?.float) return;
+      const now = openMenu.trigger.getBoundingClientRect();
+      if (Math.abs(now.top - openMenu.from.top) < 1 && Math.abs(now.left - openMenu.from.left) < 1) return;
+      closeMenu();
+    };
+    window.addEventListener('scroll', closeMoved, true);
     window.addEventListener('resize', closeFloating);
   }
 
@@ -768,7 +809,8 @@
       menu.style.left = `${at.left}px`;
     }
     trigger.setAttribute('aria-expanded', 'true');
-    openMenu = { root, trigger, menu, float };
+    const { top, left } = trigger.getBoundingClientRect();
+    openMenu = { root, trigger, menu, float, from: { top, left } };
     menu.querySelector('.dp-menu-i.on:not(:disabled), .dp-menu-i:not(:disabled)')?.focus();
   }
 
@@ -860,8 +902,9 @@
     FILE_KINDS,
     fileKind,
     fileIcon,
+    FOLDER_ICONS,
+    folderIcon,
     nextSort,
-    foldersFirst,
     pickFilter,
     toggle,
     checkbox,

@@ -16,6 +16,7 @@ const {
   pageFor,
   addDapp,
   resetBudgets,
+  openFolders,
   READ_ROWS,
 } = require('./dapps-helpers');
 
@@ -98,7 +99,14 @@ test('the Safe fixture: every check, then the limits', async ({
   await evalInGuest(window, url, 'window.dapp.safe.set({ key: "kept", value: 1 })');
   await navigate(window, 'freedom://files');
   const files = await pageFor(electronApp, '/pages/files.html');
-  await expect(files.locator('#files-empty')).toBeVisible();
+  // The folders are there with nothing in them, and no folder of this dApp's.
+  await openFolders(files);
+  await expect(files.locator('[data-test="files-folder"][data-variant="private"]')).toHaveCount(0);
+  await expect(
+    files.locator('[data-test="files-folder"][data-folder="shared"] + [data-test="files-folder-note"]')
+  ).toHaveText('No files yet');
+  await expect(files.locator('#files-empty')).toBeHidden();
+  await expect(files.locator('#files-table tbody tr:not([data-test="files-folder"]):not([data-test="files-folder-note"])')).toHaveCount(0);
   await expect(files.locator('[data-test="files-row"]')).toHaveCount(0);
   await expect(files.locator('[data-test="files-dev-usage"]')).toBeHidden();
 });

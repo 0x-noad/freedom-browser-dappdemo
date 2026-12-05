@@ -467,6 +467,77 @@ describe('a publication the user made from the explorer (Publish to Swarm)', () 
   });
 });
 
+describe('Copy to Shared (SPEC §10.5, §9.3)', () => {
+  const REF = 'd'.repeat(64);
+
+  test('a new shared file of the user, under a free name, the type settled as Add settles it', async () => {
+    const seen = events();
+    const first = await filesService.userAddCopy({
+      name: 'journal.md',
+      type: 'text/markdown',
+      data: Buffer.from('# one'),
+    });
+    expect(first).toMatchObject({
+      name: 'journal.md',
+      author: 'user',
+      visibility: 'shared',
+      type: 'text/markdown',
+      size: 5,
+      location: 'local',
+    });
+    // A name the user's files already have gains a numeric suffix.
+    const second = await filesService.userAddCopy({ name: 'journal.md', data: Buffer.from('# two') });
+    expect(second.name).toBe('journal (2).md');
+    // A type the bytes do not bear out, and no type: what the bytes are, else what the name says.
+    expect((await filesService.userAddCopy({ name: 'pic.bin', type: 'text/plain', data: PNG })).type).toBe(
+      'image/png'
+    );
+    expect((await filesService.userAddCopy({ name: 'notes.txt', type: '', data: Buffer.from('n') })).type).toBe(
+      'text/plain'
+    );
+    expect(seen.map((e) => [e.kind, e.author, e.name])).toEqual([
+      ['created', 'user', 'journal.md'],
+      ['created', 'user', 'journal (2).md'],
+      ['created', 'user', 'pic.bin'],
+      ['created', 'user', 'notes.txt'],
+    ]);
+    expect(filesService.userList('web').every((f) => f.author === 'user' && f.visibility === 'shared')).toBe(true);
+    expect(filesService.userList('dev')).toEqual([]);
+  });
+
+  test('a copy read from a node carries the host’s own verified record', async () => {
+    const copy = await filesService.userAddCopy({
+      name: 'seed-list.json',
+      type: 'application/json',
+      data: Buffer.from('{}'),
+      publication: { provider: 'swarm', ref: REF.toUpperCase() },
+    });
+    expect(copy.publications.swarm).toMatchObject({ ref: REF, verified: true });
+    // No reference, a bad one, an unknown provider: the copy and no record.
+    for (const publication of [
+      { provider: 'swarm', ref: 'nope' },
+      { provider: 'constructor', ref: REF },
+      { provider: 'radicle', ref: REF },
+    ])
+      expect((await filesService.userAddCopy({ name: 'x.json', data: Buffer.from('{}'), publication })).location).toBe(
+        'local'
+      );
+  });
+
+  test('refused as Add refuses: a bad name, no bytes, the per-file cap', async () => {
+    await expect(filesService.userAddCopy({ name: 'a/b.txt', data: Buffer.from('x') })).rejects.toEqual(
+      err(-32602, 'invalid_name')
+    );
+    await expect(filesService.userAddCopy({ name: 'a.txt', data: 'x' })).rejects.toEqual(
+      err(-32602, 'invalid_params')
+    );
+    await expect(
+      filesService.userAddCopy({ name: 'big.bin', data: Buffer.alloc(LIMITS.FILE + 1) })
+    ).rejects.toEqual(err(4300, 'file_too_large'));
+    expect(filesService.userList('web')).toEqual([]);
+  });
+});
+
 describe('quotas (§8.1, §8.2)', () => {
   test('one allowance covers both marks; the pool shows only to a holder', async () => {
     const ctx = ctxFor('name.eth');
@@ -625,7 +696,7 @@ describe('locked and sealed (§6.11)', () => {
 });
 
 describe("the user's side (§8.10, §8.11, §9.3)", () => {
-  test('adds as `user`, always shared; re-marks and deletes a dapp file; never re-marks its own', async () => {
+  test('adds as `user`, always shared; reads and deletes a dapp file', async () => {
     const ctx = ctxFor('name.eth');
     const p = path.join(tmpDir, 'photo.png');
     fs.writeFileSync(p, PNG);
@@ -637,9 +708,7 @@ describe("the user's side (§8.10, §8.11, §9.3)", () => {
     });
     await expect(filesService.userAdd(p)).rejects.toEqual(err(4409, 'exists'));
     expect(filesService.list(ctx, { types: ['image/*'] }).items[0].author).toBe('user');
-    await text(ctx, 'a.txt');
-    expect(filesService.userSetVisibility('web', 'user', 'photo.png', 'private')).toBe(false);
-    expect(filesService.userSetVisibility('web', 'name.eth', 'a.txt', 'private')).toBe(true);
+    await text(ctx, 'a.txt', 'x', { visibility: 'private' });
     expect(filesService.stat(ctx, { name: 'a.txt' }).visibility).toBe('private');
     expect((await filesService.userRead('web', 'name.eth', 'a.txt')).bytes.toString()).toBe('x');
     expect(await filesService.userRead('web', '__proto__', 'x')).toBeNull();

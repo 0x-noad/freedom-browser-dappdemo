@@ -27,6 +27,7 @@ const { fetchManifest, readCapped } = require('./manifest-fetcher');
 const { validateScope } = require('./manifest-validator');
 const { announceMainProcessFetch } = require('./main-fetches');
 const { filesService, LIMITS, matchesQuery } = require('./files-service');
+const nodeEntries = require('./node-entries');
 const { safeService, SAFE_LIMITS, quotaShape } = require('./safe-service');
 const dappExport = require('./dapp-export');
 const { plainCopies, PUBLISH_PAGE } = require('./plain-copies');
@@ -1473,59 +1474,106 @@ function seedsOf(key) {
 
 // A repository id as the seed records keep it (`validateAndNormalizeRid`).
 const RID = /^rad:z[1-9A-HJ-NP-Za-km-z]+$/;
-// How long the explorer's list waits for the node to name the repositories.
-const REPO_NAMES_WAIT_MS = 1500;
-
 /**
- * The names the Radicle node has for the repositories it seeds, by RID (what
- * `radicle_listSeededRepos` answers). Empty while Radicle is unavailable: off
- * for the profile, not running, or slow to answer.
+ * **Delete** on a repository in freedom://files (providers/radicle.md §9.3):
+ * the node stops seeding it and every seed record of it goes. A repository
+ * a dapp seeded is unseeded through that dapp's connection, as **Unseed** on
+ * its details page does; one seeded by hand, or the user's own, by the node.
  */
-async function seededRepoNames() {
-  const names = new Map();
-  let timer = null;
+async function unseedEverywhere(rid) {
+  if (typeof rid !== 'string' || !RID.test(rid)) return { ok: false, missing: true };
+  const owners = dappsStore.list().filter((rec) => seedsOf(rec.key).includes(rid));
   try {
-    const node = require('../radicle-manager');
-    if (node.isDisabledForProfile() || node.getCurrentStatus().status !== node.STATUS.RUNNING)
-      return names;
-    const repos = await Promise.race([
-      require('../radicle-embedded').listSeededRepos(),
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, REPO_NAMES_WAIT_MS, null);
-      }),
-    ]);
-    for (const repo of Array.isArray(repos) ? repos : []) {
-      // A name is the repository's own text: no control or format characters, and not long.
-      const name =
-        typeof repo?.name === 'string' ? repo.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 120) : '';
-      if (typeof repo?.rid === 'string' && name) names.set(repo.rid, name);
+    if (owners.length) {
+      if ((await unseedRepos(owners[0].key, [rid])) !== 1) return { ok: false };
+    } else {
+      const done = await require('../radicle-manager').unseedRepository(rid);
+      if (!done?.success) return { ok: false };
     }
+    require('../radicle/radicle-permissions').removeSeedRecord(rid);
+    return { ok: true };
   } catch (err) {
-    log.warn('[dapps] naming the seeded repositories failed:', err?.message || err);
-  } finally {
-    clearTimeout(timer);
+    log.warn(`[dapps] unseed ${rid} failed: ${err?.message || err}`);
+    return { ok: false };
   }
-  return names;
 }
 
 /**
- * The Radicle repositories added dapps seeded (providers/radicle.md §8), as
- * freedom://files lists them, each a folder: `{ rid, name, author, realm }`,
- * one per seed record, the author the dapp the record is kept under. `name`
- * is the repository's name when the node knows it and null otherwise. A
- * repository seeded by hand has no record and is not here. Neither when a
- * repository was seeded nor its size is kept, so a row has neither.
+ * The authors among `keys` that are no added dapp, as freedom://files names
+ * them (SPEC §10.5, **Author**): `{ [key]: { name, removed } }`. A removed
+ * dapp keeps the name the host last had for it (null when it has none: the
+ * page writes its key). `once` says every key was a dapp once (the author of
+ * a stored file); otherwise a key the host never had a dapp for is a plain
+ * site's, which was not added (`removed: false`).
  */
-async function seededRepoRows() {
-  const rows = [];
-  for (const rec of dappsStore.list())
-    for (const rid of seedsOf(rec.key))
-      if (typeof rid === 'string' && RID.test(rid))
-        rows.push({ rid, name: null, author: rec.key, realm: isDevKey(rec.key) ? 'dev' : 'web' });
-  if (!rows.length) return rows;
-  const names = await seededRepoNames();
-  for (const row of rows) row.name = names.get(row.rid) || null;
-  return rows;
+function goneAuthors(keys, { once = false } = {}) {
+  const out = {};
+  for (const key of new Set(keys)) {
+    if (typeof key !== 'string' || key === 'user' || key === 'agent') continue;
+    const rec = dappsStore.get(key);
+    if (rec && grants.isAdded(key)) continue;
+    const was = dappsStore.removedOf(key);
+    out[key] = { name: was?.name || null, removed: Boolean(was) || once };
+  }
+  return out;
+}
+
+// The publish history's own words for who published (publish-service.js,
+// swarm-publication-controller.js); any other origin is a site's key.
+const PUBLISHED_BY = { 'freedom://publish': 'user', 'freedom://agent': 'agent' };
+
+/**
+ * The node folders of freedom://files (SPEC §10.5 slot 1), one per node
+ * provider of the host (Freedom has both, whatever their settings say), in
+ * the registry's order, each `{ provider, running, available, entries }`:
+ * what the node holds now, with who put each entry there. `running` is the
+ * node's own answer; `available` is §12.4's standing, which a provider's
+ * verb goes by (slot 2). `gone` names the authors among the entries that
+ * are no added dapp.
+ */
+async function nodeFolders() {
+  let statuses = {};
+  try {
+    statuses = shipped.providerStatuses(settings()) || {};
+  } catch {
+    /* no settings to read: nothing says a provider is off */
+  }
+  const available = (id) => statuses[id]?.status !== 'unavailable';
+  const authors = [];
+  const [swarm, radicle] = await Promise.all([nodeEntries.swarmEntries(), nodeEntries.radicleEntries()]);
+  const who = (origin) => PUBLISHED_BY[origin] || origin;
+  const added = dappsStore.list();
+  const folders = [
+    {
+      provider: 'swarm',
+      running: swarm.running,
+      available: available('swarm'),
+      entries: swarm.entries.map(({ origin, others, ...e }) => {
+        // A pin the history does not know is the user's own doing, outside the host.
+        const author = origin ? who(origin) : 'user';
+        authors.push(author, ...others.map(who));
+        return {
+          ...e,
+          author,
+          others: others.map(who),
+          realm: isDevKey(author) ? 'dev' : 'web',
+        };
+      }),
+    },
+    {
+      provider: 'radicle',
+      running: radicle.running,
+      available: available('radicle'),
+      entries: radicle.entries.map((e) => {
+        // The dapps whose seed record names the repository, the first recorded first;
+        // one with no record is the user's (providers/radicle.md §9.3).
+        const owners = added.filter((rec) => seedsOf(rec.key).includes(e.rid)).map((rec) => rec.key);
+        const author = owners[0] || 'user';
+        return { ...e, author, others: owners.slice(1), realm: isDevKey(author) ? 'dev' : 'web' };
+      }),
+    },
+  ];
+  return { folders, gone: goneAuthors(authors) };
 }
 
 /**
@@ -4033,19 +4081,15 @@ function registerDappsIpc(deps = {}) {
 
   // --- freedom://files ------------------------------------------------------
   surface('dapps:files-list', async () => {
-    // The repositories dapps seeded, listed as folders; they are Radicle's,
-    // not the pool's, so no figure below counts them.
-    const repos = await seededRepoRows();
     const out = {
       state: filesService.state(),
       identity: identityKeys.getState(),
       summary: filesService.summary('web'),
       // §10.5, §10.8: the development pool's usage, shown beside the pool's.
       devSummary: devSummary(dappsStore.list().filter((r) => isDevKey(r.key)).length),
-      previous: filesService.previousIdentity(),
       items: [],
       held: [],
-      repos,
+      gone: {},
     };
     if (out.state !== 'open') return { ...out, ok: false };
     try {
@@ -4053,18 +4097,23 @@ function registerDappsIpc(deps = {}) {
         out.items.push(...filesService.userList(realm).map((f) => ({ ...f, realm })));
         out.held.push(...filesService.userListHeld(realm).map((f) => ({ ...f, realm })));
       }
+      // A file's author that is no longer an added dapp was one once: the pool takes files from no one else.
+      out.gone = goneAuthors(out.items.map((f) => f.author), { once: true });
       return { ...out, ok: true };
     } catch (err) {
       return { ...out, ok: false, error: toWire(err) };
     }
-  }, { ok: false, sealed: true, state: 'sealed', items: [], held: [], repos: [] }, {
+  }, { ok: false, sealed: true, state: 'sealed', items: [], held: [], gone: {} }, {
     ok: false,
     noIdentity: true,
     state: 'no-identity',
     items: [],
     held: [],
-    repos: [],
+    gone: {},
   });
+  // §10.5 slot 1: what the user's nodes hold now. The page asks when it opens
+  // and when it regains focus; each node is asked then, and nothing is kept.
+  surface('dapps:files-nodes', () => nodeFolders(), { folders: [], gone: {} });
   const realmOf = (f) => (f?.realm === 'dev' ? 'dev' : 'web');
   // §6.12: what the user did to files in the explorer, folded by action. The
   // entry names the dapp when every file was one added dapp's.
@@ -4089,57 +4138,6 @@ function registerDappsIpc(deps = {}) {
             }
           : null
     )
-  );
-  /**
-   * The user re-marks files in the explorer (providers/files.md §9.3): only a
-   * dapp's file has a mark to change (`user` and `agent` files are always
-   * shared), and marking a private file shared widens (§6.11), so the unlock
-   * prompt comes first, once for the whole selection. Each file changed is a
-   * change entry (§6.12).
-   */
-  const remarkFiles = async (sender, targets, visibility) => {
-    const list = (Array.isArray(targets) ? targets : []).filter(
-      (f) => f && typeof f.author === 'string' && typeof f.name === 'string'
-    );
-    const current = (f) => {
-      try {
-        return filesService.entryOf(realmOf(f), f.author, f.name)?.visibility || null;
-      } catch {
-        return null;
-      }
-    };
-    const dappFile = (f) => f.author !== 'user' && f.author !== 'agent';
-    if (visibility === 'shared' && list.some((f) => dappFile(f) && current(f) === 'private')) {
-      const gate = await gateWidening(sender, 'Share a private file');
-      if (gate) return { ok: false, refused: gate.reason, changed: 0, skipped: list.length };
-    }
-    let changed = 0;
-    try {
-      for (const f of list) {
-        const was = current(f);
-        if (!filesService.userSetVisibility(realmOf(f), f.author, f.name, visibility)) continue;
-        if (was === visibility) continue;
-        changed++;
-        logChange('file-remarked', oneDapp([f.author]), {
-          detail: { name: f.name, mark: visibility },
-          fold: true,
-        });
-      }
-      broadcastChanged(null);
-      return { ok: true, changed, skipped: list.length - changed };
-    } catch (err) {
-      broadcastChanged(null);
-      return { ok: false, error: toWire(err), changed, skipped: list.length - changed };
-    }
-  };
-  surface('dapps:files-set-visibility', async (event, { realm, author, name, visibility } = {}) => {
-    const out = await remarkFiles(event.sender, [{ realm, author, name }], visibility);
-    if (out.refused || out.error) return { ok: false, ...out };
-    return { ok: out.changed === 1 };
-  });
-  // A row's **Mark shared** / **Mark private** in the explorer; it takes a list, as the ticked rows' buttons once did.
-  surface('dapps:files-set-visibility-many', (event, { items, visibility } = {}) =>
-    remarkFiles(event.sender, items, visibility)
   );
   surface('dapps:files-export', (event, { items = [], held = [] } = {}) =>
     runExport(event.sender, {
@@ -4225,13 +4223,86 @@ function registerDappsIpc(deps = {}) {
   });
   // The plaintext copies made for those two never outlive the app.
   if (typeof app?.on === 'function') app.on('will-quit', () => plainCopies.clear());
-  surface(
-    'dapps:files-purge-previous',
-    changing(
-      () => filesService.purgePreviousIdentity(),
-      () => ({ event: 'files-deleted', detail: { what: 'previous-identity' } })
-    )
-  );
+  /**
+   * **Copy to Shared** (§10.5): a copy of a dapp's private file, of a file
+   * held from a previous build or of the one file a Swarm entry is, added
+   * to Shared with author `user` as **Add** would add it. The original is
+   * left as it is and its dapp is told nothing. A private file's content
+   * becomes readable by other dapps, so that needs the vault unlocked
+   * (§6.11); a file read from the node needs the pool open. Nothing of the
+   * development realm is copied into the user's pool (§10.8).
+   */
+  surface('dapps:files-copy-to-shared', async (event, target = {}) => {
+    const from = target.from === 'held' ? 'held' : target.from === 'swarm' ? 'swarm' : 'file';
+    if (from !== 'swarm' && realmOf(target) === 'dev') return { ok: false, refused: 'development' };
+    const label = 'Copy a file to Shared';
+    const gate = await (from === 'swarm' ? gateUnsealed : gateUnlocked)(event.sender, label)();
+    if (gate) return { ok: false, refused: gate.reason };
+    try {
+      let copy;
+      let dapp = null;
+      if (from === 'swarm') {
+        const ref = nodeEntries.refOf(target.ref);
+        if (!ref) return { ok: false, missing: true };
+        const listed = (await nodeEntries.swarmEntries()).entries.find((e) => e.ref === ref);
+        // One file only: the pool has no folders (providers/swarm.md §9.4).
+        if (!listed || listed.what !== 'file') return { ok: false, missing: true };
+        if (isDevKey(listed.origin || '')) return { ok: false, refused: 'development' };
+        const read = await nodeEntries.readSwarmFile(ref, { cap: LIMITS.FILE });
+        if (!read) return { ok: false, missing: true };
+        if (read.tooLarge) throw E.quota('file_too_large', LIMITS.FILE, read.size);
+        copy = {
+          name: read.name || listed.name,
+          type: read.type,
+          data: read.bytes,
+          // The host read these bytes from that reference itself (providers/files.md §8.6).
+          publication: { provider: 'swarm', ref },
+        };
+      } else {
+        const r =
+          from === 'held'
+            ? await filesService.userReadHeld('web', target.owner, target.id)
+            : await readForUser(target);
+        if (!r) return { ok: false, missing: true };
+        // Only a private file is copied: a shared one is in Shared already.
+        if (from === 'file' && r.entry.visibility !== 'private') return { ok: false, missing: true };
+        dapp = from === 'held' ? target.owner : r.entry.author;
+        copy = { name: r.entry.name, type: r.entry.type, data: Buffer.from(r.bytes) };
+      }
+      const added = await filesService.userAddCopy(copy);
+      logChange('file-copied-to-shared', oneDapp([dapp]), {
+        detail: {
+          name: added.name,
+          size: added.size,
+          from: from === 'swarm' ? 'swarm' : from === 'held' ? 'previous-build' : 'private',
+        },
+      });
+      broadcastChanged(null);
+      return { ok: true, name: added.name, size: added.size };
+    } catch (err) {
+      log.warn('[dapps] copying a file to Shared failed:', err?.message || err);
+      return { ok: false, error: toWire(err) };
+    }
+  });
+  /**
+   * **Delete** on a node entry (§10.5 slot 1): the entry leaves the node and
+   * nothing else changes. A Swarm entry is unpinned (no publication record,
+   * feed or file is touched); a repository is unseeded, as **Unseed** on a
+   * details page does, with every seed record of it.
+   */
+  surface('dapps:files-node-delete', async (event, { provider, ref, rid, name } = {}) => {
+    const shown = typeof name === 'string' ? name.slice(0, 255) : '';
+    let out;
+    if (provider === 'swarm') out = await nodeEntries.unpinSwarm(ref);
+    else if (provider === 'radicle') out = await unseedEverywhere(rid);
+    else return { ok: false };
+    if (out.ok)
+      logChange('node-entry-deleted', null, {
+        detail: { provider, name: shown || (provider === 'swarm' ? nodeEntries.refOf(ref) : rid) },
+      });
+    broadcastChanged(null);
+    return out;
+  });
   // Added files are the user's and shared; the development pool is closed to this (providers/files.md §8.1).
   surface('dapps:files-add', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);

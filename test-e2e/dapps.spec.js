@@ -27,6 +27,7 @@ const {
   evalInGuest,
   pageFor,
   addDapp,
+  openFolders,
 } = require('./dapps-helpers');
 
 test.describe('window.dapp in the development realm', () => {
@@ -479,6 +480,7 @@ test.describe('window.dapp in the development realm', () => {
     // SPEC §10.8: a dev file sits among the rest in the one table; its author
     // is the dApp's icon and the word "dApp", named "(DEV)" in its tooltip;
     // the development pool's usage is beside the pool's, not in it.
+    await openFolders(filesPage);
     const fileRow = filesPage.locator('[data-test="files-row"]');
     await expect(fileRow).toHaveCount(1);
     await expect(fileRow).toContainText('hello.txt');
@@ -719,12 +721,23 @@ test.describe('window.dapp in the development realm', () => {
       ).toBe(0);
       await navigate(window, 'freedom://files');
       const filesPage = await pageFor(electronApp, '/pages/files.html');
-      // Listed apart, under "Previous build", with Export and Delete only.
-      await expect(filesPage.locator('[data-test="files-held"] .dp-sh')).toHaveText('Previous build');
-      const heldRow = filesPage.locator('[data-test="files-held"] [data-test="files-held-row"]');
+      // What the previous build left is in a folder of its own, inside the
+      // dApp's: "<dApp> (previous build)". Its menu is Export and Delete (a
+      // file of the development realm is not copied to Shared).
+      await openFolders(filesPage);
+      await expect(filesPage.locator('[data-test="files-held"]')).toHaveCount(0);
+      const heldFolder = filesPage.locator('[data-test="files-folder"][data-variant="held"]');
+      await expect(heldFolder).toHaveCount(1);
+      await expect(heldFolder).toHaveAttribute('data-folder', `held:dev:signed:${port}`);
+      await expect(heldFolder.locator('.dp-fname')).toHaveText(/\S \(previous build\)$/);
+      await expect(heldFolder).toHaveClass(/dp-sub/);
+      const heldRow = filesPage.locator('[data-test="files-held-row"]');
       await expect(heldRow).toHaveCount(1);
       await expect(heldRow).toContainText('p.txt');
-      await expect(heldRow.locator('button')).toHaveText(['Export', 'Delete']);
+      await expect(heldRow).toHaveClass(/dp-child2/);
+      await heldRow.locator('[data-test="files-more"]').click();
+      await expect(filesPage.locator('.dp-menu .dp-menu-i')).toHaveText(['Export', 'Delete']);
+      await filesPage.keyboard.press('Escape');
       const moved = filesPage.locator('[data-test="files-row"]');
       await expect(moved).toHaveCount(1);
       await expect(moved).toContainText('s.txt');
@@ -742,8 +755,11 @@ test.describe('window.dapp in the development realm', () => {
       await filesPage.evaluate(() => {
         window.confirm = () => true;
       });
-      await heldRow.locator('button', { hasText: 'Delete' }).click();
+      await heldRow.locator('[data-test="files-more"]').click();
+      await filesPage.locator('.dp-menu [data-test="files-row-delete"]').click();
       await expect(heldRow).toHaveCount(0);
+      // Nothing of the dApp's is left: its folder goes with the last of it.
+      await expect(filesPage.locator('[data-test="files-folder"][data-variant="private"]')).toHaveCount(0);
     } finally {
       fs.writeFileSync(manifestPath, original);
     }
@@ -1112,8 +1128,18 @@ test.describe('window.dapp in the development realm', () => {
     );
     await navigate(window, 'freedom://files');
     const filesPage = await pageFor(electronApp, '/pages/files.html');
+    await openFolders(filesPage);
     await expect(filesPage.locator('[data-test="files-row"]')).toHaveCount(1);
     await expect(filesPage.locator('[data-test="files-row"]')).toContainText('s.txt');
+    // Its author is a dApp the user removed: the word, a grey bin, the name
+    // the dApp last had and "(removed)", and no link to a details page.
+    const left = filesPage.locator('[data-test="files-row"] [data-test="files-author-cell"]');
+    await expect(left).toHaveAttribute('data-state', 'removed');
+    await expect(left.locator('.dp-who-word')).toHaveText('dApp');
+    await expect(left.locator('.dp-who')).toHaveAttribute('title', /\S \(removed\)$/);
+    await expect(left.locator('.dp-who')).not.toHaveAttribute('title', /^dev:/);
+    await expect(left.locator('.dp-mini.gone svg')).toHaveCount(1);
+    await expect(left.locator('a')).toHaveCount(0);
   });
 });
 

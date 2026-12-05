@@ -40,7 +40,8 @@
       <button type="button" class="dp-btn primary" id="unlock-btn" data-test="files-unlock">Unlock</button>
     </main>
 
-    <!-- The explorer (SPEC §10.5; board R2-19C): one table across the page. A
+    <!-- The explorer (SPEC §10.5): one table across the page, of folders that
+         open in place; a search or the Filter shows one flat list instead. A
          row's own actions, Delete among them, are in its menu. -->
     <main id="explorer" class="view dp-main hidden" data-test="files-page">
       <h1 class="dp-h1">
@@ -56,8 +57,6 @@
       </p>
       <!-- A damaged store. -->
       <div id="identity-notice" class="dp-note warn hidden" data-test="files-identity-notice"></div>
-      <!-- SPEC §6.11: what another recovery phrase encrypted, one entry. -->
-      <div id="previous-identity" class="dp-note warn hidden" data-test="files-previous-identity"></div>
 
       <div class="dp-toolbar" id="files-toolbar">
         <input class="dp-search" id="files-search" type="search" placeholder="Search files…" aria-label="Search files" data-test="files-search" />
@@ -91,18 +90,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
         </svg>
-        <p id="files-empty-text">No files yet</p>
+        <p id="files-empty-text">No file matches</p>
       </div>
-      <!-- providers/files.md §8.11: private files a signing-key change set aside, the
-           user's alone: listed apart, with Export and Delete only. -->
-      <section id="held-section" class="dp-held hidden" data-test="files-held">
-        <div class="dp-sh"><span>Previous build</span></div>
-        <table class="dp-table" id="held-table">
-          <tbody></tbody>
-        </table>
-      </section>
     </main>
     <script src="scripts/dapps-page-kit.js"></script>
+    <script src="scripts/files-view.js"></script>
     <script src="scripts/files.js"></script>
   </body>
 </html>

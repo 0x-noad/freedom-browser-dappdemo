@@ -4,7 +4,11 @@
  * reference, manifest hash, re-encoded icon, signing key), the enabled
  * flag, timestamps and, while an update notice is up, the pending build.
  *
- * Shape: { version: 1, dapps: { [key]: Record } }
+ * Shape: { version: 1, dapps: { [key]: Record }, removed: { [key]: Gone } }
+ *
+ * Gone: { name, removedAt }, the name a removed dapp had when it went
+ * (SPEC.md §10.5: what it left in Files or on a node is still listed under
+ * it, as "<name> (removed)"). Kept until the dapp is added again.
  *
  * Record:
  *   { key, scheme, realm, origin, name, manifest, manifestHash, capabilityIds,
@@ -44,6 +48,8 @@ function upsert(key, patch) {
   const rec = store.update((data) => {
     const prev = data.dapps[key] || { key, enabled: true, pending: null, addedAt: null };
     data.dapps[key] = { ...prev, ...patch, key, updatedAt: Date.now() };
+    // Added again: it is no longer a removed dapp.
+    if (data.removed && data.dapps[key].addedAt) delete data.removed[key];
     return data.dapps[key];
   });
   notify(key);
@@ -52,9 +58,21 @@ function upsert(key, patch) {
 
 function remove(key) {
   store.update((data) => {
+    const rec = data.dapps[key];
+    // Only a dapp the user added leaves a name behind: a site whose sheet
+    // was never answered was never a dapp of theirs.
+    if (rec?.addedAt) {
+      const name = rec.manifest?.name || rec.name || null;
+      data.removed = { ...(data.removed || {}), [key]: { name, removedAt: Date.now() } };
+    }
     delete data.dapps[key];
   });
   notify(key);
+}
+
+/** A removed dapp as the host last had it, `{ name, removedAt }`, or null. */
+function removedOf(key) {
+  return store.load().removed?.[key] || null;
 }
 
 function setPending(key, pending) {
@@ -67,6 +85,8 @@ function wipeDev() {
     .map((r) => r.key);
   store.update((data) => {
     for (const k of keys) delete data.dapps[k];
+    // The development realm is wiped whole: nothing of it is left to name.
+    for (const k of Object.keys(data.removed || {})) if (isDevKey(k)) delete data.removed[k];
   });
   for (const k of keys) notify(k);
   return keys;
@@ -81,4 +101,4 @@ function _reset() {
   store.reset();
 }
 
-module.exports = { get, list, upsert, remove, setPending, wipeDev, onChange, _reset };
+module.exports = { get, list, upsert, remove, removedOf, setPending, wipeDev, onChange, _reset };

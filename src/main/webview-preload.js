@@ -1489,9 +1489,6 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   dappsDismissNote: guardDappsPage('dappsDismissNote', (id) =>
     ipcRenderer.invoke('dapps:dismiss-note', id)
   ),
-  filesPurgePrevious: guardDappsPage('filesPurgePrevious', () =>
-    ipcRenderer.invoke('dapps:files-purge-previous')
-  ),
   dappsLogSession: guardDappsPage('dappsLogSession', () => ipcRenderer.invoke('dapps:log-session')),
   dappsLogSessions: guardDappsPage('dappsLogSessions', () =>
     ipcRenderer.invoke('dapps:log-sessions')
@@ -1513,11 +1510,16 @@ contextBridge.exposeInMainWorld('freedomAPI', {
   ),
   filesList: guardDappsPage('filesList', () => ipcRenderer.invoke('dapps:files-list')),
   filesDelete: guardDappsPage('filesDelete', (target) => ipcRenderer.invoke('dapps:files-delete', target)),
-  filesSetVisibility: guardDappsPage('filesSetVisibility', (target) =>
-    ipcRenderer.invoke('dapps:files-set-visibility', target)
+  // What the user's Swarm and Radicle nodes hold now: asked when the page opens, when it regains
+  // focus and when Files gains a Swarm record the last answer did not have. Never on a timer.
+  filesNodes: guardDappsPage('filesNodes', () => ipcRenderer.invoke('dapps:files-nodes')),
+  // A row's Copy to Shared: a private file, a previous build's file or a Swarm entry's one file.
+  filesCopyToShared: guardDappsPage('filesCopyToShared', (target) =>
+    ipcRenderer.invoke('dapps:files-copy-to-shared', target)
   ),
-  filesSetVisibilityMany: guardDappsPage('filesSetVisibilityMany', (items, visibility) =>
-    ipcRenderer.invoke('dapps:files-set-visibility-many', { items, visibility })
+  // A node entry's Delete: unpins on the Swarm node, unseeds on the Radicle node.
+  filesNodeDelete: guardDappsPage('filesNodeDelete', (target) =>
+    ipcRenderer.invoke('dapps:files-node-delete', target)
   ),
   filesAdd: guardDappsPage('filesAdd', () => ipcRenderer.invoke('dapps:files-add')),
   filesExport: guardDappsPage('filesExport', (target) => ipcRenderer.invoke('dapps:files-export', target)),

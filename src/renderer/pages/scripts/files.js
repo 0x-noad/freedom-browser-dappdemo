@@ -1,15 +1,18 @@
-// freedom://files: the files explorer (SPEC.md §10.5, providers/files.md
-// §9.3; board R2-19C): one table across the page, of every file of every
-// author and either mark, and of the Radicle repositories dApps seeded, each
-// a folder. A row starts with the icon of what it is; its name is followed
-// by the DEV tag when it is of the development realm; who it is from is an
-// icon and one word (User, Agent, dApp); where it is (its mark and its
-// publications) is the Location column's icons; its own actions (its mark,
-// Publish to Swarm, Copy, Delete) are in its "⋯" menu. The toolbar's one
-// Filter narrows the list by an author and by a place; folders come first
-// until a heading is chosen to sort by. freedomAPI is exposed by
-// webview-preload.js; the store lives in src/main/dapps. The parts are
-// dapps-page-kit.js's.
+// freedom://files: the files explorer (SPEC.md §10.5; providers/files.md
+// §9.3, providers/swarm.md §9.4, providers/radicle.md §9.3): one table of
+// what is in Files and what the user's own nodes hold. Its top level is
+// folders that open in place: Shared, one for each node (Swarm, Radicle),
+// and one for each dApp with private files, which ends with the folder of
+// what a previous build left. A search or the toolbar's Filter shows one
+// flat list of the matching entries instead. A row starts with the icon of
+// what it is; its name is followed by the DEV tag when it is of the
+// development realm; who it is from is an icon and one word (User, Agent,
+// dApp); Location is the node that holds it now; its own actions are in its
+// "⋯" menu. The page changes no mark: a private file is shared by copying
+// it to Shared. What is listed, where, and what each menu holds is
+// files-view.js's; this file draws it and runs the actions. freedomAPI is
+// exposed by webview-preload.js; the stores and the nodes are asked in
+// src/main/dapps. The parts are dapps-page-kit.js's.
 
 (function () {
   'use strict';
@@ -17,6 +20,7 @@
   const $ = (id) => document.getElementById(id);
   const api = () => (typeof freedomAPI !== 'undefined' ? freedomAPI : null);
   const kit = () => window.DappsPageKit;
+  const view = () => window.FilesView;
 
   const fmtTime = (t) => (t ? new Date(t).toLocaleString() : '');
   /** The Added column's date: "26 Nov", with the year once it is another year's. */
@@ -31,81 +35,46 @@
     });
   };
 
-  // Every file of both realms, the repositories dApps seeded (the folders),
-  // what a signing-key change set aside, and the added dApps by key (an
-  // author's name and icon).
+  // Every file of both realms, what a signing-key change set aside, and the
+  // added dApps by key (an author's name and icon).
   let items = [];
-  let folders = [];
   let held = [];
   let dapps = new Map();
+  // The authors of files that are no added dApp, as main names them.
+  let goneFiles = {};
+  // What the user's nodes hold, as they last answered: asked when the page
+  // opens, when it regains focus and after an action here on a node, never
+  // on a timer, and kept nowhere but here. Null until the first answer.
+  let nodes = null;
+  let nodesAsk = null;
+  // The files' verified Swarm records the node's answer was already asked for.
+  const recordsAsked = new Set();
+  let loaded = false;
   let authorFilter = '';
   let placeFilter = '';
+  // The folders that are open. Every folder is closed each time the page opens.
+  const open = new Set();
   // The row whose file was just copied: its menu button shows a check for a moment.
-  let copiedKey = null;
+  let copiedId = null;
   let copiedTimer = null;
-  // The heading chosen to sort by, `{ by, dir }`; while none is, the list
-  // reads folders first, then the files newest first.
+  // The heading chosen to sort by, `{ by, dir }`; while none is, a folder
+  // reads repositories and folders of files first, then the files newest first.
   let sort = null;
   let filter = null;
 
-  // The providers' display names (SPEC §10.5 slot 1; providers/swarm.md §9.4).
-  const PROVIDERS = { swarm: 'Swarm', radicle: 'Radicle' };
-  const providerName = (id) => PROVIDERS[id] || id;
+  /** Who the authors are: the added dApps, and what main says of those that are not. */
+  const who = () => ({ dapps, gone: { ...(nodes?.gone || {}), ...goneFiles } });
+  const rowsNow = () => view().rowsOf({ items, held, nodes });
 
-  /**
-   * Where a file is, as the Location column draws it and the Filter's
-   * Location choices read it: each provider that holds a publication record
-   * (Swarm first, then Radicle, then any other), then `private` for a
-   * private file. A shared file with no record is on this device only: an
-   * empty list.
-   */
-  function placesOf(f) {
-    const pubs = f.publications || {};
-    const order = (id) => (id === 'swarm' ? 0 : id === 'radicle' ? 1 : 2);
-    const places = Object.keys(pubs)
-      .sort((a, b) => order(a) - order(b) || a.localeCompare(b))
-      .map((id) => ({
-        place: id,
-        // SPEC §10.5 slot 1: "dApp-reported" where the dApp wrote the record.
-        title: `On ${providerName(id)}${pubs[id].verified ? '' : ' · dApp-reported'}`,
-      }));
-    if (f.visibility === 'private') places.push({ place: 'private', title: 'Private' });
-    return places;
-  }
-
-  /**
-   * A repository a dApp seeded, as a row of the list: a folder. It is named
-   * by the repository's name when the node gave one and by its `rad:` id
-   * otherwise, and it is on Radicle. Main has neither when it was seeded nor
-   * its size, so Added and Size are empty.
-   */
-  const folderOf = (r) => ({
-    folder: true,
-    rid: r.rid,
-    name: r.name || r.rid,
-    author: r.author,
-    realm: r.realm,
-  });
-
-  const isPublished = (f) => Boolean(f.folder) || Object.keys(f.publications || {}).length > 0;
-  /** The Location heading's order: private first, then published, then on this device only. */
-  const placeRank = (f) => (f.visibility === 'private' ? 0 : isPublished(f) ? 1 : 2);
-  /** The Filter's Location choices: a place's rows, or the shared files that are nowhere but here. */
-  const inPlace = (f, place) => {
-    if (!place) return true;
-    if (f.folder) return place === 'radicle';
-    if (place === 'device') return f.visibility !== 'private' && !isPublished(f);
-    if (place === 'private') return f.visibility === 'private';
-    return Boolean((f.publications || {})[place]);
-  };
-
-  /** The inspector's facts, kept on the row: the type, the CID, the dates and each publication's reference. */
+  /** The facts of a file that have no column, kept on its name: the type, the CID, the dates and each publication's reference. */
   function factsTitle(f) {
     const lines = [`${f.type || 'unknown type'}`, `CID ${f.cid}`];
     if (f.ctime) lines.push(`Added ${fmtTime(f.ctime)}`);
     if (f.mtime) lines.push(`Modified ${fmtTime(f.mtime)}`);
     for (const [id, rec] of Object.entries(f.publications || {}))
-      lines.push(`${providerName(id)} ${rec.ref} (${rec.verified ? 'verified by Freedom' : 'dApp-reported'})`);
+      lines.push(
+        `${view().NODES[id]?.name || id} ${rec.ref} (${rec.verified ? 'verified by Freedom' : 'dApp-reported'})`
+      );
     return lines.join('\n');
   }
 
@@ -115,52 +84,16 @@
     return Boolean(r && !r.refused);
   }
 
-  /** A damaged store, and the previous identity's entry (§6.11). */
-  function renderIdentity(r) {
-    const { fmtBytes, plural, button } = kit();
+  /** A damaged store. */
+  function renderNotice(r) {
     const notice = $('identity-notice');
     const damaged = r.state === 'unavailable';
     notice.textContent = damaged ? 'The files store is damaged and could not be opened.' : '';
     notice.classList.toggle('hidden', !damaged);
-    const prev = $('previous-identity');
-    prev.replaceChildren();
-    prev.classList.toggle('hidden', !r.previous);
-    if (r.previous) {
-      prev.appendChild(
-        document.createTextNode(
-          `From a previous identity: ${fmtBytes(r.previous.used)} in ${plural(r.previous.count, 'file')}, unreadable unless that recovery phrase is imported again.`
-        )
-      );
-      prev.appendChild(
-        button({
-          text: 'Delete',
-          cls: 'dp-act danger',
-          test: 'files-purge-previous',
-          onClick: async () => {
-            if (!window.confirm('Delete the files a previous identity left? This cannot be undone.'))
-              return;
-            await api().filesPurgePrevious();
-            refresh();
-          },
-        })
-      );
-    }
   }
 
-  const isDappKey = (author) => author !== 'user' && author !== 'agent';
-  const keyOf = (f) => `${f.folder ? 'folder' : f.realm}\u0000${f.author}\u0000${f.folder ? f.rid : f.name}`;
-  const targetOf = (f) => ({ realm: f.realm, author: f.author, name: f.name });
-
-  /** An author as the Filter names it: You, Freedom Agent, or the dApp's name (its key once it is removed). */
-  function authorOf(key) {
-    if (key === 'user') return { name: 'You', icon: null, letter: 'Y' };
-    if (key === 'agent') return { name: 'Freedom Agent', icon: null, letter: 'A' };
-    const d = dapps.get(key);
-    const name = d?.name || key;
-    return { name, icon: d?.icon || null, letter: kit().monogram(d?.name || key.replace(/^dev:/, '')) };
-  }
-  /** The Author cell's word: who a row is from, as one of three kinds. */
-  const authorWord = (key) => (key === 'user' ? 'User' : key === 'agent' ? 'Agent' : 'dApp');
+  const targetOf = (row) => ({ realm: row.realm, author: row.author, name: row.name });
+  const heldTarget = (row) => ({ realm: row.realm, owner: row.held.owner, id: row.held.id });
 
   // `freedom://files/author/<encodedKey>` (the details page's link, the
   // pane's Files button) opens the explorer with that author on in the Filter.
@@ -175,53 +108,27 @@
     }
   }
 
-  /** The Filter's authors: each one with a file or a folder here, and the one that is on, by name. */
-  function authorOptions() {
-    const authors = [...new Set([...items, ...folders].map((f) => f.author))];
-    if (authorFilter && !authors.includes(authorFilter)) authors.push(authorFilter);
-    return authors
-      .map((a) => ({ value: `author:${a}`, label: authorOf(a).name, on: a === authorFilter }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }
-
   /**
-   * The Filter's places: each with the column's own icon. The two that are
-   * only on this device are named by their mark: Files (private) and, last,
-   * Files (shared).
-   */
-  function placeOptions() {
-    const { PLACES } = kit();
-    return [
-      ...Object.entries(PLACES).map(([id, p]) => ({
-        value: `place:${id}`,
-        label: id === 'private' ? 'Files (private)' : p.label,
-        icon: p.icon,
-        provider: p.provider,
-        tone: p.tone,
-        on: id === placeFilter,
-      })),
-      // Shared and nowhere but here: the Files provider's own icon and tint.
-      {
-        value: 'place:device',
-        label: 'Files (shared)',
-        icon: 'folder',
-        provider: 'files',
-        on: placeFilter === 'device',
-      },
-    ];
-  }
-
-  /**
-   * The Filter's menu: All, then the authors under their heading, then the
-   * places under theirs. One author and one place can be on together.
+   * The Filter's menu: All, then the authors under their heading (each dApp
+   * by name, Agent, User), then the places under theirs (the two marks of
+   * Files, then each node). One author and one place can be on together.
    */
   function filterOptions() {
-    const authors = authorOptions();
+    const rows = rowsNow();
+    const authors = view()
+      .authorOptions(view().flatOf(rows), authorFilter, who())
+      .map((a) => ({ value: `author:${a.key}`, label: a.label, on: a.key === authorFilter }));
+    const places = view().PLACES.map((p) => ({
+      value: `place:${p.id}`,
+      label: p.label,
+      ...kit().PLACES[p.id],
+      on: p.id === placeFilter,
+    }));
     return [
       { value: '', label: 'All', on: !authorFilter && !placeFilter },
       ...(authors.length ? [{ heading: 'Author' }, ...authors] : []),
       { heading: 'Location' },
-      ...placeOptions(),
+      ...places,
     ];
   }
 
@@ -260,27 +167,6 @@
     return filter;
   }
 
-  const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  const ORDERS = {
-    name: (a, b) => compare(a.name, b.name),
-    author: (a, b) => compare(authorOf(a.author).name, authorOf(b.author).name) || compare(a.name, b.name),
-    location: (a, b) => compare(placeRank(a), placeRank(b)) || compare(a.name, b.name),
-    date: (a, b) => compare(a.ctime || 0, b.ctime || 0) || compare(b.name, a.name),
-    // A folder has no size: it sorts before the smallest file.
-    size: (a, b) => compare(a.folder ? -1 : a.size, b.folder ? -1 : b.size) || compare(a.name, b.name),
-  };
-
-  /**
-   * The rows in the order shown. A chosen heading orders folders and files
-   * together; while none is chosen the folders come first, then the files,
-   * each group newest first (a folder has no date: by name).
-   */
-  function sortItems(list) {
-    const { by, dir } = sort || { by: 'date', dir: -1 };
-    const sorted = list.slice().sort((a, b) => ORDERS[by](a, b) * dir);
-    return sort ? sorted : kit().foldersFirst(sorted);
-  }
-
   const COLUMNS = [
     ['name', 'Name'],
     ['author', 'Author'],
@@ -289,21 +175,17 @@
     ['size', 'Size'],
   ];
 
-  /** What the search reads of a row: its name, a repository's id, and its author by name and by the cell's word. */
-  const searchText = (f) =>
-    [f.name, f.folder ? f.rid : '', authorOf(f.author).name, authorWord(f.author)].join('\n').toLowerCase();
+  /** Whether the one flat list is shown: a search is typed or the Filter is on. */
+  const isFlat = () => Boolean($('files-search').value.trim() || authorFilter || placeFilter);
 
-  /** The files and folders the filters and the search leave, in the order shown. */
-  function visibleItems() {
-    const q = $('files-search').value.trim().toLowerCase();
-    return sortItems(
-      [...items, ...folders].filter(
-        (f) =>
-          (!authorFilter || f.author === authorFilter) &&
-          inPlace(f, placeFilter) &&
-          (!q || searchText(f).includes(q))
-      )
+  /** The rows of the flat list that the Filter and the search leave, in the order shown. */
+  function flatRows(rows) {
+    const left = view().matching(
+      view().flatOf(rows),
+      { author: authorFilter, place: placeFilter, q: $('files-search').value },
+      who()
     );
+    return view().sortRows(left, sort, who());
   }
 
   function headRow() {
@@ -319,7 +201,7 @@
       b.type = 'button';
       b.dataset.sort = id;
       b.dataset.test = 'files-sort';
-      // §10.5: sortable by author, date added and location (which carries the mark).
+      // §10.5: a heading sorts the entries inside each folder; the folders keep their order.
       if (sort && sort.by === id) {
         b.appendChild(el('span', 'dp-sort', sort.dir === 1 ? ' ↑' : ' ↓'));
         th.setAttribute('aria-sort', sort.dir === 1 ? 'ascending' : 'descending');
@@ -339,8 +221,6 @@
     return tr;
   }
 
-  const NO_MARK = 'Files you or Freedom Agent added are always shared';
-
   /** A row's menu button: the three dots, or a check for a moment after its file was copied. */
   function paintMore(trigger, name, copied) {
     trigger.setAttribute('aria-label', copied ? `${name} copied` : `Actions for ${name}`);
@@ -349,70 +229,67 @@
     trigger.replaceChildren(kit().icon(copied ? 'check' : 'more'));
   }
 
-  // Delete is every menu's last item, in the danger colour, after a rule.
-  const DELETE_ITEMS = [
-    { separator: true },
-    { value: 'delete', label: 'Delete', icon: 'trash', tone: 'danger', test: 'files-row-delete' },
-  ];
+  // A menu's items, by the ids files-view.js lists for a row. Delete is every
+  // menu's last item, in the danger colour, after a rule.
+  const MENU_ITEMS = {
+    publish: {
+      label: 'Publish to Swarm',
+      icon: 'swarm',
+      provider: 'swarm',
+      test: 'files-row-publish',
+    },
+    'to-shared': { label: 'Copy to Shared', icon: 'to-shared', test: 'files-row-to-shared' },
+    open: { label: 'Open', icon: 'launch', test: 'files-row-open' },
+    copy: { label: 'Copy', icon: 'copy', test: 'files-row-copy' },
+    export: { label: 'Export', icon: 'export', test: 'files-row-export' },
+    delete: { label: 'Delete', icon: 'trash', tone: 'danger', test: 'files-row-delete' },
+  };
 
-  /**
-   * A row's menu (its "⋯"). A file's: re-mark it, publish it to Swarm, copy
-   * it, delete it; the mark is set as code, as an identifier is in the pane's
-   * notes. A folder's: open the repository, copy its id, stop seeding it.
-   */
-  function rowMenu(f) {
+  /** What each item of a row's menu does, by the kind of row. */
+  const ACTIONS = {
+    file: {
+      publish: (row) => publishToSwarm(row),
+      'to-shared': (row) => copyToShared(row),
+      copy: (row) => copyFile(row),
+      delete: (row) => confirmDelete(row),
+    },
+    held: {
+      'to-shared': (row) => copyToShared(row),
+      export: (row) => api().filesExport({ held: [heldTarget(row)] }),
+      delete: (row) => confirmDeleteHeld(row),
+    },
+    pin: {
+      open: (row) => api().openInNewTab(row.address),
+      'to-shared': (row) => copyToShared(row),
+      copy: (row) => copyAddress(row, row.address),
+      delete: (row) => confirmNodeDelete(row),
+    },
+    repo: {
+      open: (row) => openRepository(row),
+      copy: (row) => copyAddress(row, row.rid),
+      delete: (row) => confirmNodeDelete(row),
+    },
+  };
+
+  /** A row's menu (its "⋯"): what files-view.js lists for the row, in that order. */
+  function rowMenu(row, publishToSwarm) {
     const { el, showMenu } = kit();
-    const k = keyOf(f);
     const root = el('span', 'dp-dd');
     const trigger = el('button', 'dp-morebtn');
     trigger.type = 'button';
     trigger.dataset.test = 'files-more';
     trigger.setAttribute('aria-haspopup', 'menu');
     trigger.setAttribute('aria-expanded', 'false');
-    paintMore(trigger, f.name, copiedKey === k);
-    const to = f.visibility === 'private' ? 'shared' : 'private';
-    const actions = f.folder
-      ? {
-          open: () => openRepository(f),
-          copy: () => copyRepositoryId(f),
-          delete: () => confirmUnseed(f),
-        }
-      : {
-          mark: () => remark(f, to),
-          publish: () => publishToSwarm(f),
-          copy: () => copyFile(f),
-          delete: () => confirmDelete(f),
-        };
-    const lines = f.folder
-      ? [
-          { value: 'open', label: 'Open', icon: 'launch', test: 'files-row-open' },
-          { value: 'copy', label: 'Copy', icon: 'copy', test: 'files-row-copy' },
-          ...DELETE_ITEMS,
-        ]
-      : [
-          {
-            value: 'mark',
-            label: 'Mark ',
-            code: to,
-            icon: to === 'private' ? 'lock' : 'share',
-            test: 'files-row-mark',
-            // Only a dApp's file has a mark to change.
-            disabled: !isDappKey(f.author),
-            title: isDappKey(f.author) ? '' : NO_MARK,
-          },
-          {
-            value: 'publish',
-            label: 'Publish to Swarm',
-            icon: 'swarm',
-            provider: 'swarm',
-            test: 'files-row-publish',
-          },
-          { value: 'copy', label: 'Copy', icon: 'copy', test: 'files-row-copy' },
-          ...DELETE_ITEMS,
-        ];
+    paintMore(trigger, row.name, copiedId === row.id);
+    const lines = view()
+      .menuOf(row, { publishToSwarm })
+      .flatMap((id) => [
+        ...(id === 'delete' ? [{ separator: true }] : []),
+        { value: id, ...MENU_ITEMS[id] },
+      ]);
     trigger.addEventListener('click', (e) => {
       e.stopPropagation();
-      showMenu(root, trigger, lines, (what) => actions[what](), {
+      showMenu(root, trigger, lines, (what) => ACTIONS[row.kind][what](row), {
         radio: false,
         align: 'right',
         float: true,
@@ -428,223 +305,292 @@
    * its own small icon and the word **dApp**, named by its tooltip (the
    * dApp's name, with "(DEV)" for a `dev:` dApp, §10.8); icon, word and the
    * arrow that shows after the word on hover and on focus are one link to
-   * its details page. A dApp that is no longer added has no page to open:
-   * its icon and the word, named by its key. The icons are one size, so the
-   * words line up down the column.
+   * its details page. A dApp the user removed keeps the word: a grey bin on
+   * a grey ground, its last name and "(removed)" in the tooltip, and no
+   * link. A site that published and was never added: the word, a grey
+   * question mark, and its address and "(not added)". The icons are one
+   * size, so the words line up down the column.
    */
-  function authorCell(f) {
+  function authorCell(row) {
     const { el, icon } = kit();
     const td = el('td');
     td.dataset.test = 'files-author-cell';
-    td.dataset.who = isDappKey(f.author) ? 'dapp' : f.author;
+    const a = view().authorOf(row.author, who());
+    td.dataset.who = a.state === 'user' || a.state === 'agent' ? a.state : 'dapp';
+    td.dataset.state = a.state;
+    const tip = view().authorTip(row, who());
     const mini = el('span', 'dp-mini');
     mini.setAttribute('aria-hidden', 'true');
-    const word = el('span', 'dp-who-word', authorWord(f.author));
-    if (!isDappKey(f.author)) {
-      const who = el('span', 'dp-who');
+    const word = el('span', 'dp-who-word', a.word);
+    const linked = a.state === 'dapp';
+    const cell = el(linked ? 'a' : 'span', 'dp-who');
+    if (tip) cell.title = tip;
+    if (a.state === 'user' || a.state === 'agent') {
       mini.classList.add('glyph');
       // The Agent's glyph keeps the stroke the chrome draws it with.
-      mini.appendChild(f.author === 'agent' ? icon('agent', { strokeWidth: 1.8 }) : icon('user'));
-      who.append(mini, word);
-      td.appendChild(who);
-      return td;
-    }
-    const a = authorOf(f.author);
-    const added = dapps.has(f.author);
-    const label = added ? `${a.name}${f.realm === 'dev' ? ' (DEV)' : ''}` : f.author;
-    const who = el(added ? 'a' : 'span', 'dp-who');
-    who.title = label;
-    if (typeof a.icon === 'string' && a.icon.startsWith('data:image/')) {
+      mini.appendChild(a.state === 'agent' ? icon('agent', { strokeWidth: 1.8 }) : icon('user'));
+    } else if (!linked) {
+      mini.classList.add(a.state === 'removed' ? 'gone' : 'unknown');
+      mini.appendChild(icon(a.state === 'removed' ? 'trash' : 'unknown'));
+    } else if (typeof a.icon === 'string' && a.icon.startsWith('data:image/')) {
       const img = document.createElement('img');
       img.src = a.icon;
       img.alt = '';
       mini.appendChild(img);
-    } else mini.textContent = a.letter;
-    who.append(mini, word);
-    if (added) {
-      who.href = '#';
-      who.setAttribute('aria-label', label);
-      who.dataset.test = 'files-author-link';
-      who.appendChild(icon('launch', { cls: 'dp-who-go' }));
-      who.addEventListener('click', (e) => {
+    } else mini.textContent = kit().monogram(a.name.replace(/^dev:/, ''));
+    cell.append(mini, word);
+    if (linked) {
+      cell.href = '#';
+      cell.setAttribute('aria-label', tip);
+      cell.dataset.test = 'files-author-link';
+      cell.appendChild(icon('launch', { cls: 'dp-who-go' }));
+      cell.addEventListener('click', (e) => {
         e.preventDefault();
-        api().openInNewTab(`freedom://dapps/${encodeURIComponent(f.author)}`);
+        // The link of a folder's row opens the page and leaves the folder as it is.
+        e.stopPropagation();
+        api().openInNewTab(`freedom://dapps/${encodeURIComponent(row.author)}`);
       });
     }
-    td.appendChild(who);
+    td.appendChild(cell);
     return td;
   }
 
   /**
    * The Name cell: the name, then the yellow DEV tag on a row of the
-   * development realm (§10.8): a file in the development pool, whoever added
-   * it, or a folder a `dev:` dApp seeded. A name too long for the column is
-   * cut short before the tag, which keeps its place.
+   * development realm (§10.8), then `tag` in muted words (a held file's
+   * "previous build" in the flat list). A name too long for the column is
+   * cut short before the tags, which keep their place.
    */
-  function nameCell(f, name) {
+  function nameCell(row, name, tag) {
     const { el, devTag } = kit();
     const td = el('td', 'name');
     const line = el('span', 'dp-name');
     name.classList.add('dp-name-text');
     line.appendChild(name);
-    if (f.realm === 'dev') {
-      const tag = devTag();
-      tag.dataset.test = 'files-row-dev';
-      line.appendChild(tag);
+    if (row.realm === 'dev') {
+      const dev = devTag();
+      dev.dataset.test = 'files-row-dev';
+      line.appendChild(dev);
+    }
+    if (tag) {
+      const words = el('span', 'dp-ftag', tag);
+      words.dataset.test = 'files-row-tag';
+      line.appendChild(words);
     }
     td.appendChild(line);
     return td;
   }
 
-  /** The cell of a row's menu button. */
-  function moreCell(f) {
-    const more = kit().el('td', 'more');
-    more.appendChild(rowMenu(f));
-    return more;
+  /** The icon of what an entry is: a file's family, a folder of files, a repository. */
+  function kindIcon(row) {
+    const { fileIcon, fileKind } = kit();
+    if (row.kind === 'repo') {
+      const mark = fileIcon('folder');
+      mark.classList.add('dp-repo');
+      return mark;
+    }
+    if (row.kind === 'pin' && row.what === 'folder') return fileIcon('folder', 'Folder');
+    return fileIcon(fileKind(row.type, row.name));
   }
 
-  function fileRow(f) {
-    const { el, fmtBytes, placeIcon, fileIcon, fileKind } = kit();
-    const places = placesOf(f);
-    const tr = el('tr');
-    tr.dataset.name = f.name;
-    tr.dataset.author = f.author;
-    tr.dataset.realm = f.realm;
-    tr.dataset.visibility = f.visibility;
-    tr.dataset.location = places.map((p) => p.place).join(' ') || 'device';
-    tr.dataset.test = 'files-row';
+  /** An entry's name: a file's with its facts as tooltip; a repository's a link to its page. */
+  function nameNode(row) {
+    const { el } = kit();
+    if (row.kind === 'repo') {
+      const link = el('a', 'mono dp-namelink', row.name);
+      link.href = '#';
+      link.dataset.test = 'files-repo-open';
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        openRepository(row);
+      });
+      return link;
+    }
+    const text = el('span', 'mono', row.name);
+    if (row.kind === 'file') text.title = factsTitle(row.file);
+    else if (row.kind === 'pin') text.title = row.address;
+    else text.title = [row.type || 'unknown type', row.added ? `Added ${fmtTime(row.added)}` : ''].filter(Boolean).join('\n');
+    return text;
+  }
+
+  const ROW_TESTS = { file: 'files-row', held: 'files-held-row', pin: 'files-pin-row', repo: 'files-repo-row' };
+
+  /**
+   * An entry's row. `depth` is how far in it is set: 0 in the flat list, 1
+   * inside a folder, 2 inside a previous-build folder.
+   */
+  function entryRow(row, { depth = 0, publishToSwarm = false } = {}) {
+    const { el, fmtBytes, placeIcon } = kit();
+    const tr = el('tr', depth === 2 ? 'dp-child dp-child2' : depth === 1 ? 'dp-child' : '');
+    tr.dataset.test = ROW_TESTS[row.kind];
+    tr.dataset.kind = row.kind;
+    tr.dataset.name = row.name;
+    tr.dataset.author = row.author;
+    tr.dataset.realm = row.realm;
+    if (row.kind === 'file') tr.dataset.visibility = row.visibility;
+    if (row.kind === 'repo') {
+      tr.dataset.rid = row.rid;
+      tr.title = row.rid;
+    }
+    if (row.kind === 'pin') tr.dataset.ref = row.ref;
+    tr.dataset.location = row.places.map((p) => p.place).join(' ');
     const kind = el('td', 'kind');
-    kind.appendChild(fileIcon(fileKind(f.type, f.name)));
-    const nameText = el('span', 'mono', f.name);
-    nameText.title = factsTitle(f);
-    const name = nameCell(f, nameText);
-    // Where the file is, in icons; a shared file that is only here has none.
+    kind.appendChild(kindIcon(row));
+    const name = nameCell(row, nameNode(row), depth === 0 && row.kind === 'held' ? 'previous build' : '');
+    // The node that holds the entry now; what is in Files alone has none.
     const where = el('td', 'where');
     where.dataset.test = 'files-location-cell';
-    if (places.length) {
+    if (row.places.length) {
       const marks = el('span', 'dp-places');
-      marks.append(...places.map((p) => placeIcon(p.place, p.title)));
-      where.appendChild(marks);
-    } else {
-      // Shared and nowhere but here: the Files icon, as the Filter's Files (shared).
-      const mark = el('span', 'dp-place');
-      mark.dataset.place = 'files';
-      mark.setAttribute('role', 'img');
-      mark.setAttribute('aria-label', 'Files (shared)');
-      mark.title = 'Files (shared)';
-      mark.appendChild(kit().icon('folder'));
-      const marks = el('span', 'dp-places');
-      marks.appendChild(mark);
+      for (const p of row.places) {
+        const mark = placeIcon(p.place, p.title);
+        // The node is not running: the icon is the host's own record, dimmed.
+        if (p.off) mark.classList.add('off');
+        marks.appendChild(mark);
+      }
       where.appendChild(marks);
     }
-    const size = el('td', 'dim num', fmtBytes(f.size));
-    const added = el('td', 'dim', fmtDay(f.ctime));
-    added.title = fmtTime(f.ctime);
-    tr.append(kind, name, authorCell(f), where, added, size, moreCell(f));
+    const added = el('td', 'dim', fmtDay(row.added));
+    if (row.added) added.title = fmtTime(row.added);
+    const size = el('td', 'dim num', Number.isFinite(row.size) ? fmtBytes(row.size) : '');
+    const more = el('td', 'more');
+    more.appendChild(rowMenu(row, publishToSwarm));
+    tr.append(kind, name, authorCell(row), where, added, size, more);
     return tr;
+  }
+
+  /** Opens or closes a folder in place. A folder inside closes with it, and stays closed when it opens again. */
+  function toggleFolder(folder) {
+    if (open.has(folder.id)) {
+      open.delete(folder.id);
+      if (folder.sub) open.delete(folder.sub.id);
+    } else open.add(folder.id);
+    render();
+    // The rows were drawn again: the keyboard stays on the folder's own twist.
+    for (const tr of $('files-table').querySelectorAll('tr.dp-folder'))
+      if (tr.dataset.folder === folder.id) tr.querySelector('.dp-twist').focus();
   }
 
   /**
-   * A repository a dApp seeded: the folder icon, its name (a link to the
-   * repository's page, the destination a `rad:` source has on the details
-   * page), the dApp, the Radicle icon. Its `rad:` id is the row's tooltip.
+   * A folder's row: its twist and icon, its name, the dApp in Author for a
+   * dApp's folder and its previous-build folder, and the total size of what
+   * is in it for those and for Shared. No Location, no date and no menu.
+   * The whole row opens and closes it.
    */
-  function folderRow(f) {
-    const { el, placeIcon, fileIcon } = kit();
-    const tr = el('tr');
-    tr.dataset.name = f.name;
-    tr.dataset.rid = f.rid;
-    tr.dataset.author = f.author;
-    tr.dataset.realm = f.realm;
-    tr.dataset.location = 'radicle';
-    tr.dataset.test = 'files-folder-row';
-    tr.title = f.rid;
+  function folderRow(folder, depth) {
+    const { el, icon, fmtBytes, folderIcon } = kit();
+    const isOpen = open.has(folder.id);
+    const tr = el('tr', depth ? 'dp-folder dp-child dp-sub' : 'dp-folder');
+    tr.dataset.test = 'files-folder';
+    tr.dataset.folder = folder.id;
+    tr.dataset.variant = folder.variant;
+    tr.dataset.name = folder.name;
+    tr.dataset.open = String(isOpen);
     const kind = el('td', 'kind');
-    kind.appendChild(fileIcon('folder'));
-    const link = el('a', 'mono dp-namelink', f.name);
-    link.href = '#';
-    link.dataset.test = 'files-folder-open';
-    link.addEventListener('click', (e) => {
-      e.preventDefault();
-      openRepository(f);
-    });
-    const name = nameCell(f, link);
-    const where = el('td', 'where');
-    where.dataset.test = 'files-location-cell';
-    const marks = el('span', 'dp-places');
-    marks.appendChild(placeIcon('radicle', 'On Radicle'));
-    where.appendChild(marks);
-    tr.append(kind, name, authorCell(f), where, el('td', 'dim'), el('td', 'dim num'), moreCell(f));
+    const twist = el('button', 'dp-twist');
+    twist.type = 'button';
+    twist.dataset.test = 'files-folder-twist';
+    twist.setAttribute('aria-expanded', String(isOpen));
+    twist.setAttribute('aria-label', `${isOpen ? 'Close' : 'Open'} ${folder.name}`);
+    twist.appendChild(icon('twist'));
+    kind.append(twist, folderIcon(folder.variant));
+    const name = nameCell(folder, el('span', 'dp-fname', folder.name));
+    const author = folder.author ? authorCell({ author: folder.author, realm: folder.realm }) : el('td');
+    const size = el('td', 'dim num', folder.size === null ? '' : fmtBytes(folder.size));
+    size.dataset.test = 'files-folder-size';
+    tr.append(kind, name, author, el('td', 'where'), el('td', 'dim'), size, el('td', 'more'));
+    tr.addEventListener('click', () => toggleFolder(folder));
     return tr;
   }
 
-  /** A private file of a previous build (§8.11): its name, whose it was, and Export and Delete only. */
-  function heldRow(f) {
-    const { el, fmtBytes, button } = kit();
-    const tr = el('tr');
-    tr.dataset.test = 'files-held-row';
-    const a = authorOf(f.owner);
-    const target = { realm: f.realm, owner: f.owner, id: f.id };
-    const ctl = el('td', 'acts');
-    ctl.append(
-      button({
-        text: 'Export',
-        iconName: 'export',
-        cls: 'dp-act',
-        test: 'files-held-export',
-        onClick: () => api().filesExport({ held: [target] }),
-      }),
-      button({
-        text: 'Delete',
-        cls: 'dp-act danger',
-        test: 'files-held-delete',
-        onClick: async () => {
-          if (!window.confirm(`Delete ${f.name} of the previous build? This cannot be undone.`)) return;
-          await api().filesDelete({ held: [target] });
-          refresh();
-        },
-      })
-    );
-    const who = el('td', 'dim', a.name);
-    who.title = f.owner;
-    tr.append(
-      el('td', 'mono', f.name),
-      who,
-      el('td', 'dim', f.type || ''),
-      el('td', 'dim', fmtDay(f.ctime)),
-      el('td', 'dim num', fmtBytes(f.size)),
-      ctl
-    );
+  /** The one line of an open folder with nothing in it: a node that is not running says so. */
+  function noteRow(text, depth) {
+    const { el } = kit();
+    const tr = el('tr', depth === 2 ? 'dp-child dp-child2 dp-foldernote' : 'dp-child dp-foldernote');
+    tr.dataset.test = 'files-folder-note';
+    tr.appendChild(el('td', 'kind'));
+    const line = el('td', 'dim', text);
+    line.colSpan = COLUMNS.length + 1;
+    tr.appendChild(line);
     return tr;
+  }
+
+  /** What an open folder shows beneath its row: its entries, or its one line. */
+  function insideOf(folder, depth, publishToSwarm) {
+    const list = view().sortRows(folder.rows, sort, who());
+    if (list.length) return list.map((row) => entryRow(row, { depth, publishToSwarm }));
+    // A dApp's folder that holds only what a previous build left has that folder and no line.
+    if (folder.sub) return [];
+    return [noteRow(folder.note || (folder.variant === 'shared' ? 'No files yet' : 'Empty'), depth)];
+  }
+
+  /** The folders, each followed by what it shows while it is open. */
+  function treeRows(rows) {
+    const out = [];
+    const nameOf = (key) => view().authorOf(key, who()).name;
+    for (const folder of view().foldersOf(rows, { nameOf })) {
+      out.push(folderRow(folder, 0));
+      if (!open.has(folder.id)) continue;
+      out.push(...insideOf(folder, 1, rows.publishTo.swarm));
+      if (!folder.sub) continue;
+      out.push(folderRow(folder.sub, 1));
+      if (open.has(folder.sub.id)) out.push(...insideOf(folder.sub, 2, rows.publishTo.swarm));
+    }
+    return out;
   }
 
   function render() {
     const { closeMenu, menuOpenIn } = kit();
-    const shown = visibleItems();
+    const rows = rowsNow();
+    const flat = isFlat();
     const table = $('files-table');
     // A row's open menu goes with the rows it was drawn in.
     if (menuOpenIn(table)) closeMenu();
+    const drawn = flat
+      ? flatRows(rows).map((row) => entryRow(row, { publishToSwarm: rows.publishTo.swarm }))
+      : treeRows(rows);
+    table.classList.toggle('dp-tree', !flat);
+    table.dataset.view = flat ? 'flat' : 'folders';
     table.querySelector('thead').replaceChildren(headRow());
-    table.querySelector('tbody').replaceChildren(...shown.map((f) => (f.folder ? folderRow(f) : fileRow(f))));
-    table.classList.toggle('hidden', shown.length === 0);
-    $('files-empty').classList.toggle('hidden', shown.length > 0);
-    $('files-empty-text').textContent = items.length + folders.length ? 'No file matches' : 'No files yet';
+    table.querySelector('tbody').replaceChildren(...drawn);
+    // The folders are always there; only the flat list can come up empty.
+    table.classList.toggle('hidden', drawn.length === 0);
+    $('files-empty').classList.toggle('hidden', drawn.length > 0);
+  }
 
-    const heldShown = held.filter((f) => !authorFilter || f.owner === authorFilter);
-    $('held-table').querySelector('tbody').replaceChildren(...heldShown.map(heldRow));
-    $('held-section').classList.toggle('hidden', heldShown.length === 0);
+  /**
+   * Whether a file carries a verified Swarm record the node has not been
+   * asked about: the host just published the file (Publish to Swarm, from
+   * this page), after the node last answered. Each record is counted once.
+   */
+  function newSwarmRecord() {
+    const pinned = new Set(
+      ((nodes?.folders || []).find((f) => f.provider === 'swarm')?.entries || []).map((e) => e.ref)
+    );
+    let found = false;
+    for (const f of items) {
+      const record = f.publications?.swarm;
+      const ref = record?.verified ? view().refOf(record.ref) : null;
+      if (!ref || recordsAsked.has(ref)) continue;
+      recordsAsked.add(ref);
+      if (!pinned.has(ref)) found = true;
+    }
+    return found;
   }
 
   async function loadFiles() {
     const { el, fmtBytes, plural, devTag } = kit();
     const [r, list] = await Promise.all([api().filesList(), api().dappsList().catch(() => [])]);
     dapps = new Map((list || []).map((d) => [d.key, d]));
-    renderIdentity(r);
+    renderNotice(r);
     items = r.items;
-    folders = (r.repos || []).map(folderOf);
     held = r.held;
+    goneFiles = r.gone || {};
+    // The page's first look asked the nodes already; after that, a publish
+    // the host recorded since their last answer has them asked once more.
+    if (newSwarmRecord() && loaded) askNodes();
     $('add-files').disabled = !r.ok;
-    // The line counts files; a folder is a repository Radicle keeps, not the pool.
+    // The line counts the pool's files; what a node holds counts toward no figure.
     const u = r.summary;
     $('pool-usage').textContent =
       `${plural(u.poolCount, 'file')} · ${fmtBytes(u.poolUsed)} of ${fmtBytes(u.poolCap)}`;
@@ -658,72 +604,122 @@
         devTag(),
         el('span', 'dp-dev-figures', `${plural(dev.poolCount, 'file')} · ${fmtBytes(dev.poolUsed)}`)
       );
+    loaded = true;
     ensureFilter();
     paintFilter();
     render();
   }
 
-  /** Delete in a file's menu: the confirm, then main deletes the one file. */
-  async function confirmDelete(f) {
-    const shared = f.visibility === 'shared';
-    if (
-      !window.confirm(
-        `Delete ${f.name}? This cannot be undone.${shared ? ' dApps reading a shared file will see it disappear.' : ''}`
-      )
-    )
-      return;
-    await api().filesDelete({ items: [targetOf(f)] });
+  /**
+   * Asks the user's nodes what they hold now (§10.5, **Asking the nodes**).
+   * One question is out at a time. The table is drawn again only when the
+   * answer differs from the last, so a menu open on a row stays open.
+   */
+  function askNodes() {
+    if (nodesAsk) return nodesAsk;
+    nodesAsk = api()
+      .filesNodes()
+      .catch(() => null)
+      .then((r) => {
+        nodesAsk = null;
+        if (!r || !Array.isArray(r.folders)) return;
+        const same = JSON.stringify(r) === JSON.stringify(nodes);
+        nodes = r;
+        if (!loaded || same) return;
+        paintFilter();
+        render();
+      });
+    return nodesAsk;
+  }
+
+  /** After an action here changed what a node holds: an answer asked for before it is not waited on. */
+  async function askNodesAgain() {
+    if (nodesAsk) await nodesAsk;
+    await askNodes();
+  }
+
+  /**
+   * Delete on a file: the confirm, then main deletes the one file. It goes
+   * from Files and from nowhere else: a copy the Swarm node holds stays
+   * listed in the Swarm folder.
+   */
+  async function confirmDelete(row) {
+    const notes = [
+      row.visibility === 'shared' ? ' dApps reading a shared file will see it disappear.' : '',
+      row.tied ? ' The copy on your Swarm node stays.' : '',
+    ];
+    if (!window.confirm(`Delete ${row.name}? This cannot be undone.${notes.join('')}`)) return;
+    await api().filesDelete({ items: [targetOf(row)] });
     refresh();
   }
 
-  /** Open, and a folder's name: the repository's page, in a new tab. */
-  function openRepository(f) {
-    api().openInNewTab(f.rid);
+  /** Delete on a file of a previous build. */
+  async function confirmDeleteHeld(row) {
+    if (!window.confirm(`Delete ${row.name} of the previous build? This cannot be undone.`)) return;
+    await api().filesDelete({ held: [heldTarget(row)] });
+    refresh();
   }
 
-  /** Copy in a folder's menu: its `rad:` id, as text; the row's button shows a check for a moment. */
-  async function copyRepositoryId(f) {
-    const r = await api().copyText(f.rid).catch(() => null);
+  /** Open, and a repository's name: the repository's page, in a new tab. */
+  function openRepository(row) {
+    api().openInNewTab(row.rid);
+  }
+
+  /** Copy on a node entry: its `bzz://` address or its `rad:` id, as text; the row's button shows a check for a moment. */
+  async function copyAddress(row, text) {
+    const r = await api().copyText(text).catch(() => null);
     if (!r?.success) {
-      window.alert('The repository’s id could not be put on the clipboard.');
+      window.alert(
+        row.kind === 'repo'
+          ? 'The repository’s id could not be put on the clipboard.'
+          : 'The address could not be put on the clipboard.'
+      );
       return;
     }
-    showCopied(f);
+    showCopied(row);
   }
 
   /**
-   * Delete in a folder's menu: the node unseeds the repository, as
-   * Unseed on the dApp's details page does (the same call in main).
+   * Delete on a node entry: it leaves the node and nothing else changes. A
+   * Swarm entry is unpinned (a file of it in Files stays, and loses its
+   * Location icon); a repository is unseeded, as Unseed on a details page does.
    */
-  async function confirmUnseed(f) {
-    if (!window.confirm(`Delete ${f.name}? This unseeds the repository on this node.`)) return;
-    const r = await api().dappsRadicleUnseed(f.author, f.rid).catch(() => null);
-    if (!r?.ok && !r?.refused)
-      window.alert('The repository is still seeded: Radicle could not unseed it. Is the Radicle node running?');
-    refresh();
-  }
-
-  /**
-   * Mark shared / Mark private in a row's menu: main applies it under the
-   * explorer's own rules (only a dApp's file has a mark to change; marking a
-   * file shared needs the vault unlocked, asked for in the pane) and the
-   * list is read again, so a refusal shows as the mark it left.
-   */
-  async function remark(f, visibility) {
-    if (!isDappKey(f.author) || f.visibility === visibility) return;
-    await api().filesSetVisibilityMany([targetOf(f)], visibility);
-    refresh();
+  async function confirmNodeDelete(row) {
+    const swarm = row.kind === 'pin';
+    const text = swarm
+      ? `Delete ${row.name}? This removes it from your Swarm node. It stays on the Swarm network until its postage runs out.`
+      : `Delete ${row.name}? This unseeds the repository on this node.`;
+    if (!window.confirm(text)) return;
+    const r = await api()
+      .filesNodeDelete(
+        swarm
+          ? { provider: 'swarm', ref: row.ref, name: row.name }
+          : { provider: 'radicle', rid: row.rid, name: row.name }
+      )
+      .catch(() => null);
+    if (!r?.ok)
+      window.alert(
+        swarm
+          ? 'It is still on your Swarm node: the node could not remove it. Is the Swarm node running?'
+          : 'The repository is still seeded: Radicle could not unseed it. Is the Radicle node running?'
+      );
+    await askNodesAgain();
   }
 
   /** What a refused or failed row action says; nothing for a dismissed unlock, which the pane already showed. */
-  function refusalText(r, what) {
+  function refusalText(r, what, row) {
     if (!r) return `${what} failed.`;
     if (r.refused === 'locked' || r.refused === 'no_identity') return '';
     if (r.refused === 'private_window') return 'Publishing is unavailable in private windows.';
     if (r.refused === 'clipboard_unavailable')
       return 'This file could not be put on the clipboard. Use Export instead.';
-    if (r.missing) return 'That file is no longer in your files.';
-    return `${what} failed${r.error?.message ? `: ${r.error.message}` : '.'}`;
+    if (r.refused === 'development') return 'A file of the development realm is not copied to Shared.';
+    if (r.missing)
+      return row?.kind === 'pin'
+        ? 'Your Swarm node did not give that file.'
+        : 'That file is no longer in your files.';
+    const why = r.error?.data?.reason || r.error?.message;
+    return `${what} failed${why ? `: ${why}` : '.'}`;
   }
 
   /**
@@ -731,49 +727,76 @@
    * names it; freedom://publish opens with the file chosen there, and
    * nothing is uploaded until Publish is pressed on that page.
    */
-  async function publishToSwarm(f) {
-    const r = await api().filesStagePublish(targetOf(f)).catch(() => null);
+  async function publishToSwarm(row) {
+    const r = await api().filesStagePublish(targetOf(row)).catch(() => null);
     if (r?.ok && r.id) {
       api().openInNewTab(`freedom://publish/staged/${r.id}`);
       return;
     }
-    const text = refusalText(r, 'Publish to Swarm');
+    const text = refusalText(r, 'Publish to Swarm', row);
     if (text) window.alert(text);
     refresh();
   }
 
   /** Copy: main puts the file itself on the system clipboard; the row's button shows a check for a moment. */
-  async function copyFile(f) {
-    const r = await api().filesCopy(targetOf(f)).catch(() => null);
+  async function copyFile(row) {
+    const r = await api().filesCopy(targetOf(row)).catch(() => null);
     if (!r?.ok) {
-      const text = refusalText(r, 'Copy');
+      const text = refusalText(r, 'Copy', row);
       if (text) window.alert(text);
       return;
     }
-    showCopied(f);
+    showCopied(row);
+  }
+
+  /**
+   * Copy to Shared: main adds a copy to Shared with the user as its author,
+   * as Add would, and leaves the original as it is. A dApp's private file
+   * and a file of a previous build need the vault unlocked, asked for in the
+   * pane; the one file a Swarm entry is, is read from the node. The row's
+   * button shows a check for a moment.
+   */
+  async function copyToShared(row) {
+    const target =
+      row.kind === 'held'
+        ? { from: 'held', ...heldTarget(row) }
+        : row.kind === 'pin'
+          ? { from: 'swarm', ref: row.ref }
+          : { from: 'file', ...targetOf(row) };
+    const r = await api().filesCopyToShared(target).catch(() => null);
+    if (!r?.ok) {
+      const text = refusalText(r, 'Copy to Shared', row);
+      if (text) window.alert(text);
+      return;
+    }
+    showCopied(row);
+    refresh();
   }
 
   /** The row's menu button shows a check for a moment. */
-  function showCopied(f) {
-    copiedKey = keyOf(f);
+  function showCopied(row) {
+    copiedId = row.id;
     clearTimeout(copiedTimer);
     // The check goes back to the dots in place: a menu opened meanwhile stays open.
     copiedTimer = setTimeout(() => {
-      copiedKey = null;
+      copiedId = null;
       for (const b of document.querySelectorAll('#files-table .dp-morebtn.done'))
         paintMore(b, b.closest('tr').dataset.name, false);
     }, 1200);
     render();
   }
 
-  /** Export asks which files: all of them, or the ones shown when a filter or the search is on. Folders are not exported. */
+  /**
+   * Export asks which files: all of them, or the ones shown when a filter or
+   * the search is on. Only Files entries are exported: never what a node holds.
+   */
   function exportFiles() {
     const { showMenu, plural } = kit();
-    const shown = visibleItems().filter((f) => !f.folder);
+    if (!items.length) return;
+    const shown = isFlat() ? flatRows(rowsNow()).filter((row) => row.kind === 'file') : [];
     const choices = [{ value: 'all', label: `All ${plural(items.length, 'file')}` }];
     if (shown.length && shown.length !== items.length)
       choices.push({ value: 'shown', label: `The ${plural(shown.length, 'file')} shown` });
-    if (!items.length) return;
     showMenu(
       $('export-root'),
       $('export-files'),
@@ -798,9 +821,30 @@
     return on || none;
   }
 
+  /**
+   * Reads Files again. The nodes are asked the first time, and after that
+   * only when the page regains focus or acts on one: until then the folders
+   * of the nodes are drawn from their last answer.
+   */
   async function refresh() {
-    if (await sealed()) return;
+    if (await sealed()) {
+      nodes = null;
+      loaded = false;
+      recordsAsked.clear();
+      return;
+    }
+    if (!nodes) {
+      // A node on this machine answers at once; the files do not wait for one that is slow.
+      const answered = askNodes();
+      await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, 400))]);
+    }
     await loadFiles();
+  }
+
+  /** The page is looked at again: the nodes are asked what they hold now. */
+  function regainedFocus() {
+    if (!loaded || $('explorer').classList.contains('hidden')) return;
+    askNodes();
   }
 
   function wire() {
@@ -827,6 +871,10 @@
       refresh();
     });
     if (api().onDappsChanged) api().onDappsChanged(() => refresh());
+    window.addEventListener('focus', regainedFocus);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') regainedFocus();
+    });
     // The page's tab is reused for another dApp's link: a new fragment, no load.
     window.addEventListener('hashchange', () => {
       readHashFilter();

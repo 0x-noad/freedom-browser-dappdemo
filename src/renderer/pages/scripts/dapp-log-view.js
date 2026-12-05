@@ -67,6 +67,8 @@
     'file-remarked',
     'file-published',
     'file-copied',
+    'file-copied-to-shared',
+    'node-entry-deleted',
     'data-exported',
     'dev-wiped',
   ]);
@@ -411,6 +413,18 @@
         return [`Published ${file}`, ...from, ` to ${providerName(d.provider || 'swarm')}`];
       case 'file-copied':
         return [`Copied ${file}`, ...from, fileFacts(d)];
+      // freedom://files, Copy to Shared: from a dApp's private file, from what
+      // a previous build left, or from the one file a Swarm entry is.
+      case 'file-copied-to-shared':
+        if (d.from === 'swarm') return [`Copied ${file} from Swarm to Shared`];
+        return [
+          `Copied ${file}`,
+          ...from,
+          `${d.from === 'previous-build' ? ' (previous build)' : ''} to Shared`,
+        ];
+      // freedom://files, Delete on what a node holds: a pin, a seeded repository.
+      case 'node-entry-deleted':
+        return [`Deleted ${d.name || 'an entry'} from the ${providerName(d.provider)} node`];
       case 'provider-control':
         return [
           `${CONTROL_DONE[d.action] || `Used ${d.action} on`} ${d.target || 'an item'} (${providerName(d.provider)}) for `,

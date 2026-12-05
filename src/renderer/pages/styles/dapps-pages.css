@@ -1809,20 +1809,168 @@ td[data-who='agent'] .dp-mini.glyph {
 .dp-place .dp-spec-icon[data-icon='radicle'] {
   margin: 2.5px;
 }
-.dp-place[data-place='private'] {
-  color: var(--dapp-state-blue);
-}
-.dp-place[data-place='files'] {
-  color: var(--dapp-provider-files);
-}
 .dp-place[data-place='swarm'] {
   color: var(--dapp-provider-swarm);
 }
 .dp-place[data-place='radicle'] {
   color: var(--dapp-provider-radicle);
 }
-.dp-held {
-  margin-top: 28px;
+/* The place's node is not running: the icon is the host's own record of it. */
+.dp-place.off {
+  opacity: 0.35;
+}
+
+/* ---- freedom://files, its folders (SPEC §10.5): the table's top level is
+        folders that open in place, their entries one step in. ---- */
+#files-table.dp-tree th.kind,
+#files-table.dp-tree td.kind {
+  width: 64px;
+  white-space: nowrap;
+}
+.dp-folder {
+  cursor: pointer;
+}
+.dp-folder:hover td {
+  background: color-mix(in srgb, var(--bg-card-hover) 45%, transparent);
+}
+/* A folder's twist: it points right, and down once the folder is open. */
+.dp-twist {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  margin-right: 8px;
+  display: inline-flex;
+  vertical-align: middle;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.dp-twist svg {
+  width: 14px;
+  height: 14px;
+}
+.dp-twist:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.dp-folder[data-open='true'] .dp-twist svg {
+  transform: rotate(90deg);
+}
+.dp-fname {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+/* What is inside a folder: its icon and its name one step in, on a ground of its own. */
+.dp-child td.kind .dp-ficon {
+  margin-left: 44px;
+}
+.dp-child td.name {
+  padding-left: 34px;
+}
+.dp-child td {
+  background: color-mix(in srgb, var(--bg) 38%, transparent);
+}
+/* The one line of an open folder with nothing in it. */
+.dp-foldernote td:last-child {
+  padding-left: 34px;
+}
+.dp-child2.dp-foldernote td:last-child {
+  padding-left: 56px;
+}
+/* A provider's folder: the folder in the provider's colour, the provider's
+   own icon over its lower right corner on a plate of the page's ground. */
+.dp-pfolder {
+  position: relative;
+}
+.dp-pfolder[data-folder='swarm'] {
+  color: var(--dapp-provider-swarm);
+}
+.dp-pfolder[data-folder='radicle'] {
+  color: var(--dapp-provider-radicle);
+}
+.dp-fbadge {
+  position: absolute;
+  right: -6px;
+  bottom: -5px;
+  width: 13px;
+  height: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elev);
+  border-radius: 4px;
+}
+.dp-fbadge .dp-spec-icon {
+  height: 9px;
+}
+.dp-fbadge .dp-spec-icon[data-icon='radicle'] {
+  height: 8px;
+}
+/* A dApp's folder: the folder filled in, a padlock in outline over its corner. */
+.dp-pfolder[data-folder='private'] {
+  color: var(--dapp-provider-files);
+}
+.dp-pfolder[data-folder='private'] .dp-fbadge,
+.dp-pfolder[data-folder='held'] .dp-fbadge {
+  right: -7px;
+  bottom: -6px;
+  width: 15px;
+  height: 15px;
+}
+.dp-ficon[data-kind='folder'] .dp-fbadge svg.dp-flock {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  color: var(--dapp-state-blue);
+}
+/* What a previous build left: the dApp's folder in grey, the padlock's outline a darker grey. */
+.dp-pfolder[data-folder='held'] {
+  color: var(--text-muted);
+}
+.dp-ficon[data-kind='folder'].dp-pfolder[data-folder='held'] .dp-fbadge svg.dp-flock {
+  /* theme-literal: black only darkens the muted grey, so the shade is darker than it on either palette */
+  color: color-mix(in srgb, var(--text-muted) 62%, #000);
+}
+/* The folder inside a dApp's folder, and what is inside it a second step in. */
+.dp-folder.dp-sub td.kind .dp-twist {
+  margin-left: 22px;
+}
+.dp-folder.dp-sub td.kind .dp-ficon {
+  margin-left: 0;
+}
+.dp-child.dp-child2 td.kind .dp-ficon {
+  margin-left: 66px;
+}
+.dp-child.dp-child2 td.name {
+  padding-left: 56px;
+}
+/* Muted words after a name: a held file's "previous build" in the flat list. */
+.dp-ftag {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+/* A repository: a folder in Radicle's colour. */
+.dp-ficon.dp-repo[data-kind='folder'] {
+  color: var(--dapp-provider-radicle);
+}
+/* An author that is no added dApp: a removed one is a grey bin on a grey
+   ground, a site never added a darker grey question mark on it. */
+.dp-mini.gone,
+.dp-mini.unknown {
+  color: var(--text-muted);
+  background: var(--bg-raised);
+}
+.dp-mini.unknown {
+  /* theme-literal: black only darkens the muted grey, so the shade is darker than it on either palette */
+  color: color-mix(in srgb, var(--text-muted) 62%, #000);
+}
+.dp-mini.gone svg,
+.dp-mini.unknown svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* ---- the session log and a dApp's activity log (SPEC §6.12, §10.2, §10.4, §10.9),

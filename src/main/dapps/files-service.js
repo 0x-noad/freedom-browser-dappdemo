@@ -44,8 +44,6 @@ const LIMITS = Object.freeze({
 
 const REALMS = ['web', 'dev'];
 const MARKS = ['shared', 'private'];
-// Authors that are not dapps: their files are always shared (§8.1).
-const SPECIAL_AUTHORS = new Set(['user', 'agent']);
 // A MIME pattern in a query (§4): an exact type or a one-family wildcard;
 // `*/*` is refused by the query rule, not here.
 const MIME_PATTERN_RE = /^[a-z0-9!#$&^_.+-]+\/([a-z0-9!#$&^_.+-]+|\*)$/i;
@@ -740,15 +738,6 @@ class FilesService extends EventEmitter {
     return true;
   }
 
-  /** The user may re-mark a dapp's file; `user` and `agent` files are always shared (§8.1). */
-  userSetVisibility(realm, author, name, visibility) {
-    this.requireVisibility(visibility);
-    const entry = this.entryOf(realm, author, name);
-    if (!entry || !visibility || SPECIAL_AUTHORS.has(author)) return false;
-    this.mark(realm, author, entry, visibility);
-    return true;
-  }
-
   /**
    * The user published a file from the explorer: Freedom's own publish path
    * uploaded the bytes it read from the pool, so the record is a verified
@@ -806,6 +795,36 @@ class FilesService extends EventEmitter {
       }
       if (this.entryOf('web', 'user', name)) throw E.conflict('exists');
       return this.addSpecial('user', name, sniff(data) || guessTypeFromName(name), data);
+    });
+  }
+
+  /**
+   * **Copy to Shared** (SPEC.md §10.5, providers/files.md §9.3): a new file in
+   * Shared with author `user`, as **Add** would add it, under the name given
+   * (a name the user's files already have gains a numeric suffix), the
+   * per-file cap and the pool cap. `type` is the copy's when the bytes bear
+   * it out (a stored file's own; the content type a node gave); otherwise it
+   * is settled as **Add** settles it. `publication`, `{ provider, ref }`, is
+   * written on the copy as a verified record: the host read these bytes from
+   * that reference itself. The development pool is closed to it (§8.1).
+   */
+  userAddCopy({ name, type, data, publication = null } = {}) {
+    return this.serial(async () => {
+      const clean = typeof name === 'string' ? name.normalize('NFC') : '';
+      if (!isValidFileName(clean)) throw E.invalidParams('invalid_name');
+      if (!Buffer.isBuffer(data)) throw E.invalidParams('invalid_params');
+      const declared = typeof type === 'string' && type ? checkDeclaredType(type, data) : null;
+      const settled = declared?.ok ? declared.type : sniff(data) || guessTypeFromName(clean);
+      const free = freeName(this.load('web').authors.user || {}, clean);
+      const entry = await this.addSpecial('user', free, settled, data);
+      const spec =
+        publication && Object.hasOwn(PUBLICATION_PROVIDERS, publication.provider)
+          ? PUBLICATION_PROVIDERS[publication.provider]
+          : null;
+      if (!spec || !spec.isRef(publication.ref)) return entry;
+      const stored = this.entryOf('web', 'user', free);
+      this.publish('web', 'user', stored, publication.provider, spec.normalise(publication.ref), true);
+      return publicEntry(stored, 'user');
     });
   }
 

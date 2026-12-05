@@ -135,6 +135,166 @@ async function resetBudgets(electronApp) {
 }
 
 /** The fixture page's result rows: `{ name, result, detail }`. */
+/**
+ * Stands in for the user's two nodes in the main process, for
+ * freedom://files: every answer a node would give comes from here, and no
+ * node is asked for anything.
+ *
+ * `swarm` is the Swarm node: null for one that is not running, else
+ * `{ pins, unpinFails }`. A pin is a publish the host made, `{ ref, name,
+ * type ('file' | 'directory'), origin, size, text, contentType }`, which is
+ * written to the profile's own publish history once; or one put on the node
+ * outside the host, `{ ref, outside: true, files, text }`, where `files` is
+ * what its manifest lists (none: it reads as no manifest).
+ *
+ * `radicle` is the Radicle node: null for one that is not running, else
+ * `{ repos: [{ rid, name }], unseedFails }`.
+ *
+ * Called again, it replaces what the nodes hold. What was asked of them is
+ * kept in main as `globalThis.__nodes`: `listings`, `unpinned`, `downloads`
+ * and `unseeded`.
+ */
+async function standInNodes(electronApp, { swarm = null, radicle = null } = {}) {
+  await electronApp.evaluate(
+    (_electron, now) => {
+      const req = process.mainModule.require;
+      const at = (rel) => req('path').join(process.cwd(), rel);
+      const nodes = (globalThis.__nodes ||= {
+        listings: { swarm: 0, radicle: 0 },
+        unpinned: [],
+        downloads: [],
+        unseeded: [],
+        wired: false,
+      });
+      nodes.swarm = now.swarm;
+      nodes.radicle = now.radicle;
+      const history = req(at('src/main/swarm/publish-history.js'));
+      const recorded = new Set(history.getEntries().map((e) => e.reference));
+      for (const pin of now.swarm?.pins || []) {
+        if (pin.outside || recorded.has(pin.ref)) continue;
+        history.addEntry({
+          type: pin.type || 'file',
+          name: pin.name,
+          status: 'completed',
+          reference: pin.ref,
+          origin: pin.origin || 'freedom://publish',
+          bytesSize:
+            pin.size ?? (typeof pin.text === 'string' ? Buffer.byteLength(pin.text) : null),
+        });
+      }
+      if (nodes.wired) return;
+      nodes.wired = true;
+      const down = (which) => {
+        throw new Error(`the stood-in ${which} node is not running`);
+      };
+      const pins = () => (nodes.swarm ? nodes.swarm.pins : down('Swarm'));
+      const pinOf = (ref) => pins().find((p) => p.ref === String(ref));
+      const bee = req(at('src/main/swarm/swarm-service.js')).getBee();
+      bee.pin.getAll = async () => {
+        nodes.listings.swarm++;
+        return pins().map((p) => ({ toHex: () => p.ref }));
+      };
+      bee.pin.remove = async (ref) => {
+        const held = pins();
+        nodes.unpinned.push(String(ref));
+        if (nodes.swarm.unpinFails) throw new Error('the stood-in Swarm node keeps its pins');
+        nodes.swarm.pins = held.filter((p) => p.ref !== String(ref));
+      };
+      bee.file.download = async (ref) => {
+        const pin = pinOf(ref);
+        nodes.downloads.push(String(ref));
+        if (!pin || typeof pin.text !== 'string')
+          throw new Error('the stood-in Swarm node has no such file');
+        return {
+          name: pin.name || pin.files?.[0] || '',
+          contentType: pin.contentType || 'text/plain',
+          data: { toUint8Array: () => new Uint8Array(Buffer.from(pin.text)) },
+        };
+      };
+      req(at('node_modules/@ethersphere/bee-js')).MantarayNode.unmarshal = async (_bee, ref) => {
+        const pin = pinOf(ref);
+        if (!pin?.files) throw new Error('not a manifest');
+        return {
+          loadRecursively: async () => {},
+          collect: () => pin.files.map((f) => ({ fullPathString: f })),
+        };
+      };
+      const manager = req(at('src/main/radicle-manager.js'));
+      const unseed = (rid) => {
+        if (!nodes.radicle || nodes.radicle.unseedFails) return false;
+        nodes.radicle.repos = nodes.radicle.repos.filter((r) => r.rid !== rid);
+        return true;
+      };
+      manager.isDisabledForProfile = () => false;
+      manager.getCurrentStatus = () => ({
+        status: nodes.radicle ? manager.STATUS.RUNNING : manager.STATUS.STOPPED,
+      });
+      // A repository no dapp's record names is unseeded by the node itself.
+      manager.unseedRepository = async (rid) => {
+        nodes.unseeded.push(['node', rid]);
+        return { success: unseed(rid) };
+      };
+      req(at('src/main/radicle-embedded.js')).listSeededRepos = async () => {
+        nodes.listings.radicle++;
+        return nodes.radicle ? nodes.radicle.repos : down('Radicle');
+      };
+      // One a dapp seeded, through that dapp's connection, as Unseed on its details page.
+      req(at('src/main/radicle/radicle-provider-ipc.js')).executeRadicleMethod = async (
+        method,
+        params,
+        origin,
+        opts
+      ) => {
+        nodes.unseeded.push([method, params.rid, origin, Boolean(opts && opts.userDriven)]);
+        if (!unseed(params.rid)) throw new Error('Radicle node is not running');
+        return { rid: params.rid, seeded: false };
+      };
+    },
+    { swarm, radicle }
+  );
+}
+
+/** What the stood-in nodes were asked (`standInNodes`): `{ listings, unpinned, downloads, unseeded }`. */
+function nodesAsked(electronApp) {
+  return electronApp.evaluate(() => {
+    const { listings, unpinned, downloads, unseeded } = globalThis.__nodes;
+    return { listings, unpinned, downloads, unseeded };
+  });
+}
+
+/** freedom://files asks the nodes again when it is looked at again: this says so to the page. */
+async function lookAgain(page) {
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+}
+
+/**
+ * Opens folders of freedom://files, which open closed: those named by
+ * `ids` (`shared`, `swarm`, `radicle`, `dapp:<key>`, `held:<key>`), in that
+ * order, or every one, a dApp's previous-build folder too.
+ */
+async function openFolders(page, ids = null) {
+  const closed = (id) =>
+    page.locator(
+      `[data-test="files-folder"][data-open="false"]${id ? `[data-folder="${id}"]` : ''}`
+    );
+  if (ids) {
+    for (const id of ids) {
+      await expect(page.locator(`[data-test="files-folder"][data-folder="${id}"]`)).toHaveCount(1);
+      if (await closed(id).count())
+        await closed(id).locator('[data-test="files-folder-twist"]').click();
+      await expect(closed(id)).toHaveCount(0);
+    }
+    return;
+  }
+  await expect(page.locator('[data-test="files-folder"]').first()).toBeVisible();
+  // Opening a dApp's folder can show its previous-build folder, closed.
+  while (await closed().count()) {
+    const id = await closed().first().getAttribute('data-folder');
+    await closed(id).locator('[data-test="files-folder-twist"]').click();
+    await expect(closed(id)).toHaveCount(0);
+  }
+}
+
 const READ_ROWS = `
   [...document.querySelectorAll('#results tbody tr')].map((tr) => {
     const td = tr.querySelectorAll('td');
@@ -151,5 +311,9 @@ module.exports = {
   pageFor,
   addDapp,
   resetBudgets,
+  standInNodes,
+  nodesAsked,
+  lookAgain,
+  openFolders,
   READ_ROWS,
 };

@@ -14,6 +14,7 @@ const {
   evalInGuest,
   pageFor,
   addDapp,
+  openFolders,
 } = require('./dapps-helpers');
 
 test.use({ seedSettings: { dappsDeveloperRealm: true } });
@@ -160,5 +161,9 @@ test('the pane and the pages reach each view of a page whose tab is open on anot
   await expect((await rows()).first()).toContainText('of-wallet.txt');
   await front(window, a);
   await window.locator('#dapps-open-files').click();
+  // Whole, the page is its folders, which open closed.
+  const whole = await pageFor(electronApp, '/pages/files.html');
+  await expect(whole.locator('#files-table')).toHaveAttribute('data-view', 'folders');
+  await openFolders(whole);
   await expect(await rows()).toHaveCount(2);
 });

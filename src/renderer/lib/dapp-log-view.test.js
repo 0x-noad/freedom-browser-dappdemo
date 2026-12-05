@@ -436,6 +436,30 @@ describe('a line reads who, then Label: action', () => {
     );
   });
 
+  test('Files: a file copied to Shared, an entry deleted from a node (freedom://files)', () => {
+    const copied = (from, extra) => read(row('file-copied-to-shared', { name: 'journal.md', size: 13, from }, extra));
+    expect(copied('private', { dapp: NOTES })).toEqual([
+      'User',
+      'files',
+      'Files: Copied journal.md from Field Notes to Shared',
+    ]);
+    expect(copied('previous-build', { dapp: NOTES })[2]).toBe(
+      'Files: Copied journal.md from Field Notes (previous build) to Shared'
+    );
+    // The dApp is no longer added: the entry names no one.
+    expect(copied('previous-build')[2]).toBe('Files: Copied journal.md (previous build) to Shared');
+    expect(copied('swarm')[2]).toBe('Files: Copied journal.md from Swarm to Shared');
+    expect(view.rowText(row('file-copied-to-shared', {}))).toBe('Files: Copied a file to Shared');
+    expect(read(row('node-entry-deleted', { provider: 'swarm', name: 'zine.pdf' }))).toEqual([
+      'User',
+      'files',
+      'Files: Deleted zine.pdf from the Swarm node',
+    ]);
+    expect(view.rowText(row('node-entry-deleted', { provider: 'radicle', name: 'rad:z1' }))).toBe(
+      'Files: Deleted rad:z1 from the Radicle node'
+    );
+  });
+
   test('Files: data exported, development data wiped', () => {
     const exported = (what, dapp) => read(row('data-exported', { what }, dapp ? { dapp } : {}));
     expect(exported('dapp', NOTES)).toEqual(['User', 'files', 'Files: Exported the data of Field Notes']);

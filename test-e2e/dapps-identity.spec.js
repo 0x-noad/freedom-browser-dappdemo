@@ -9,7 +9,7 @@
 
 const { test, expect } = require('./fixtures');
 const { start } = require('../test-dapps/serve');
-const { allowRealHttp, navigate, waitForGuest, evalInGuest, pageFor } = require('./dapps-helpers');
+const { allowRealHttp, navigate, waitForGuest, evalInGuest, pageFor, openFolders } = require('./dapps-helpers');
 
 let server;
 let port;
@@ -305,24 +305,41 @@ test.describe('with an identity vault', () => {
     await expect(unlock).toBeHidden();
     await navigate(window, 'freedom://files');
     const page = await pageFor(electronApp, '/pages/files.html');
+    // A private file is in its dApp's folder, which opens closed.
     const fileRows = page.locator('[data-test="files-row"]');
+    await expect(page.locator('[data-test="files-folder"]').first()).toBeVisible();
+    await expect(fileRows).toHaveCount(0);
+    await openFolders(page);
     await expect(fileRows).toHaveCount(1);
     await expect(page.locator('[data-test="files-identity-notice"]')).toBeHidden();
-    // Sharing it widens, so it asks for the unlock; dismissed, the mark stays.
-    // The mark change is in the row's own menu, and is the one that applies.
-    await expect(page.locator('[data-test="files-make-shared"]')).toHaveCount(0);
+    // No mark is changed on this page. A file of the development realm is
+    // not copied to Shared either: its menu is Copy and Delete.
+    for (const gone of ['[data-test="files-make-shared"]', '[data-test="files-row-mark"]'])
+      await expect(page.locator(gone)).toHaveCount(0);
     await fileRows.first().locator('[data-test="files-more"]').click();
-    const markItem = page.locator('.dp-menu [data-test="files-row-mark"]');
-    await expect(markItem).toHaveText('Mark shared');
-    await expect(markItem).toBeEnabled();
-    await markItem.click();
+    await expect(page.locator('.dp-menu .dp-menu-i')).toHaveText(['Copy', 'Delete']);
+    await page.keyboard.press('Escape');
+    // Copy to Shared widens who reads a private file, so it asks for the
+    // unlock before it reads anything; dismissed, nothing is copied.
+    const lockedCopy = page.evaluate(() =>
+      window.freedomAPI.filesCopyToShared({ from: 'file', realm: 'web', author: 'notes.eth', name: 'p.txt' })
+    );
     await expect(unlock).toBeVisible({ timeout: 10000 });
     await window.locator('#dapp-sheet-reject').click();
     await expect(unlock).toBeHidden();
+    expect(await lockedCopy).toEqual({ ok: false, refused: 'locked' });
+    // Of the development realm, it is refused before anything is asked.
+    expect(
+      await page.evaluate(
+        (k) => window.freedomAPI.filesCopyToShared({ from: 'file', realm: 'dev', author: k, name: 'p.txt' }),
+        `dev:files:${port}`
+      )
+    ).toEqual({ ok: false, refused: 'development' });
+    await expect(unlock).toBeHidden();
+    await expect(fileRows).toHaveCount(1);
     await expect(fileRows.first()).toHaveAttribute('data-visibility', 'private');
-    await expect(
-      fileRows.first().locator('[data-test="files-location-cell"] .dp-place[data-place="private"]')
-    ).toHaveAttribute('aria-label', 'Private');
+    // Location is the node that holds a file: a file in Files alone has no icon.
+    await expect(fileRows.first().locator('[data-test="files-location-cell"] .dp-place')).toHaveCount(0);
     // Locked but unsealed, a private file can be staged for freedom://publish
     // as it can be exported; the staged copy is discarded here, unpublished.
     const stagedAnswer = await page.evaluate(

@@ -16,6 +16,7 @@ granted access on one consent sheet in the Dapps sidebar pane.
 | Files provider (`dapp-files/`: one encrypted pool, files marked shared or private)          | `src/main/dapps/files-service.js`, `files-worker.js`, `cid.js`, `mime-sniff.js`, `file-names.js`                                                                             |
 | Decrypted exports with an `index.json`                                                      | `src/main/dapps/dapp-export.js`                                                                                                                                              |
 | Plaintext copies a file's row asks for (staged for `freedom://publish`, on the clipboard)      | `src/main/dapps/plain-copies.js`, `file-clipboard.js`; the staged publish in `src/main/swarm/publish-service.js`                                                             |
+| What the user's Swarm and Radicle nodes hold now, for `freedom://files`                        | `src/main/dapps/node-entries.js`; the page's model in `src/renderer/pages/scripts/files-view.js`                                                                             |
 | Prompts drawn by the chrome, one per window                                                | `src/main/dapps/prompt-broker.js`, `src/renderer/lib/dapps-ui.js`; the sheet's parts in `dapps-sheet.js`; what a per-call prompt says of a call in `dapps-percall.js`         |
 | The release a manifest's `minSpecVersion` needs                                            | `src/main/dapps/host-releases.js`                                                                                                                                            |
 | The state of a tab and of a dapp away from its tab (six colours, thirteen states)          | `src/main/dapps/dapp-state.js` (pure; `core.js` gathers the facts)                                                                                                           |
@@ -1351,6 +1352,81 @@ the log):
   fewest-rows rule is gone. A method with no entry takes its capability's
   entry marked `fallback`. A standing note's id is the registry's `noteId`.
 
+## After the spec's S26 (2026-12-04): folders and node entries on freedom://files
+
+`freedom://files` is the spec's §10.5 as P105 has it (providers/files.md
+§9.3, providers/swarm.md §9.4, providers/radicle.md §9.3): folders, and in
+them the files of the pool and what the user's two nodes hold now.
+
+- **Folders.** Shared (every shared file), one for each node provider
+  (Swarm, Radicle), then one for each dApp that holds a private file, by
+  name. A dApp's folder ends with its previous build's folder,
+  "<dApp> (previous build)", for files a signing-key change set aside; the
+  separate list beneath the table is gone, and so is the note about files of
+  a previous identity (the user's ruling: they are no longer shown here).
+  Every folder is closed when the page opens. A search or a choice in the
+  Filter puts one flat list in place of the folders; a heading sorts inside
+  each folder. The page changes no file's mark: the Mark items are gone.
+- **Node entries.** `src/main/dapps/node-entries.js` asks the nodes when the
+  page asks (`dapps:files-nodes`: when it opens, when it regains focus, and
+  once more when Files gains a verified Swarm record the last answer did not
+  have, so a publish made from the page shows without a change of focus),
+  never on a timer, and keeps nothing of the answer. Swarm: the node's pins
+  that are a file or a folder of files. A pin the publish history knows is
+  told by the history's type, named and dated by its first publish, and its
+  author is who published it (a dApp's key, `freedom://publish` the user,
+  `freedom://agent` the Agent); later publishers are the tooltip's "Also:"
+  line. A pin the history does not know is read once as a manifest (one
+  file, a folder, or neither: not listed) and is the user's, "Added outside
+  Freedom"; a root that did not read is tried again after five minutes.
+  Chunks, single-owner chunks and feed updates are not listed. Radicle:
+  every repository the node seeds, by its name where the node has one, else
+  its RID (the user's ruling; the spec says the RID); its author is the dApp
+  whose seed record names it, else the user.
+- **Authors.** `User`, `Agent`, or the word `dApp` with the dApp's icon as a
+  link to its details page. A removed dApp keeps the word with a grey bin
+  and "<name> (removed)": `dapps-store.js` keeps `{ name, removedAt }` under
+  `removed` when an added dApp is removed, until it is added again. A site
+  that published and was never added reads `dApp` with a grey question mark
+  and "<address> (not added)" (the user's ruling). The publish history is
+  the only record of who published: cleared, Freedom's own pins read as the
+  user's, added outside Freedom.
+- **Location** shows the node that holds an entry now. A file in Files has
+  the Swarm icon while the node pins the reference of its verified record
+  (a dApp-reported record ties nothing); while the node does not run the
+  icon stays, dimmed, with "Swarm node is not running". A node that does not
+  run, or whose provider is switched off, has its folder with that one line.
+- **Menus.** Shared file: Publish to Swarm (only while the Swarm node runs
+  and does not already hold the file), Copy, Delete. A dApp's private file:
+  Copy to Shared, Copy, Delete. A previous build's file: Copy to Shared,
+  Export, Delete. A Swarm entry: Open, Copy to Shared (one file, not yet in
+  Shared), Copy (its `bzz://` address), Delete (unpin). A repository: Open,
+  Copy (its id), Delete (unseed, every seed record of it). Nothing of the
+  development realm is copied to Shared.
+- **Copy to Shared** (`dapps:files-copy-to-shared`) adds a copy as the user's
+  shared file, as Add does; a taken name gains a number. A dApp's private
+  file needs the identity unlocked ("Copy a file to Shared"). A Swarm
+  entry's one file is read from the user's node, its size checked against
+  the pool after reading, and the copy carries a verified Swarm record, so
+  it is tied to its entry. **Delete** on a node entry
+  (`dapps:files-node-delete`) changes the node and nothing else. The log has
+  `file-copied-to-shared` and `node-entry-deleted`.
+- **Where the code is.** `pages/scripts/files-view.js` is the page's model
+  (rows, folders, the flat list, authors, sorting, each row's menu), pure and
+  unit-tested (`src/renderer/lib/files-view.test.js`) as `dapp-log-view.js`
+  is for the log; `files.js` draws it. A row's floating menu now stays open
+  through a scroll that does not move its row (`dapps-page-kit.js`).
+  `dapps:files-purge-previous` is gone.
+- **Tests.** `test-e2e/dapps-helpers.js` has `standInNodes` (both nodes stood
+  in for in the main process: what each pins or seeds, and what was asked of
+  it), `nodesAsked`, `lookAgain` and `openFolders`; no test and no gallery
+  state asks the user's nodes for anything. The gallery's `files/*` states
+  are the folders closed and open, each kind of menu, Copy to Shared, the
+  nodes not running and a previous build's folder; `files/list`,
+  `files/menu-dapp-file`, `files/menu-user-file`, `files/menu-agent-file`,
+  `files/menu-folder`, `files/previous-build` and `files/previous-identity`
+  are gone.
+
 ## The surface gallery (the spec's S24, 2026-12-04)
 
 `npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the
@@ -1439,8 +1515,9 @@ Batch 2 added these (attribute only): on the details page `dapp-back`,
 `dapp-homepage`, `dapp-source`, `dapp-author-link`, `safe-held-export`,
 `safe-held-delete`, `safe-previous-delete`; on the log page `log-back` and
 `dlog-row-head` on a row's first line; on the launcher `dapps-launcher`; on
-freedom://files `files-page`, `files-sort`, `files-held-export`,
-`files-held-delete`, and one for the options of each menu
+freedom://files `files-page`, `files-sort` (and, until S26 replaced them
+with a row's menu, `files-held-export` and `files-held-delete`), and one for
+the options of each menu
 (`files-export-choice`, `files-filter-option`, `log-filter-type-option`,
 `log-filter-who-option`: `showMenu` takes an `itemTest`, and `dropdown`
 gives `<its test>-option`); on freedom://publish `publish-staged-submit` and

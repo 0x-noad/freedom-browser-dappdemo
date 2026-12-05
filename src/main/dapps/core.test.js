@@ -57,20 +57,34 @@ jest.mock('../radicle/radicle-provider-ipc', () => ({
 let mockRadicleConnected = true;
 // The seed records of a dapp (every dapp has the same two unless a test says otherwise).
 let mockSeedsOf = () => ['rad:z1', 'rad:z2'];
-// The Radicle node, as the explorer's folder rows ask it for names.
-let mockRadicleStatus = 'stopped';
-let mockRadicleOff = false;
-let mockSeededRepos = async () => [];
-const mockRepoListings = [];
+// The user's Radicle node, asked to unseed a repository no dapp seeded.
+const mockNodeUnseeds = [];
+let mockNodeUnseedFails = false;
 jest.mock('../radicle-manager', () => ({
-  STATUS: { RUNNING: 'running' },
-  getCurrentStatus: () => ({ status: mockRadicleStatus }),
-  isDisabledForProfile: () => mockRadicleOff,
+  unseedRepository: async (rid) => {
+    mockNodeUnseeds.push(rid);
+    return { success: !mockNodeUnseedFails };
+  },
 }));
-jest.mock('../radicle-embedded', () => ({
-  listSeededRepos: () => {
-    mockRepoListings.push(Date.now());
-    return mockSeededRepos();
+// What the user's nodes hold, as freedom://files asks (node-entries.js, whose
+// own tests stand in for the nodes themselves).
+let mockSwarm = { running: false, entries: [] };
+let mockRadicle = { running: false, entries: [] };
+const mockUnpins = [];
+let mockUnpinFails = false;
+let mockSwarmFiles = {};
+jest.mock('./node-entries', () => ({
+  refOf: jest.requireActual('./node-entries').refOf,
+  swarmEntries: async () => ({ ...mockSwarm, pinned: new Set(mockSwarm.entries.map((e) => e.ref)) }),
+  radicleEntries: async () => mockRadicle,
+  unpinSwarm: async (ref) => {
+    mockUnpins.push(ref);
+    return mockUnpinFails ? { ok: false, error: 'refused' } : { ok: true };
+  },
+  readSwarmFile: async (ref, { cap }) => {
+    const file = mockSwarmFiles[ref];
+    if (!file) return null;
+    return file.bytes.length > cap ? { tooLarge: true, size: file.bytes.length } : file;
   },
 }));
 jest.mock('../radicle/radicle-permissions', () => ({
@@ -2343,37 +2357,21 @@ describe('data across a signing-key change (§5.7) and on the details page (§10
     expect((await details()).sections.map((s) => s.id)).toEqual(['files']);
   });
 
-  test('the explorer: marks change on dapp files, narrowing never gated, sharing is', async () => {
+  test('the explorer: every file with its realm; sealed, nothing at all', async () => {
     const guest = makeGuest(URL_CORE);
     await request(guest, 'dapp_getManifest');
     await addCore(guest, [{ id: 'files:own' }]);
-    await request(guest, 'files_write', { name: 'a.txt', data: 'a', type: 'text/plain' });
-    const win = {
-      id: 779,
-      getType: () => 'window',
-      isDestroyed: () => false,
-      send: (c, p) => chromeSent.push([c, p]),
-      on: () => {},
-    };
-    const setMark = (visibility) =>
-      handlers['dapps:files-set-visibility'](
-        { sender: win },
-        { realm: 'dev', author: KEY, name: 'a.txt', visibility }
-      );
-    identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
-    chromeSent.length = 0;
-    await setMark('private');
-    expect(promptsSent()).toEqual([]);
+    await request(guest, 'files_write', { name: 'a.txt', data: 'a', type: 'text/plain', visibility: 'private' });
     const list = await handlers['dapps:files-list']({});
-    expect(list.items).toMatchObject([{ realm: 'dev', visibility: 'private' }]);
-    const widening = setMark('shared');
-    expect((await answerPrompt({ outcome: 'dismissed' })).kind).toBe('unlock');
-    await widening;
-    expect((await handlers['dapps:files-list']({})).items[0].visibility).toBe('private');
+    expect(list.items).toMatchObject([{ realm: 'dev', author: KEY, visibility: 'private' }]);
+    expect(list.gone).toEqual({});
+    // The page changes no mark: there is no channel for it.
+    expect(handlers['dapps:files-set-visibility']).toBeUndefined();
+    expect(handlers['dapps:files-set-visibility-many']).toBeUndefined();
     // §10.7: sealed, the unlock screen and nothing else: no figure either.
     identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
     const sealedList = await handlers['dapps:files-list']({});
-    expect(sealedList).toEqual({ ok: false, sealed: true, state: 'sealed', items: [], held: [], repos: [] });
+    expect(sealedList).toEqual({ ok: false, sealed: true, state: 'sealed', items: [], held: [], gone: {} });
     expect(await handlers['dapps:summary']({})).toEqual({
       sealed: true,
       identity: { exists: true, locked: true, sealed: true },
@@ -3013,7 +3011,7 @@ describe('the state of a tab, the two screens and the pane (SPEC.md §10.1, §10
       state: 'no-identity',
       items: [],
       held: [],
-      repos: [],
+      gone: {},
     });
     const refusedNoIdentity = { ok: false, refused: 'no_identity', noIdentity: true };
     for (const [channel, args] of [
@@ -3927,67 +3925,6 @@ describe('the explorer and the log page after the agreed mocks (stage 3)', () =>
     on: () => {},
   };
 
-  test('Make private and Make shared for the ticked rows: one gate, the explorer’s rules, a change entry each', async () => {
-    const guest = makeGuest(URL_CORE);
-    await request(guest, 'dapp_getManifest');
-    await addCore(guest, [{ id: 'files:own' }]);
-    for (const name of ['a.txt', 'b.txt', 'c.txt'])
-      await request(guest, 'files_write', { name, data: name, type: 'text/plain' });
-    const userFile = path.join(tmpDir, 'mine.txt');
-    fs.writeFileSync(userFile, 'mine');
-    await filesService.userAdd(userFile);
-    const marks = async () =>
-      Object.fromEntries((await handlers['dapps:files-list']({})).items.map((f) => [f.name, f.visibility]));
-    const many = (items, visibility) =>
-      handlers['dapps:files-set-visibility-many']({ sender: win }, { items, visibility });
-    const dappFile = (name) => ({ realm: 'dev', author: KEY, name });
-    const mine = { realm: 'web', author: 'user', name: 'mine.txt' };
-
-    // Narrowing is never gated, locked or not; the user's own file has no mark to change.
-    identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
-    chromeSent.length = 0;
-    expect(await many([dappFile('a.txt'), dappFile('b.txt'), mine, dappFile('nope.txt')], 'private')).toEqual({
-      ok: true,
-      changed: 2,
-      skipped: 2,
-    });
-    expect(promptsSent()).toEqual([]);
-    expect(await marks()).toEqual({
-      'a.txt': 'private',
-      'b.txt': 'private',
-      'c.txt': 'shared',
-      'mine.txt': 'shared',
-    });
-    expect(rowsOf('change').at(-1)).toMatchObject({ event: 'file-remarked', count: 2 });
-    // Sharing a private file widens: one unlock prompt for the whole selection; dismissed, nothing changes.
-    const pending = many([dappFile('a.txt'), dappFile('b.txt'), dappFile('c.txt')], 'shared');
-    expect((await answerPrompt({ outcome: 'dismissed' })).kind).toBe('unlock');
-    expect(await pending).toEqual({ ok: false, refused: 'locked', changed: 0, skipped: 3 });
-    expect(promptsSent()).toHaveLength(1);
-    expect((await marks())['a.txt']).toBe('private');
-    // A selection that shares nothing private needs no unlock.
-    chromeSent.length = 0;
-    expect(await many([dappFile('c.txt'), mine], 'shared')).toEqual({ ok: true, changed: 0, skipped: 2 });
-    expect(promptsSent()).toEqual([]);
-    // Unlocked: only the ones that change are counted.
-    identityKeys._setForTests(OPEN_IDENTITY);
-    expect(await many([dappFile('a.txt'), dappFile('b.txt'), dappFile('c.txt')], 'shared')).toEqual({
-      ok: true,
-      changed: 2,
-      skipped: 1,
-    });
-    expect(Object.values(await marks())).toEqual(['shared', 'shared', 'shared', 'shared']);
-    // A mark that is not one changes nothing.
-    expect((await many([dappFile('a.txt')], 'public')).ok).toBe(false);
-    // One file goes the same way.
-    expect(
-      await handlers['dapps:files-set-visibility']({ sender: win }, { ...dappFile('a.txt'), visibility: 'private' })
-    ).toEqual({ ok: true });
-    expect(
-      await handlers['dapps:files-set-visibility']({ sender: win }, { ...mine, visibility: 'private' })
-    ).toEqual({ ok: false });
-  });
-
   test('Export writes the log as JSON lines to the file the user picks, locked or not', async () => {
     const electron = require('electron');
     const guest = makeGuest(URL_CORE);
@@ -4301,153 +4238,426 @@ describe('freedom://files after the hands-on pass (2026-11-30): a row’s Publis
   });
 });
 
-describe('freedom://files after the hands-on pass (2026-11-30): the repositories dapps seeded, as folders', () => {
+describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold', () => {
+  const win = {
+    id: 885,
+    getType: () => 'window',
+    isDestroyed: () => false,
+    send: (c, p) => chromeSent.push([c, p]),
+    on: () => {},
+  };
+  const ref = (c) => c.repeat(64);
+  const NOTES = 'notes.eth';
+  const nodes = (sender) => handlers['dapps:files-nodes'](sender ? { sender } : {});
   const list = () => handlers['dapps:files-list']({});
+  const toShared = (target, sender = win) => handlers['dapps:files-copy-to-shared']({ sender }, target);
+  const nodeDelete = (target) => handlers['dapps:files-node-delete']({ sender: win }, target);
+  const pin = (c, extra = {}) => ({
+    ref: ref(c),
+    address: `bzz://${ref(c)}/`,
+    what: 'file',
+    name: `${c}.txt`,
+    origin: 'freedom://publish',
+    others: [],
+    outside: false,
+    added: 1,
+    size: 2,
+    ...extra,
+  });
+  /** A production dapp the user added, with a context to write its files with. */
+  const addNotes = () => {
+    dappsStore.upsert(NOTES, { realm: 'web', manifest: { name: 'Field Notes' }, addedAt: 1 });
+    grants.ensureEntry(NOTES);
+    return { key: NOTES, realm: 'web', check: () => ({ ok: true, row: {} }) };
+  };
+  const write = (ctx, name, content, visibility = 'private') =>
+    filesService.write(ctx, { name, data: Buffer.from(content), type: 'text/plain', visibility });
+
+  beforeEach(() => {
+    mockSwarm = { running: true, entries: [] };
+    mockRadicle = { running: true, entries: [] };
+    mockSeedsOf = () => [];
+    mockSwarmFiles = {};
+    mockUnpins.length = 0;
+    mockUnpinFails = false;
+    mockNodeUnseeds.length = 0;
+    mockNodeUnseedFails = false;
+    mockUnseedCalls.length = 0;
+    mockUnseedFails = false;
+  });
+  afterEach(() => {
+    mockSwarm = { running: false, entries: [] };
+    mockRadicle = { running: false, entries: [] };
+    mockSeedsOf = () => ['rad:z1', 'rad:z2'];
+    shipped.providerStatuses.mockImplementation(() => ({
+      swarm: { status: 'available' },
+      radicle: { status: 'available' },
+    }));
+  });
+
+  describe('the folders (dapps:files-nodes)', () => {
+    test('one for each node provider, running or not, in the registry’s order', async () => {
+      mockSwarm = { running: false, entries: [] };
+      expect(await nodes()).toEqual({
+        folders: [
+          { provider: 'swarm', running: false, available: true, entries: [] },
+          { provider: 'radicle', running: true, available: true, entries: [] },
+        ],
+        gone: {},
+      });
+      // A provider whose setting is off is still the host's: listed, and said to be unavailable (§12.4).
+      shipped.providerStatuses.mockImplementation(() => ({
+        swarm: { status: 'unavailable', reason: 'disabled' },
+        radicle: { status: 'available' },
+      }));
+      expect((await nodes()).folders.map((f) => [f.provider, f.available])).toEqual([
+        ['swarm', false],
+        ['radicle', true],
+      ]);
+    });
+
+    test('a Swarm entry names who published it: the user, Freedom Agent, a dapp, or no one the host knows', async () => {
+      addNotes();
+      mockSwarm = {
+        running: true,
+        entries: [
+          pin('a'),
+          pin('b', { origin: 'freedom://agent' }),
+          pin('c', { origin: NOTES, others: ['freedom://publish', 'press.example'] }),
+          pin('d', { origin: 'dev:lab:3000' }),
+          pin('e', { origin: null, outside: true, added: null, size: null }),
+        ],
+      };
+      const out = await nodes();
+      expect(out.folders[0].entries.map((e) => [e.name, e.author, e.others, e.realm, e.outside])).toEqual([
+        ['a.txt', 'user', [], 'web', false],
+        ['b.txt', 'agent', [], 'web', false],
+        ['c.txt', NOTES, ['user', 'press.example'], 'web', false],
+        ['d.txt', 'dev:lab:3000', [], 'dev', false],
+        // Put on the node outside the host: the user's own doing.
+        ['e.txt', 'user', [], 'web', true],
+      ]);
+      // The history's own word for who published is not sent on.
+      expect(out.folders[0].entries.every((e) => !('origin' in e))).toBe(true);
+      expect(out.folders[0].entries[0]).toMatchObject({ ref: ref('a'), address: `bzz://${ref('a')}/`, added: 1, size: 2 });
+      // An added dapp is named by the page's own list; a site that was never added is not a removed dapp.
+      expect(out.gone).toEqual({
+        'press.example': { name: null, removed: false },
+        'dev:lab:3000': { name: null, removed: false },
+      });
+    });
+
+    test('a removed dapp keeps the name the host last had for it, until it is added again', async () => {
+      const guest = makeGuest(URL_CORE);
+      await request(guest, 'dapp_getManifest');
+      await addCore(guest, [{ id: 'files:own' }]);
+      mockSwarm = { running: true, entries: [pin('a', { origin: KEY })] };
+      expect((await nodes()).gone).toEqual({});
+      core.removeDapp(KEY);
+      expect(dappsStore.removedOf(KEY)).toMatchObject({ name: 'Fixture' });
+      expect((await nodes()).gone).toEqual({ [KEY]: { name: 'Fixture', removed: true } });
+      await request(guest, 'dapp_getManifest');
+      await addCore(guest, [{ id: 'files:own' }]);
+      expect(dappsStore.removedOf(KEY)).toBeNull();
+      expect((await nodes()).gone).toEqual({});
+      // The development realm is wiped whole: nothing of it is left to name.
+      core.removeDapp(KEY);
+      expect(dappsStore.removedOf(KEY)).not.toBeNull();
+      dappsStore.wipeDev();
+      expect(dappsStore.removedOf(KEY)).toBeNull();
+    });
+
+    test('a site whose sheet was never answered leaves no name behind', () => {
+      dappsStore.upsert('press.example', { realm: 'web', name: 'Small Press' });
+      dappsStore.remove('press.example');
+      expect(dappsStore.removedOf('press.example')).toBeNull();
+    });
+
+    test('a repository is the dapp’s whose seed record names it, the first recorded first; else the user’s', async () => {
+      addNotes();
+      dappsStore.upsert('radio.eth', { realm: 'web', manifest: { name: 'Radio' }, addedAt: 2 });
+      grants.ensureEntry('radio.eth');
+      mockSeedsOf = (key) => (key === NOTES ? ['rad:z1', 'rad:z2'] : key === 'radio.eth' ? ['rad:z2'] : []);
+      mockRadicle = {
+        running: true,
+        entries: [
+          { rid: 'rad:z1', name: 'heartwood' },
+          { rid: 'rad:z2', name: null },
+          { rid: 'rad:zHand', name: 'by-hand' },
+        ],
+      };
+      expect((await nodes()).folders[1]).toEqual({
+        provider: 'radicle',
+        running: true,
+        available: true,
+        entries: [
+          { rid: 'rad:z1', name: 'heartwood', author: NOTES, others: [], realm: 'web' },
+          { rid: 'rad:z2', name: null, author: NOTES, others: ['radio.eth'], realm: 'web' },
+          // Seeded by hand, the user's own, or kept when its dapp was removed.
+          { rid: 'rad:zHand', name: 'by-hand', author: 'user', others: [], realm: 'web' },
+        ],
+      });
+    });
+
+    test('nothing is listed while the dApps surfaces are closed, and the files list names no one', async () => {
+      mockSwarm = { running: true, entries: [pin('a')] };
+      identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+      expect(await nodes()).toEqual({ folders: [], gone: {} });
+      identityKeys._setForTests({ exists: false, sealed: false, locked: false });
+      expect(await nodes()).toEqual({ folders: [], gone: {} });
+    });
+  });
+
+  describe('Copy to Shared (dapps:files-copy-to-shared)', () => {
+    test('a dapp’s private file: a copy of the user’s in Shared, the original left, the dapp told nothing', async () => {
+      const ctx = addNotes();
+      await write(ctx, 'journal.md', 'private words');
+      const target = { from: 'file', realm: 'web', author: NOTES, name: 'journal.md' };
+      expect(await toShared(target)).toEqual({ ok: true, name: 'journal.md', size: 13 });
+      const files = (await list()).items.map((f) => [f.author, f.name, f.visibility, f.location]);
+      expect(files).toEqual(
+        expect.arrayContaining([
+          [NOTES, 'journal.md', 'private', 'local'],
+          ['user', 'journal.md', 'shared', 'local'],
+        ])
+      );
+      expect(files).toHaveLength(2);
+      expect((await filesService.userRead('web', 'user', 'journal.md')).bytes.toString()).toBe('private words');
+      // A name the user's files already have gains a numeric suffix.
+      expect(await toShared(target)).toMatchObject({ ok: true, name: 'journal (2).md' });
+      expect(rowsOf('change').filter((r) => r.event === 'file-copied-to-shared')).toMatchObject([
+        { dapp: { key: NOTES }, detail: { name: 'journal.md', size: 13, from: 'private' } },
+        { detail: { name: 'journal (2).md', from: 'private' } },
+      ]);
+      // Nothing of it is an entry of the dapp's own activity log.
+      expect(logOf(NOTES)).toEqual([]);
+    });
+
+    test('it makes a private file readable by other dapps, so it needs the vault unlocked', async () => {
+      const ctx = addNotes();
+      await write(ctx, 'journal.md', 'p');
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+      chromeSent.length = 0;
+      const pending = toShared({ from: 'file', realm: 'web', author: NOTES, name: 'journal.md' });
+      const prompt = await answerPrompt({ outcome: 'dismissed' });
+      expect(prompt).toMatchObject({ kind: 'unlock' });
+      expect(await pending).toEqual({ ok: false, refused: 'locked' });
+      expect((await list()).items.map((f) => f.author)).toEqual([NOTES]);
+      expect(changeEvents()).not.toContain('file-copied-to-shared');
+    });
+
+    test('only a private file is copied; nothing of the development realm is; what is not there is missing', async () => {
+      const ctx = addNotes();
+      await write(ctx, 'open.txt', 's', 'shared');
+      expect(await toShared({ from: 'file', realm: 'web', author: NOTES, name: 'open.txt' })).toEqual({
+        ok: false,
+        missing: true,
+      });
+      for (const target of [
+        { from: 'file', realm: 'web', author: NOTES, name: 'nope.txt' },
+        { from: 'file', realm: 'web' },
+        { from: 'held', realm: 'web', owner: NOTES, id: 'nope' },
+        {},
+        undefined,
+      ])
+        expect(await toShared(target)).toEqual({ ok: false, missing: true });
+      const guest = makeGuest(URL_CORE);
+      await request(guest, 'dapp_getManifest');
+      await addCore(guest, [{ id: 'files:own' }]);
+      await request(guest, 'files_write', { name: 'd.txt', data: 'd', type: 'text/plain', visibility: 'private' });
+      for (const from of ['file', 'held'])
+        expect(await toShared({ from, realm: 'dev', author: KEY, owner: KEY, name: 'd.txt' })).toEqual({
+          ok: false,
+          refused: 'development',
+        });
+      expect((await list()).items.filter((f) => f.author === 'user')).toEqual([]);
+    });
+
+    test('a file held from a previous build: copied the same way, and it stays where it is', async () => {
+      const ctx = addNotes();
+      await write(ctx, 'drafts.md', 'held words');
+      expect(filesService.holdDapp(NOTES)).toMatchObject({ private: 1 });
+      const [held] = (await list()).held;
+      expect(held).toMatchObject({ owner: NOTES, name: 'drafts.md', realm: 'web' });
+      expect(await toShared({ from: 'held', realm: 'web', owner: NOTES, id: held.id })).toEqual({
+        ok: true,
+        name: 'drafts.md',
+        size: 10,
+      });
+      const after = await list();
+      expect(after.items.map((f) => [f.author, f.name, f.visibility])).toEqual([['user', 'drafts.md', 'shared']]);
+      expect(after.held).toHaveLength(1);
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'file-copied-to-shared',
+        dapp: { key: NOTES },
+        detail: { from: 'previous-build' },
+      });
+    });
+
+    test('the one file a Swarm entry is: read from the node, with the host’s own verified record', async () => {
+      mockSwarm = { running: true, entries: [pin('a', { name: 'seed-list.json', origin: 'freedom://agent' })] };
+      mockSwarmFiles[ref('a')] = { name: 'seed-list.json', type: 'application/json', bytes: Buffer.from('{"a":1}') };
+      // Nothing private is shared: the pool open is enough.
+      identityKeys._setForTests({ ...OPEN_IDENTITY, locked: true });
+      chromeSent.length = 0;
+      expect(await toShared({ from: 'swarm', ref: ref('A') })).toEqual({ ok: true, name: 'seed-list.json', size: 7 });
+      expect(promptsSent()).toEqual([]);
+      expect((await list()).items).toMatchObject([
+        {
+          author: 'user',
+          name: 'seed-list.json',
+          type: 'application/json',
+          visibility: 'shared',
+          publications: { swarm: { ref: ref('a'), verified: true } },
+        },
+      ]);
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'file-copied-to-shared',
+        detail: { name: 'seed-list.json', size: 7, from: 'swarm' },
+      });
+      // The node gave no name: the entry's.
+      mockSwarmFiles[ref('a')] = { name: '', type: '', bytes: Buffer.from('{}') };
+      expect(await toShared({ from: 'swarm', ref: ref('a') })).toMatchObject({ ok: true, name: 'seed-list (2).json' });
+    });
+
+    test('not a folder, not an entry of the development realm, not what the node does not list or give', async () => {
+      mockSwarm = {
+        running: true,
+        entries: [
+          pin('a', { what: 'folder', name: 'site' }),
+          pin('b', { origin: 'dev:lab:3000' }),
+          pin('c'),
+          pin('d'),
+        ],
+      };
+      for (const c of ['a', 'b', 'c', 'd']) mockSwarmFiles[ref(c)] = { name: 'x.txt', type: 'text/plain', bytes: Buffer.from('x') };
+      expect(await toShared({ from: 'swarm', ref: ref('a') })).toEqual({ ok: false, missing: true });
+      expect(await toShared({ from: 'swarm', ref: ref('b') })).toEqual({ ok: false, refused: 'development' });
+      expect(await toShared({ from: 'swarm', ref: ref('e') })).toEqual({ ok: false, missing: true });
+      expect(await toShared({ from: 'swarm', ref: 'nope' })).toEqual({ ok: false, missing: true });
+      delete mockSwarmFiles[ref('c')];
+      expect(await toShared({ from: 'swarm', ref: ref('c') })).toEqual({ ok: false, missing: true });
+      // What Add would refuse is refused the same way.
+      const { LIMITS } = require('./files-service');
+      mockSwarmFiles[ref('d')] = { name: 'big.bin', type: '', bytes: { length: LIMITS.FILE + 1 } };
+      expect(await toShared({ from: 'swarm', ref: ref('d') })).toMatchObject({
+        ok: false,
+        error: { data: { reason: 'file_too_large' } },
+      });
+      expect((await list()).items).toEqual([]);
+      expect(changeEvents()).not.toContain('file-copied-to-shared');
+    });
+
+    test('refused while the dApps surfaces are closed', async () => {
+      identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+      expect(await toShared({ from: 'swarm', ref: ref('a') })).toMatchObject({ ok: false, refused: 'locked' });
+    });
+  });
+
+  describe('Delete on a node entry (dapps:files-node-delete)', () => {
+    test('a Swarm entry is unpinned, and nothing else changes: no file, no record', async () => {
+      const added = await filesService.userAddCopy({
+        name: 'zine.pdf',
+        data: Buffer.from('%PDF-1.4'),
+        publication: { provider: 'swarm', ref: ref('a') },
+      });
+      expect(await nodeDelete({ provider: 'swarm', ref: ref('a'), name: 'zine.pdf' })).toEqual({ ok: true });
+      expect(mockUnpins).toEqual([ref('a')]);
+      expect((await list()).items).toMatchObject([
+        { name: 'zine.pdf', cid: added.cid, publications: { swarm: { ref: ref('a'), verified: true } } },
+      ]);
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'node-entry-deleted',
+        detail: { provider: 'swarm', name: 'zine.pdf' },
+      });
+      // No name given: the reference.
+      await nodeDelete({ provider: 'swarm', ref: ref('B') });
+      expect(rowsOf('change').at(-1).detail).toEqual({ provider: 'swarm', name: ref('b') });
+    });
+
+    test('a node that could not is answered as not done, and nothing is logged', async () => {
+      mockUnpinFails = true;
+      expect(await nodeDelete({ provider: 'swarm', ref: ref('a'), name: 'a' })).toMatchObject({ ok: false });
+      mockNodeUnseedFails = true;
+      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:zHand', name: 'by-hand' })).toEqual({ ok: false });
+      expect(await nodeDelete({ provider: 'radicle', rid: 'https://example.org/' })).toEqual({ ok: false, missing: true });
+      expect(await nodeDelete({ provider: 'ipfs', ref: ref('a') })).toEqual({ ok: false });
+      expect(await nodeDelete()).toEqual({ ok: false });
+      expect(changeEvents()).not.toContain('node-entry-deleted');
+    });
+
+    test('a repository a dapp seeded is unseeded as Unseed on its details page does, with every seed record', async () => {
+      addNotes();
+      mockSeedsOf = (key) => (key === NOTES ? ['rad:z1'] : []);
+      const rp = require('../radicle/radicle-permissions');
+      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:z1', name: 'heartwood' })).toEqual({ ok: true });
+      expect(mockUnseedCalls.map((c) => [c.method, c.rid, c.origin, c.opts.userDriven])).toEqual([
+        ['radicle_unseed', 'rad:z1', NOTES, true],
+      ]);
+      expect(mockNodeUnseeds).toEqual([]);
+      expect(rp.removeSeedRecord).toHaveBeenCalledWith('rad:z1');
+      expect(rowsOf('change').at(-1)).toMatchObject({
+        event: 'node-entry-deleted',
+        detail: { provider: 'radicle', name: 'heartwood' },
+      });
+      // The dapp's own unseed failed: still seeded, its record kept.
+      rp.removeSeedRecord.mockClear();
+      mockUnseedFails = true;
+      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:z1' })).toEqual({ ok: false });
+      expect(rp.removeSeedRecord).not.toHaveBeenCalled();
+    });
+
+    test('a repository no dapp seeded is the user’s own unseed, on the node', async () => {
+      expect(await nodeDelete({ provider: 'radicle', rid: 'rad:zHand' })).toEqual({ ok: true });
+      expect(mockNodeUnseeds).toEqual(['rad:zHand']);
+      expect(mockUnseedCalls).toEqual([]);
+      expect(rowsOf('change').at(-1).detail).toEqual({ provider: 'radicle', name: 'rad:zHand' });
+    });
+
+    test('refused while the dApps surfaces are closed, with the nodes untouched', async () => {
+      identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+      expect(await nodeDelete({ provider: 'swarm', ref: ref('a') })).toMatchObject({ ok: false, refused: 'locked' });
+      expect(mockUnpins).toEqual([]);
+    });
+  });
+});
+
+describe('Unseed on a dapp’s details page (dapps:radicle-unseed)', () => {
   const unseed = (rid, key = KEY) => handlers['dapps:radicle-unseed']({}, { key, rid });
 
   beforeEach(async () => {
     mockSeedsOf = () => ['rad:z1', 'rad:z2'];
-    mockRadicleStatus = 'running';
-    mockRadicleOff = false;
-    mockSeededRepos = async () => [];
     mockUnseedFails = false;
-    mockRepoListings.length = 0;
     mockUnseedCalls.length = 0;
     const guest = makeGuest(URL_CORE);
     await request(guest, 'dapp_getManifest');
     await addCore(guest, [{ id: 'files:own' }]);
-    await request(guest, 'files_write', { name: 's.txt', data: 'shared', type: 'text/plain' });
   });
   afterEach(() => {
-    mockSeedsOf = () => ['rad:z1', 'rad:z2'];
-    mockRadicleStatus = 'stopped';
-    mockRadicleOff = false;
-    mockSeededRepos = async () => [];
     mockUnseedFails = false;
-    jest.useRealTimers();
   });
 
-  describe('the rows (dapps:files-list `repos`)', () => {
-    test('one per seed record, under the dapp that seeded it, named by the node where it has a name', async () => {
-      mockSeededRepos = async () => [
-        { rid: 'rad:z1', name: 'heartwood', description: 'Radicle' },
-        // A policy whose first fetch has not landed has no name yet.
-        { rid: 'rad:z2' },
-        // Seeded by hand: the node has it, no dapp's record does.
-        { rid: 'rad:zHand', name: 'by-hand' },
-      ];
-      const out = await list();
-      expect(out.repos).toEqual([
-        { rid: 'rad:z1', name: 'heartwood', author: KEY, realm: 'dev' },
-        { rid: 'rad:z2', name: null, author: KEY, realm: 'dev' },
-      ]);
-      // They are Radicle's, not the pool's: the files and the figures are as before.
-      expect(out.items.map((f) => f.name)).toEqual(['s.txt']);
-      expect(out.devSummary.poolCount).toBe(1);
-      expect(out.summary.poolCount).toBe(0);
-    });
-
-    test('a dapp that seeded nothing has no row, and the node is not asked', async () => {
-      mockSeedsOf = () => [];
-      expect((await list()).repos).toEqual([]);
-      expect(mockRepoListings).toHaveLength(0);
-    });
-
-    test('a record that is no repository id is not a row', async () => {
-      mockSeedsOf = () => ['rad:z1', 'z2', 'rad://z3', 'https://example.org/', 7, null];
-      expect((await list()).repos.map((r) => r.rid)).toEqual(['rad:z1']);
-    });
-
-    test('a production dapp’s repositories are in the production realm', async () => {
-      dappsStore.upsert('bzz://' + 'a'.repeat(64), { realm: 'web', manifest: { name: 'Published' } });
-      mockSeedsOf = (key) => (key === KEY ? ['rad:z1'] : ['rad:z2']);
-      expect((await list()).repos).toEqual([
-        { rid: 'rad:z1', name: null, author: KEY, realm: 'dev' },
-        { rid: 'rad:z2', name: null, author: 'bzz://' + 'a'.repeat(64), realm: 'web' },
-      ]);
-    });
-
-    test('while Radicle is unavailable the records are listed, named by nothing', async () => {
-      mockSeededRepos = async () => [{ rid: 'rad:z1', name: 'heartwood' }];
-      const unnamed = [
-        { rid: 'rad:z1', name: null, author: KEY, realm: 'dev' },
-        { rid: 'rad:z2', name: null, author: KEY, realm: 'dev' },
-      ];
-      // Not running, and off for the profile: the node is not asked at all.
-      for (const status of ['stopped', 'starting', 'error']) {
-        mockRadicleStatus = status;
-        expect((await list()).repos).toEqual(unnamed);
-      }
-      mockRadicleStatus = 'running';
-      mockRadicleOff = true;
-      expect((await list()).repos).toEqual(unnamed);
-      expect(mockRepoListings).toHaveLength(0);
-      // Running, and the listing fails or answers something that is no list.
-      mockRadicleOff = false;
-      mockSeededRepos = async () => {
-        throw new Error('repo listing failed');
-      };
-      expect((await list()).repos).toEqual(unnamed);
-      mockSeededRepos = async () => ({ error: 'no' });
-      expect((await list()).repos).toEqual(unnamed);
-      expect(mockRepoListings).toHaveLength(2);
-    });
-
-    test('a node that does not answer does not hold the list up', async () => {
-      jest.useFakeTimers();
-      mockSeededRepos = () => new Promise(() => {});
-      const pending = list();
-      await jest.advanceTimersByTimeAsync(1500);
-      const out = await pending;
-      expect(out.repos.map((r) => r.name)).toEqual([null, null]);
-      expect(out.items).toHaveLength(1);
-    });
-
-    test('a name is the repository’s own text: cleaned, and cut when long', async () => {
-      mockSeededRepos = async () => [
-        { rid: 'rad:z1', name: '  heart\u202ewood\u0000\n ' },
-        { rid: 'rad:z2', name: 'n'.repeat(300) },
-      ];
-      const names = (await list()).repos.map((r) => r.name);
-      expect(names[0]).toBe('heartwood');
-      expect(names[1]).toBe('n'.repeat(120));
-      // Nothing but blanks and control characters is no name.
-      mockSeededRepos = async () => [{ rid: 'rad:z1', name: ' \u200b\t' }, { rid: 'rad:z2', name: 42 }];
-      expect((await list()).repos.map((r) => r.name)).toEqual([null, null]);
-    });
-
-    test('nothing is listed while the dApps surfaces are closed', async () => {
-      identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
-      expect((await list()).repos).toEqual([]);
-      identityKeys._setForTests({ exists: false, sealed: false, locked: false });
-      expect((await list()).repos).toEqual([]);
-      expect(mockRepoListings).toHaveLength(0);
-    });
+  test('the node is asked to stop seeding that one repository, as the user’s own act, and it is logged', async () => {
+    expect(await unseed('rad:z1')).toEqual({ ok: true });
+    expect(mockUnseedCalls.map((c) => [c.method, c.rid, c.origin, c.opts.userDriven])).toEqual([
+      ['radicle_unseed', 'rad:z1', KEY, true],
+    ]);
+    const logged = rowsOf('change').filter((r) => r.event === 'provider-control');
+    expect(logged).toHaveLength(1);
+    expect(logged[0].detail).toMatchObject({ provider: 'radicle', action: 'unseed', target: 'rad:z1' });
   });
 
-  describe('Delete on a folder row is the details page’s Unseed (dapps:radicle-unseed)', () => {
-    test('the node is asked to stop seeding that one repository, as the user’s own act, and it is logged', async () => {
-      expect(await unseed('rad:z1')).toEqual({ ok: true });
-      expect(mockUnseedCalls.map((c) => [c.method, c.rid, c.origin, c.opts.userDriven])).toEqual([
-        ['radicle_unseed', 'rad:z1', KEY, true],
-      ]);
-      const logged = rowsOf('change').filter((r) => r.event === 'provider-control');
-      expect(logged).toHaveLength(1);
-      expect(logged[0].detail).toMatchObject({ provider: 'radicle', action: 'unseed', target: 'rad:z1' });
-    });
+  test('a repository Radicle could not unseed is answered as not done, and nothing is logged', async () => {
+    mockUnseedFails = true;
+    expect(await unseed('rad:z1')).toEqual({ ok: false });
+    expect(mockUnseedCalls).toHaveLength(1);
+    expect(changeEvents()).not.toContain('provider-control');
+  });
 
-    test('a repository Radicle could not unseed is answered as not done, and nothing is logged', async () => {
-      mockUnseedFails = true;
-      expect(await unseed('rad:z1')).toEqual({ ok: false });
-      expect(mockUnseedCalls).toHaveLength(1);
-      expect(changeEvents()).not.toContain('provider-control');
-    });
-
-    test('refused while the dApps surfaces are closed, with the node untouched', async () => {
-      identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
-      expect(await unseed('rad:z1')).toMatchObject({ ok: false, refused: 'locked' });
-      expect(mockUnseedCalls).toHaveLength(0);
-    });
+  test('refused while the dApps surfaces are closed, with the node untouched', async () => {
+    identityKeys._setForTests({ ...OPEN_IDENTITY, sealed: true });
+    expect(await unseed('rad:z1')).toMatchObject({ ok: false, refused: 'locked' });
+    expect(mockUnseedCalls).toHaveLength(0);
   });
 });
 
