@@ -1492,6 +1492,15 @@ function seedsOf(key) {
   }
 }
 
+/** The key whose seed record names `rid`: a dapp's, or a site's that was never added; null for none. */
+function seedOwnerOf(rid) {
+  try {
+    return require('../radicle/radicle-permissions').seedOwner(rid) || null;
+  } catch {
+    return null;
+  }
+}
+
 // A repository id as the seed records keep it (`validateAndNormalizeRid`).
 const RID = /^rad:z[1-9A-HJ-NP-Za-km-z]+$/;
 /**
@@ -1562,7 +1571,6 @@ async function nodeFolders() {
   const authors = [];
   const [swarm, radicle] = await Promise.all([nodeEntries.swarmEntries(), nodeEntries.radicleEntries()]);
   const who = (origin) => PUBLISHED_BY[origin] || origin;
-  const added = dappsStore.list();
   const folders = [
     {
       provider: 'swarm',
@@ -1586,10 +1594,12 @@ async function nodeFolders() {
       running: radicle.running,
       available: available('radicle'),
       entries: radicle.entries.map((e) => {
-        // The dapp whose seed record names the repository: a repository has one
-        // record at most (providers/radicle.md §8), and where a file holds more
-        // the first is its author. One with no record is the user's (§9.3).
-        const owner = added.find((rec) => seedsOf(rec.key).includes(e.rid))?.key;
+        // Whose seed record names the repository: a dapp's, or a site's that
+        // connected the shipped way and was never added (`goneAuthors` says
+        // which). A repository has one record at most (providers/radicle.md
+        // §8), and where a file holds more the first is its author. One with
+        // no record is the user's (§9.3).
+        const owner = seedOwnerOf(e.rid);
         const author = owner || 'user';
         if (owner) authors.push(owner);
         return { ...e, author, realm: isDevKey(author) ? 'dev' : 'web' };
@@ -1601,8 +1611,7 @@ async function nodeFolders() {
 
 /**
  * Removal with the user's answers (§8.4): the repositories the dapp asked to
- * seed are unseeded first, while its Radicle connection still exists, then
- * the record goes.
+ * seed are unseeded first, as the user's own doing, then the record goes.
  */
 async function removeDappWithAnswers(key, { removeShared = false, unseed = false } = {}) {
   let unseeded = 0;

@@ -40,6 +40,7 @@ const REF = {
   rad1: 'rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5',
   rad2: 'rad:z4V1sjrXqjvFdnCUbxPFqd5p4DtH5',
   rad3: 'rad:z2u2CP3ZJzB7ZqE8jHrau19yjcfCQ',
+  rad4: 'rad:z3W5xAVWJ9Gc4LbN16mE3tjWX92t2',
   // What the stood-in Swarm node has pinned beside Field Notes' publishes.
   poster: '2a7d91c4e06b3f58a1d7c92e4b60f3a5817d2c9e4f06b3a58d1c7e92b4f603a5',
   broadside: '63b0e8a1d5f2c7493e6a0b81d5f2c7a4936e0b8a1d52fc7493a6e0b81d5f27c4',
@@ -66,8 +67,9 @@ const nodes = (g, held) => standInNodes(g.app, held);
  * Small Press published, a folder of files a site that was never added
  * published, one Freedom Agent published, and three pins put on the node
  * outside Freedom (one file, a folder of files, a lone chunk); the two
- * repositories Field Notes asked to seed (the node has a name for one) and
- * one the user seeded by hand.
+ * repositories Field Notes asked to seed (the node has a name for one), one
+ * that site asked to seed (the test writes its seed record) and one the user
+ * seeded by hand.
  */
 const held = (g) => ({
   swarm: {
@@ -93,6 +95,7 @@ const held = (g) => ({
     repos: [
       { rid: REF.rad1, name: 'field-notes' },
       { rid: REF.rad2 },
+      { rid: REF.rad4, name: 'seed-catalogue' },
       { rid: REF.rad3, name: 'dotfiles' },
     ],
   },

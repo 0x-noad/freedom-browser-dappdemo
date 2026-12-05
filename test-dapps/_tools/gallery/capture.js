@@ -338,13 +338,17 @@ class Gallery {
    * toolbar) and no taller than the display lets the window be, so a page
    * that holds more is photographed a screenful at a time, from the top, and
    * the screenfuls are put together; the scrollbar's strip is left out, so
-   * the picture is as wide as the page is laid out. The page is left at its top.
+   * the picture is as wide as the page is laid out. Where the system draws its
+   * scrollbars over the page instead (macOS with no mouse attached) there is
+   * no strip: a thumb shows over the page for a moment after each scroll, and
+   * it is hidden while the page is photographed. The page is left at its top.
    */
   async pageShot(page, part) {
     const m = await page.evaluate((selector) => {
       const r = selector ? document.querySelector(selector).getBoundingClientRect() : null;
       return {
         width: document.documentElement.clientWidth,
+        inner: window.innerWidth,
         view: window.innerHeight,
         total: Math.max(document.documentElement.scrollHeight, window.innerHeight),
         fixed: [...document.querySelectorAll('.dp-menu.float')].length,
@@ -360,22 +364,42 @@ class Gallery {
       throw new Error(
         'a row’s menu is open on a page that scrolls: it is placed against the window and would be in every screenful; give the page fewer rows'
       );
+    // A scrollbar drawn over the page takes none of its width.
+    const overlaid = m.total > m.view && m.width === m.inner;
+    // A sheet made in script: the pages' policy allows no style written into them.
+    if (overlaid)
+      await page.evaluate(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('html::-webkit-scrollbar { display: none; }');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        window.__galleryNoThumb = sheet;
+      });
     const tiles = [];
-    for (let top = 0; top < m.total; top += m.view) {
-      const at = Math.min(top, m.total - m.view);
-      if (m.clip && (at + m.view <= m.clip.y || at >= m.clip.y + m.clip.height)) continue;
-      // Drawn before it is photographed: a screenshot of the tab takes the
-      // frame on screen, which is the last one until the page has painted.
-      await page.evaluate(async (y) => {
-        if (window.scrollY !== y) window.scrollTo(0, y);
-        const frame = () =>
-          new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        await frame();
-        await frame();
-      }, at);
-      tiles.push({ at, png: (await page.screenshot(SHOT)).toString('base64') });
+    try {
+      for (let top = 0; top < m.total; top += m.view) {
+        const at = Math.min(top, m.total - m.view);
+        if (m.clip && (at + m.view <= m.clip.y || at >= m.clip.y + m.clip.height)) continue;
+        // Drawn before it is photographed: a screenshot of the tab takes the
+        // frame on screen, which is the last one until the page has painted.
+        await page.evaluate(async (y) => {
+          if (window.scrollY !== y) window.scrollTo(0, y);
+          const frame = () =>
+            new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          await frame();
+          await frame();
+        }, at);
+        tiles.push({ at, png: (await page.screenshot(SHOT)).toString('base64') });
+      }
+      if (m.total > m.view) await page.evaluate(() => window.scrollTo(0, 0));
+    } finally {
+      if (overlaid)
+        await page.evaluate(() => {
+          document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+            (sheet) => sheet !== window.__galleryNoThumb
+          );
+          delete window.__galleryNoThumb;
+        });
     }
-    if (m.total > m.view) await page.evaluate(() => window.scrollTo(0, 0));
     const check = await this.check(this.checkSize || WINDOW);
     const raw = await check.evaluate(stitchInPage, {
       tiles,

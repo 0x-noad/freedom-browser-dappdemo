@@ -115,6 +115,16 @@ test('the folders: files of every author, and what the nodes hold', async ({ g }
   await g.tick(20);
   await notesData(g);
   await notesRecords(g, { wallet: false });
+  // A site that was never added: it connected to Radicle the shipped way and its
+  // approved seed began a repository's seeding, so the repository is recorded as its own.
+  await g.main(
+    (req, a) => {
+      const rp = req('src/main/radicle/radicle-permissions.js');
+      rp.grantPermission(a.site);
+      rp.recordSeed(a.site, a.rid);
+    },
+    { site: SITE, rid: REF.rad4 }
+  );
   // A dApp that was removed: its shared file stays, and so does what it published.
   await g.tick(40);
   await g.add('press');
@@ -151,7 +161,7 @@ test('the folders: files of every author, and what the nodes hold', async ({ g }
   const notesFolder = `dapp:${g.key('notes')}`;
 
   const world =
-    'Field Notes, added: it wrote journal.md (private), march.md (shared), zine.pdf and map.png (shared; map.png carries a publication it reported itself). Written from the main process: a publication of zine.pdf Freedom verified, and two repositories Field Notes asked to seed. Small Press, added, wrote colophon.txt (shared) and was then removed, its shared files kept. Freedom Agent added planting-plan.md in a conversation. The two nodes are stood in for. The Swarm node has pinned: Field Notes’ two publishes (zine.pdf and march.md), a file the user published on freedom://publish, one Small Press published, a folder of files a site that was never added published, one Freedom Agent published, and three pins put on the node outside Freedom (one file, a folder of files, and a lone chunk, which is not listed). The Radicle node seeds Field Notes’ two repositories (it has a name for one) and one the user seeded by hand. Open freedom://files and click Add; choose allotment-rota.txt (the system’s picker is stood in for).';
+    'Field Notes, added: it wrote journal.md (private), march.md (shared), zine.pdf and map.png (shared; map.png carries a publication it reported itself). Written from the main process: a publication of zine.pdf Freedom verified, and two repositories Field Notes asked to seed. Small Press, added, wrote colophon.txt (shared) and was then removed, its shared files kept. Freedom Agent added planting-plan.md in a conversation. The two nodes are stood in for. The Swarm node has pinned: Field Notes’ two publishes (zine.pdf and march.md), a file the user published on freedom://publish, one Small Press published, a folder of files a site that was never added published, one Freedom Agent published, and three pins put on the node outside Freedom (one file, a folder of files, and a lone chunk, which is not listed). The Radicle node seeds Field Notes’ two repositories (it has a name for one), one the site that was never added asked to seed, and one the user seeded by hand. Open freedom://files and click Add; choose allotment-rota.txt (the system’s picker is stood in for).';
   await whole(page, g, {
     state: 'folders',
     title:
@@ -163,7 +173,11 @@ test('the folders: files of every author, and what the nodes hold', async ({ g }
   await openFolders(page);
   await expect(row(page, 'allotment-rota.txt')).toBeVisible();
   await expect(page.locator('[data-test="files-pin-row"]')).toHaveCount(8);
-  await expect(page.locator('[data-test="files-repo-row"]')).toHaveCount(3);
+  await expect(page.locator('[data-test="files-repo-row"]')).toHaveCount(4);
+  // The site's repository is named as its Swarm entry is: by its address, not added.
+  const sitesRepo = row(page, 'seed-catalogue', 'repo').locator('[data-test="files-author-cell"]');
+  await expect(sitesRepo).toHaveAttribute('data-state', 'unknown');
+  await expect(sitesRepo.locator('.dp-who')).toHaveAttribute('title', `${SITE} (not added)`);
   await whole(page, g, {
     state: 'folders-open',
     title:

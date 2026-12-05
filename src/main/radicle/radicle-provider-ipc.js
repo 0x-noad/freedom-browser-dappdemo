@@ -239,12 +239,11 @@ async function alreadySeeded(rid) {
 
 async function handleSeed(origin, params, onSeedStatus) {
   const rid = requireRidParam(params);
-  // Seed record (providers/radicle.md §8, §10.3): a dapp added through
-  // window.dapp owns the repos it started seeding. A repo seeded before this
-  // call, by hand or by another dapp, is never attributed to it, so its
-  // unseed keeps prompting as user-seeded.
-  const claim =
-    dappsCore().isUnifiedDapp(origin) && !permissions.seedOwner(rid) && !(await alreadySeeded(rid));
+  // Seed record (providers/radicle.md §8, §10.3): the connected origin, a
+  // dapp or a site that was never added, owns the repos it started seeding. A
+  // repo seeded before this call, by hand or by another origin, is never
+  // attributed to it, so its unseed keeps prompting as not its own.
+  const claim = !permissions.seedOwner(rid) && !(await alreadySeeded(rid));
   const result = onSeedStatus
     ? await seedRepository(rid, onSeedStatus)
     : await seedRepository(rid);
@@ -428,7 +427,9 @@ async function executeRadicleMethod(
         throw providerError({ code: -32005, message: 'Rate limited' }, 'Rate limited', { retryAfterMs });
       }
     }
-    if (!permissions.getPermission(origin)) {
+    // The user's own unseed needs no connection of the dapp's: its seed
+    // records are kept through a revoke so that it can be asked (§8).
+    if (!userDriven && !permissions.getPermission(origin)) {
       throw providerError(ERRORS.UNAUTHORIZED, 'Origin not connected', {
         reason: 'not_connected',
       });

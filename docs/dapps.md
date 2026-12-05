@@ -1533,6 +1533,37 @@ The fork follows it.
   {names}" in the Author tooltip is a Swarm entry's alone, and where a
   file edited by hand holds a second record the first is the author.
 
+### Whose a seed record can be, and how long it lasts (2026-12-05)
+
+The user's ruling on FEEDBACK row 207, and the fix of row 208.
+
+- **Every connected site's seed is recorded**, a dApp's or a site's that
+  connected through `window.radicle` and was never added, with a manifest or
+  without: `handleSeed` in `radicle-provider-ipc.js` writes the record when
+  the approved seed starts the seeding (no record of the repository yet, and
+  the node did not seed it before). The host's own unseed screen says "(this
+  site did not seed it)" only of a site that did not.
+- **`freedom://files` reads a repository's author from the record, whoever's
+  key it is** (`seedOwnerOf` in `core.js`). A never-added site's repository
+  reads **dApp** with the grey question mark and "{address} (not added)", as
+  its Swarm entries do.
+- **A seed record outlives the connection** (providers/radicle.md §8). A
+  revoke of the last Radicle row, a site's disconnect and `radicle_disconnect`
+  leave `{ origin, seeds }` under the key in `radicle-permissions.json`: an
+  entry with no `connectedAt`, which is no connection (`connectionOf` in
+  `radicle-permissions.js`) and is read by the seed-record functions alone.
+  A new connection has the records again; an unseed by anyone removes the
+  record, and the entry with its last one. Removing a dApp still removes its
+  records.
+- **Unseed on a details page needs no connection of the dApp's**: it is the
+  user's own act (`userDriven` in `executeRadicleMethod`), so it works after
+  the row was revoked. The Radicle tile is drawn for a dApp that has records
+  and no Radicle row.
+- The gallery's Files world has a repository the never-added site asked to
+  seed (`seed-catalogue`). A page taller than its window is photographed
+  with the scrollbar's thumb hidden where the system draws scrollbars over
+  the page (`pageShot` in `capture.js`).
+
 ## The surface gallery (the spec's S24, 2026-12-04)
 
 `npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the

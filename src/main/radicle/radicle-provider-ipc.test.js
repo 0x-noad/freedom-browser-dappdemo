@@ -603,7 +603,13 @@ describe('seed record (providers/radicle.md §8, §10.3)', () => {
     expect(permissions.recordSeed).not.toHaveBeenCalled();
   });
 
-  test('a shipped (non-dapp) origin never records a seed', async () => {
+  test('a site that was never added is recorded against a repo it starts seeding, as a dapp is', async () => {
+    await executeRadicleMethod('radicle_seed', { rid: FRESH }, ORIGIN);
+    expect(permissions.recordSeed).toHaveBeenCalledWith(ORIGIN, FRESH);
+  });
+
+  test('a repo another origin has a record of is never attributed to a second', async () => {
+    permissions.seedOwner.mockReturnValueOnce('other.eth');
     await executeRadicleMethod('radicle_seed', { rid: FRESH }, ORIGIN);
     expect(permissions.recordSeed).not.toHaveBeenCalled();
   });
@@ -633,6 +639,18 @@ describe('unified-sheet rows of an added dapp', () => {
     const r = await executeRadicleMethod('radicle_unseed', { rid: RID }, ORIGIN, { userDriven: true });
     expect(r).toBeDefined();
     expect(dappsCore.shippedCallRefusal).not.toHaveBeenCalled();
+  });
+
+  test('the user\'s own unseed needs no connection of the dapp\'s: its seed records outlive a revoke (§8)', async () => {
+    permissions.getPermission.mockReturnValue(null);
+    try {
+      await expectProviderError(executeRadicleMethod('radicle_unseed', { rid: RID }, ORIGIN), 4100, 'not_connected');
+      const r = await executeRadicleMethod('radicle_unseed', { rid: RID }, ORIGIN, { userDriven: true });
+      expect(r).toEqual({ rid: RID, seeded: false });
+      expect(permissions.removeSeedRecord).toHaveBeenCalledWith(RID);
+    } finally {
+      permissions.getPermission.mockReturnValue({ origin: 'test', signing: false });
+    }
   });
 
   test('write methods are rate-limited per dapp key (core -32005 with retryAfterMs)', async () => {

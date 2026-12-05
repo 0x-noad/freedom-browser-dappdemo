@@ -79,3 +79,40 @@ describe('swarmIdentityAddress', () => {
     await expect(shipped.swarmIdentityAddress(KEY)).resolves.toBeNull();
   });
 });
+
+describe('a revoke and the Radicle seed records (providers/radicle.md §8)', () => {
+  const rp = require('../radicle/radicle-permissions');
+  const DAPP = 'seeder.eth';
+
+  test('the records are kept when the last Radicle row goes, and the details page still has them', () => {
+    shipped.projectGrants(DAPP, [
+      { id: 'radicle:node', alwaysAllow: true },
+      { id: 'radicle:signing', alwaysAllow: false },
+    ]);
+    rp.recordSeed(DAPP, 'rad:zSEED');
+    shipped.revokeProjected(DAPP, ['radicle:signing'], { remainingIds: ['radicle:node'] });
+    expect(shipped.radicleDetails(DAPP)).toMatchObject({
+      connected: true,
+      signing: false,
+      seeds: ['rad:zSEED'],
+    });
+
+    shipped.revokeProjected(DAPP, ['radicle:node'], { remainingIds: [] });
+    expect(shipped.radicleDetails(DAPP)).toEqual({
+      connected: false,
+      signing: false,
+      autoApprove: null,
+      seeds: ['rad:zSEED'],
+    });
+    expect(rp.seedOwner('rad:zSEED')).toBe(DAPP);
+
+    // The row granted again: the same records, Auto-approve off until it is set.
+    shipped.projectGrants(DAPP, [{ id: 'radicle:node', alwaysAllow: false }]);
+    expect(shipped.radicleDetails(DAPP)).toMatchObject({
+      connected: true,
+      autoApprove: { node: false, signing: false },
+      seeds: ['rad:zSEED'],
+    });
+    rp.removeSeedRecord('rad:zSEED');
+  });
+});

@@ -1441,7 +1441,7 @@ const files = [
     'files.author.unknown',
     '{address} (not added)',
     VIEW,
-    'the tooltip of the Author of a Swarm entry a site published that was never added as a dApp: the site’s address. Also that site’s line in the filter’s menu',
+    'the tooltip of the Author of a Swarm entry a site published, or of a repository a site asked to seed, where the site was never added as a dApp: the site’s address. Also that site’s line in the filter’s menu',
     [...tips(['files-author-cell']), 'files-filter-option', 'files-filter'],
     { composed: true, pattern: /^.+ \(not added\)$/ }
   ),
@@ -2750,6 +2750,7 @@ const FIXTURE = [
   // a folder of files on the Swarm node, and repositories, by their names
   'seed-swap',
   'dotfiles',
+  'seed-catalogue',
   'field-notes',
   // a file's content address
   /^baf[a-z0-9]{40,}$/,

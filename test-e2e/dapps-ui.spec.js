@@ -2364,6 +2364,28 @@ test('files: the folders of the Swarm and Radicle nodes: what each holds now and
     ['node-entry-deleted', 'by-hand', 'radicle'],
   ]);
 
+  // The dApp's one Radicle row is revoked: its connection goes and its seed
+  // record stays (providers/radicle.md §8). The repository is still the
+  // dApp's here, and still on its details page, where Unseed is.
+  const radicleConnected = () =>
+    electronApp.evaluate((_electron, key) => {
+      const req = process.mainModule.require;
+      const rp = req(req('path').join(process.cwd(), 'src/main/radicle/radicle-permissions.js'));
+      return Boolean(rp.getPermission(key));
+    }, radicleKey);
+  expect(await radicleConnected()).toBe(true);
+  await window.evaluate((k) => window.dapps.revoke(k, ['radicle:node']), radicleKey);
+  expect(await radicleConnected()).toBe(false);
+  expect(await seedsInMain()).toEqual([UNNAMED]);
+  await lookAgain(filesPage);
+  await expect(repo(UNNAMED)).toHaveAttribute('data-author', radicleKey);
+  expect(
+    await filesPage.evaluate(
+      (k) => window.freedomAPI.dappsGet(k).then((d) => d.sections.find((x) => x.id === 'radicle').radicle.seeds),
+      radicleKey
+    )
+  ).toEqual([UNNAMED]);
+
   // The Swarm node stops. Its folder is empty with its one line; a file
   // that carries the host's own record of a publish there keeps the icon,
   // dimmed, with that line as its tooltip; and no publish to it is offered.

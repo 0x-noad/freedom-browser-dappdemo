@@ -242,7 +242,8 @@ function radicleDetails(key) {
         connected: Boolean(permission),
         signing: rp.hasSigningGrant(key),
         autoApprove: permission?.autoApprove || null,
-        seeds: permission?.seeds || [],
+        // Kept through a revoke: read as records, not from the connection.
+        seeds: rp.listSeeds(key),
       };
     },
     { connected: false, signing: false, seeds: [] }

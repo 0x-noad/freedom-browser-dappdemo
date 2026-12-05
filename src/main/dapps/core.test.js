@@ -57,6 +57,8 @@ jest.mock('../radicle/radicle-provider-ipc', () => ({
 let mockRadicleConnected = true;
 // The seed records of a dapp (every dapp has the same two unless a test says otherwise).
 let mockSeedsOf = () => ['rad:z1', 'rad:z2'];
+// The keys with seed records in the Radicle store, in the file's order: dapps and never-added sites.
+let mockSeedKeys = () => [];
 // The user's Radicle node, asked to unseed a repository no dapp seeded.
 const mockNodeUnseeds = [];
 let mockNodeUnseedFails = false;
@@ -92,6 +94,7 @@ jest.mock('./node-entries', () => ({
 }));
 jest.mock('../radicle/radicle-permissions', () => ({
   listSeeds: (origin) => mockSeedsOf(origin),
+  seedOwner: (rid) => mockSeedKeys().find((key) => mockSeedsOf(key).includes(rid)) || null,
   removeSeedRecord: jest.fn(),
 }));
 jest.mock('./shipped-providers', () => ({
@@ -4410,6 +4413,7 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
     mockSwarm = { running: true, entries: [] };
     mockRadicle = { running: true, entries: [] };
     mockSeedsOf = () => [];
+    mockSeedKeys = () => [];
     mockSwarmFiles = {};
     mockSwarmReads.length = 0;
     mockUnpins.length = 0;
@@ -4519,6 +4523,7 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
       dappsStore.upsert('radio.eth', { realm: 'web', manifest: { name: 'Radio' }, addedAt: 2 });
       grants.ensureEntry('radio.eth');
       mockSeedsOf = (key) => (key === NOTES ? ['rad:z1', 'rad:z2'] : key === 'radio.eth' ? ['rad:z2'] : []);
+      mockSeedKeys = () => [NOTES, 'radio.eth'];
       mockRadicle = {
         running: true,
         entries: [
@@ -4542,17 +4547,30 @@ describe('freedom://files in folders (SPEC §10.5): what the user’s nodes hold
       });
     });
 
-    test('a repository whose seed record is of a dapp with no grants is named as not added, as its pins are', async () => {
+    test('a repository seeded by a site that was never added is named as such, as its pins are', async () => {
       addNotes();
-      // A record with no grants: re-added after a signing-key change, its sheet not yet answered.
-      dappsStore.upsert('press.example', { realm: 'web', name: 'Small Press' });
+      // The site connected to Radicle the shipped way: the dapps store has nothing of it,
+      // the Radicle store has its seed records (providers/radicle.md §8).
       mockSeedsOf = (key) => (key === 'press.example' ? ['rad:z1', 'rad:z2'] : key === NOTES ? ['rad:z2'] : []);
+      mockSeedKeys = () => ['press.example', NOTES];
       mockRadicle = { running: true, entries: [{ rid: 'rad:z1', name: 'zine' }, { rid: 'rad:z2', name: null }] };
       const out = await nodes();
       expect(out.folders[1].entries.map((e) => [e.rid, e.author, e.others])).toEqual([
         ['rad:z1', 'press.example', undefined],
-        ['rad:z2', NOTES, undefined],
+        ['rad:z2', 'press.example', undefined],
       ]);
+      expect(out.gone).toEqual({ 'press.example': { name: null, removed: false } });
+    });
+
+    test('a dapp re-added after a signing-key change, its sheet not yet answered, reads as not added', async () => {
+      addNotes();
+      // A record with no grants: what Re-add… leaves until the next sheet is answered.
+      dappsStore.upsert('press.example', { realm: 'web', name: 'Small Press' });
+      mockSeedsOf = (key) => (key === 'press.example' ? ['rad:z1'] : []);
+      mockSeedKeys = () => ['press.example'];
+      mockRadicle = { running: true, entries: [{ rid: 'rad:z1', name: 'zine' }] };
+      const out = await nodes();
+      expect(out.folders[1].entries.map((e) => [e.rid, e.author])).toEqual([['rad:z1', 'press.example']]);
       expect(out.gone).toEqual({ 'press.example': { name: null, removed: false } });
     });
 
