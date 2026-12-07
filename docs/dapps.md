@@ -1567,9 +1567,11 @@ The user's ruling on FEEDBACK row 207, and the fix of row 208.
 ## The surface gallery (the spec's S24, 2026-12-04)
 
 `npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the
-dApps surfaces into `docs/dapps-gallery/`, which is committed: the
-specification describes the surfaces from it. Its README says what each file
-is. The tool is `test-dapps/_tools/gallery/`:
+dApps surfaces into `docs/dapps-gallery/`. The folder is not committed: the
+published copy is `mocks/` in the specification repository
+(https://github.com/0x-noad/FreedomBrowserDappSpec), and the specification
+describes the surfaces from it. Its README says what each file is. The tool
+is `test-dapps/_tools/gallery/`:
 
 - `fixtures.js` launches Freedom under the Playwright harness with a clock
   that moves only when a state file says so (`clock.js`, from 2026-11-02 09:30

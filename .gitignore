@@ -47,3 +47,6 @@ test-results/
 bee-bin/
 # RID of the baked Radicle fixture repository (test-dapps/_tools/radicle-home.js)
 test-dapps/radicle/fixture-rid.json
+# The surface gallery (npm run dapps:gallery) writes here; the published copy
+# is mocks/ in the specification repository.
+docs/dapps-gallery/
