@@ -462,10 +462,11 @@
   }
 
   /**
-   * A folder's row: its twist and icon, its name, the dApp in Author for a
-   * dApp's folder and its previous-build folder, and the total size of what
-   * is in it for those and for Shared. No Location, no date and no menu.
-   * The whole row opens and closes it.
+   * A folder's row: its twist and icon, its name, and the total size of
+   * what is in it for a dApp's folder, its previous-build folder and Shared.
+   * No Author, no Location, no date and no menu: a dApp's folder names its
+   * dApp, and that name is the link (`folderName`). The whole row opens and
+   * closes it.
    */
   function folderRow(folder, depth) {
     const { el, icon, fmtBytes, folderIcon } = kit();
@@ -484,13 +485,44 @@
     twist.setAttribute('aria-label', `${isOpen ? 'Close' : 'Open'} ${folder.name}`);
     twist.appendChild(icon('twist'));
     kind.append(twist, folderIcon(folder.variant));
-    const name = nameCell(folder, el('span', 'dp-fname', folder.name));
-    const author = folder.author ? authorCell({ author: folder.author, realm: folder.realm }) : el('td');
+    const name = nameCell(folder, folderName(folder));
     const size = el('td', 'dim num', folder.size === null ? '' : fmtBytes(folder.size));
     size.dataset.test = 'files-folder-size';
-    tr.append(kind, name, author, el('td', 'where'), el('td', 'dim'), size, el('td', 'more'));
+    tr.append(kind, name, el('td'), el('td', 'where'), el('td', 'dim'), size, el('td', 'more'));
     tr.addEventListener('click', () => toggleFolder(folder));
     return tr;
+  }
+
+  /**
+   * A folder's name. A dApp's folder and its previous-build folder: the name
+   * is a link to the dApp's details page, as the Author cell's word is, and
+   * on hover and on focus it is underlined and the arrow shows after it. A
+   * dApp the user removed or a site never added: the name alone, its
+   * tooltip saying which. Other folders: the name alone.
+   */
+  function folderName(folder) {
+    const { el, icon } = kit();
+    const text = el('span', 'dp-fname', folder.name);
+    if (!folder.author) return text;
+    const a = view().authorOf(folder.author, who());
+    const tip = view().authorTip({ author: folder.author, realm: folder.realm }, who());
+    if (a.state !== 'dapp') {
+      if (tip) text.title = tip;
+      return text;
+    }
+    const link = el('a', 'dp-flink');
+    link.href = '#';
+    link.title = tip;
+    link.setAttribute('aria-label', tip);
+    link.dataset.test = 'files-folder-link';
+    link.append(text, icon('launch', { cls: 'dp-who-go' }));
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      // The link opens the page and leaves the folder as it is.
+      e.stopPropagation();
+      api().openInNewTab(`freedom://dapps/${encodeURIComponent(folder.author)}`);
+    });
+    return link;
   }
 
   /** The one line of an open folder with nothing in it: a node that is not running says so. */

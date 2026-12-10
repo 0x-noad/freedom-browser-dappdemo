@@ -1344,6 +1344,31 @@ test('files: Add is green; a row’s Copy puts the file on the clipboard; Publis
   await expect(
     filesPage.locator(`[data-test="files-folder"][data-folder="dapp:${key}"] td.name`)
   ).toHaveText('Files checkDEV');
+  // A dApp's folder has no Author: its name is the link to the dApp's details
+  // page, underlined with the arrow after it on hover, and opening the page
+  // leaves the folder as it is.
+  const dappFolder = filesPage.locator(`[data-test="files-folder"][data-folder="dapp:${key}"]`);
+  await expect(dappFolder.locator('td').nth(2)).toHaveText('');
+  await expect(dappFolder.locator('[data-test="files-author-cell"]')).toHaveCount(0);
+  const folderLink = dappFolder.locator('[data-test="files-folder-link"]');
+  await expect(folderLink).toHaveAttribute('title', 'Files check (DEV)');
+  await expect(folderLink.locator('.dp-fname')).toHaveText('Files check');
+  await expect(folderLink.locator('.dp-who-go')).toBeHidden();
+  await folderLink.hover();
+  await expect(folderLink.locator('.dp-who-go')).toBeVisible();
+  expect(await folderLink.locator('.dp-fname').evaluate((n) => getComputedStyle(n).textDecorationLine)).toBe(
+    'underline'
+  );
+  const openBefore = await dappFolder.getAttribute('data-open');
+  await folderLink.click();
+  const detailsPage = await pageFor(electronApp, '/pages/dapps.html');
+  await expect(detailsPage.locator('#d-key')).toHaveText(key);
+  await window.evaluate(() => {
+    const wv = [...document.querySelectorAll('webview')].find((w) => /\/pages\/files\.html/.test(w.getURL()));
+    document.querySelector(`.tab[data-tab-id="${wv.dataset.tabId}"]`).click();
+  });
+  await expect(dappFolder).toHaveAttribute('data-open', openBefore);
+  await filesPage.mouse.move(0, 0);
   // Its Author cell is a person and the word "User": no link and no arrow.
   // The icon is the size of a dApp's, so the words line up down the column.
   const userCell = rowOf('mine.txt').locator('[data-test="files-author-cell"]');

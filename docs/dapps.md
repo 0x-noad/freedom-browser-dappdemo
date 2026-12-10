@@ -1564,6 +1564,24 @@ The user's ruling on FEEDBACK row 207, and the fix of row 208.
   with the scrollbar's thumb hidden where the system draws scrollbars over
   the page (`pageShot` in `capture.js`).
 
+### A dApp's folder names its dApp (the user's call, 2026-12-10)
+
+Not yet in the specification (surfaces/files.md §3.3 gives a dApp's folder
+the dApp in Author; FEEDBACK round 28 asks for the change).
+
+- A folder's row has no Author at all. A dApp's folder and its previous
+  build's folder had the dApp's icon and "dApp" there; their names already
+  say whose they are.
+- Instead the name of either is the link to the dApp's details page
+  (`folderName` in `files.js`, `data-test="files-folder-link"`): on hover
+  and on keyboard focus the name turns the accent, is underlined, and the
+  Author link's arrow shows after it. Its tooltip and accessible name are
+  the Author link's (the dApp's name, "(DEV)" after a `dev:` dApp's). A
+  click opens the page in a new tab and leaves the folder open or closed
+  as it was.
+- The folder of a dApp the user removed, or of a site never added, keeps a
+  plain name whose tooltip says which ("… (removed)", "… (not added)").
+
 ## The surface gallery (the spec's S24, 2026-12-04)
 
 `npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the

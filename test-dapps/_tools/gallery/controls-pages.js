@@ -432,11 +432,21 @@ const CONTROLS = [
     test: 'files-author-link',
     label:
       'The dApp’s icon and the word dApp, with an arrow on hover and on focus; tooltip and accessible name are the dApp’s name, with (DEV) for a dev: dApp',
-    does: 'Opens the dApp’s details page in a new tab. On a folder’s row it leaves the folder as it is.',
+    does: 'Opens the dApp’s details page in a new tab.',
     unlock: NO,
     log: NOTHING,
     hidden:
-      'on an entry of the user’s or of Freedom Agent’s; on one of a dApp the user removed (a grey bin, “<name> (removed)”) and of a site that was never added (a grey question mark, “<address> (not added)”): icon and word are then no link',
+      'on an entry of the user’s or of Freedom Agent’s; on one of a dApp the user removed (a grey bin, “<name> (removed)”) and of a site that was never added (a grey question mark, “<address> (not added)”): icon and word are then no link. A folder’s row has no Author',
+  },
+  {
+    test: 'files-folder-link',
+    label:
+      'The name of a dApp’s folder, and of its previous build’s folder: underlined in the accent with an arrow after it on hover and on focus; tooltip and accessible name are the dApp’s name, with (DEV) for a dev: dApp',
+    does: 'Opens the dApp’s details page in a new tab and leaves the folder as it is.',
+    unlock: NO,
+    log: NOTHING,
+    hidden:
+      'on the folders that are no dApp’s (Shared, the nodes’); on the folder of a dApp the user removed or of a site never added: the name is then no link, its tooltip “<name> (removed)” or “<address> (not added)”',
   },
   {
     test: 'files-more',

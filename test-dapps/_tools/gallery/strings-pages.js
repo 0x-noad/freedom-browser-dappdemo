@@ -1200,8 +1200,8 @@ const files = [
     'files.folder.held',
     '{dApp} (previous build)',
     VIEW,
-    'the name of the folder at the end of a dApp’s folder: the private files a build left when its dApp was re-added after a signing-key change',
-    ['files-folder'],
+    'the name of the folder at the end of a dApp’s folder: the private files a build left when its dApp was re-added after a signing-key change. While the dApp is added the name is a link to its details page',
+    ['files-folder', 'files-folder-link'],
     { composed: true, pattern: /^.+ \(previous build\)$/ }
   ),
   p(
@@ -1414,7 +1414,7 @@ const files = [
     'files.author.dapp',
     'dApp',
     VIEW,
-    'the Author column of a dApp’s file, Swarm entry or repository, and of a dApp’s folder; who it is, is its tooltip. With the dApp’s own icon it is a link to the details page. With a grey bin (a dApp the user removed) or a grey question mark (a site that published and was never added) it is no link',
+    'the Author column of a dApp’s file, Swarm entry or repository (a dApp’s folder has no Author: its name is the link); who it is, is its tooltip. With the dApp’s own icon it is a link to the details page. With a grey bin (a dApp the user removed) or a grey question mark (a site that published and was never added) it is no link',
     ['.dp-who-word'],
     { where: [at('files-author-link'), at('files-author-cell')] }
   ),
@@ -1423,8 +1423,8 @@ const files = [
     'files.author.dev',
     '{name} (DEV)',
     VIEW,
-    'tooltip and accessible name of the Author of a `dev:` dApp’s entry and folder (the name alone for any other added dApp)',
-    named(['files-author-link']),
+    'tooltip and accessible name of the Author of a `dev:` dApp’s entry, and of the name of its folder and of its previous build’s folder (the name alone for any other added dApp)',
+    named(['files-author-link', 'files-folder-link']),
     { composed: true, pattern: /^.+ \(DEV\)$/ }
   ),
   p(
