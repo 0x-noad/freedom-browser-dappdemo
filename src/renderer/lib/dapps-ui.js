@@ -1277,7 +1277,7 @@ function buildRow(model) {
   const row = { label: 'Build', value: build };
   if (!from) return row;
   const was = [
-    document.createTextNode('Was '),
+    document.createTextNode('Prev. build: '),
     el('code', null, shortReference(from)),
     copyButton(from, 'Copy previous build', 'dapp-notice-build-was-copy'),
   ];

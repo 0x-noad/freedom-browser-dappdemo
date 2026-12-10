@@ -1328,6 +1328,16 @@ test('files: Add is green; a row’s Copy puts the file on the clipboard; Publis
   await add.click();
   await expect(rows).toHaveCount(3);
   await expect(rowOf('mine.txt')).toHaveAttribute('data-author', 'user');
+  // The log names the file the pick added, and the line folds with nothing.
+  const added = await electronApp.evaluate(() => {
+    const req = process.mainModule.require;
+    const activity = req(req('path').join(process.cwd(), 'src/main/dapps/activity-log.js'));
+    return activity
+      .currentSession()
+      .rows.filter((r) => r.kind === 'change' && r.event === 'files-added')
+      .map((r) => [r.detail.name, r.detail.files, r.count || 1]);
+  });
+  expect(added).toEqual([['mine.txt', 1, 1]]);
   // It is in the pool, not the development pool: no DEV tag after its name,
   // where the test dApp's two files have one.
   await expect(rowOf('mine.txt')).toHaveAttribute('data-realm', 'web');

@@ -90,6 +90,11 @@
     'dev-wiped',
   ]);
 
+  // The changes that are a dApp's own lines (surfaces/log.md §3.4.2): its
+  // name is their label, so their words do not repeat it. Every other change
+  // to a dApp is Settings and names it in its words.
+  const OWN_EVENTS = new Set(['dapp-added', 'dapp-readded', 'dapp-removed']);
+
   /** True for what is done to a dApp's Safe from the browser's pages: a value copied or deleted, a Safe emptied or exported. */
   function isSafeEvent(row) {
     if (row.event === 'safe-copied' || row.event === 'safe-deleted') return true;
@@ -99,7 +104,8 @@
   /**
    * The kind of a row's label, which the Type filter reads: `session`,
    * `settings`, `files`, `safe`, or `dapp` for a row labelled with a dApp's
-   * name (its visits, a capability it gave up, a tab of its the Agent held).
+   * name (its visits, its being added, re-added or removed, a capability it
+   * gave up, a tab of its the Agent held).
    * Freedom Agent has no label of its own: what it did with shared files is
    * a `files` row, and its two switches, stored with its entries, are the
    * user's settings.
@@ -110,7 +116,7 @@
     if (row.kind === 'agent') return row.event === 'switch' ? 'settings' : 'files';
     if (row.kind === 'agent-conversation') return 'files';
     if (row.kind === 'change') {
-      if (row.event === 'capability-relinquished' || row.by === 'dapp') return 'dapp';
+      if (row.event === 'capability-relinquished' || row.by === 'dapp' || OWN_EVENTS.has(row.event)) return 'dapp';
       if (isSafeEvent(row)) return 'safe';
       return FILES_EVENTS.has(row.event) ? 'files' : 'settings';
     }
@@ -283,6 +289,15 @@
    */
   const authorWords = (text) => Object.freeze({ author: String(text) });
   const isAuthorWords = (p) => Boolean(p) && typeof p === 'object' && typeof p.author === 'string';
+  /**
+   * A file's name in a line (surfaces/log.md §3.4.3): longer than 32
+   * characters, its first 31 and "…" (`log.file.cut`), the whole name its
+   * tooltip. Characters are counted as the details page cuts an address.
+   */
+  const FILE_CUT = 32;
+  const fileWords = (name) => Object.freeze({ file: String(name) });
+  const isFileWords = (p) => Boolean(p) && typeof p === 'object' && typeof p.file === 'string';
+  const cutFile = (name) => (name.length > FILE_CUT ? `${name.slice(0, FILE_CUT - 1)}…` : name);
   /** §6.12: the release note an approved update's notice showed, after the line's own words. */
   const releaseNoteParts = (note) =>
     note?.text ? ['. From the author: ', authorWords(note.text), note.url ? ` (${note.url})` : ''] : [];
@@ -340,26 +355,19 @@
     const caps = list(d.capabilities);
     // A file's author, when the row names one dApp.
     const from = row.dapp ? [' from ', DAPP] : [];
-    const file = d.name || 'a file';
+    const file = d.name ? fileWords(d.name) : 'a file';
     switch (row.event) {
+      // The dApp's own lines: its name is the label (OWN_EVENTS).
       case 'dapp-added':
         return [
-          'Added ',
-          DAPP,
-          ` with ${caps || 'no capability'}${d.alwaysAllow?.length ? `; Auto-approve on for ${list(d.alwaysAllow)}` : ''}`,
+          `Added with ${caps || 'no capability'}${d.alwaysAllow?.length ? `; Auto-approve on for ${list(d.alwaysAllow)}` : ''}`,
         ];
       case 'dapp-removed':
         return [
-          'Removed ',
-          DAPP,
-          `${d.after === 'key-change' ? ' after the signing-key warning' : ''}; its shared files were ${d.shared === 'removed' ? 'removed too' : 'kept'}`,
+          `Removed${d.after === 'key-change' ? ' after the signing-key warning' : ''}; its shared files were ${d.shared === 'removed' ? 'removed too' : 'kept'}`,
         ];
       case 'dapp-readded':
-        return [
-          'Re-added ',
-          DAPP,
-          ' after the signing-key warning; the previous build’s data was set aside',
-        ];
+        return ['Re-added after the signing-key warning; the previous build’s data was set aside'];
       case 'capability-granted':
         return [`Granted ${caps} to `, DAPP];
       case 'capability-revoked':
@@ -418,7 +426,14 @@
           d.from === 'previous-build' ? ' (previous build)' : '',
           many,
         ];
+      // One pick, one line: the first file it added and how many others
+      // (§3.4.7). An entry an earlier log kept with no name, folded or not,
+      // reads as it did.
       case 'files-added':
+        if (typeof d.name === 'string' && d.name) {
+          const others = Number.isFinite(d.files) ? d.files - 1 : 0;
+          return ['Added ', file, others > 0 ? ` and ${others} more` : ''];
+        }
         return [
           row.count > 1 || !Number.isFinite(d.files)
             ? `Added files${many}`
@@ -427,17 +442,18 @@
       case 'file-remarked':
         return row.count > 1
           ? ['Re-marked files', ...from, many]
-          : [`Marked ${file}`, ...from, ` ${d.mark}`];
+          : ['Marked ', file, ...from, ` ${d.mark}`];
       case 'file-published':
-        return [`Published ${file}`, ...from, ` to ${providerName(d.provider || 'swarm')}`];
+        return ['Published ', file, ...from, ` to ${providerName(d.provider || 'swarm')}`];
       case 'file-copied':
-        return [`Copied ${file}`, ...from, fileFacts(d)];
+        return ['Copied ', file, ...from, fileFacts(d)];
       // freedom://files, Copy to Shared: from a dApp's private file, from what
       // a previous build left, or from the one file a Swarm entry is.
       case 'file-copied-to-shared':
-        if (d.from === 'swarm') return [`Copied ${file} from Swarm to Shared`];
+        if (d.from === 'swarm') return ['Copied ', file, ' from Swarm to Shared'];
         return [
-          `Copied ${file}`,
+          'Copied ',
+          file,
           ...from,
           `${d.from === 'previous-build' ? ' (previous build)' : ''} to Shared`,
         ];
@@ -603,6 +619,7 @@
     return parts
       .map((p, n) => {
         if (isAuthorWords(p)) return `“${p.author}”`;
+        if (isFileWords(p)) return cutFile(p.file);
         if (p !== DAPP && p !== DAPP_S && p !== MARKS) return p;
         const d = dappWords(row);
         const marks = `${d.dev ? ' (DEV)' : ''}${d.removed ? ' (removed)' : ''}`;
@@ -639,6 +656,12 @@
     parts.forEach((p, n) => {
       if (p === MARKS) appendMarks(into, row);
       else if (isAuthorWords(p)) into.appendChild(el('span', 'dlog-author', p.author));
+      else if (isFileWords(p)) {
+        const shown = cutFile(p.file);
+        const name = el('span', 'dlog-file', shown);
+        if (shown !== p.file) name.title = p.file;
+        into.appendChild(name);
+      }
       else if (p === DAPP || p === DAPP_S) {
         const name = el('span', nameClass, nameAt(row, p, n === 0));
         if (row.dapp) name.title = row.dapp.added === false ? `${row.dapp.key} (removed)` : row.dapp.key;
@@ -736,6 +759,8 @@
   function rowSearchText(row) {
     const parts = [actorWord(row), rowText(row)];
     if (row.dapp) parts.push(row.dapp.name, row.dapp.key);
+    // A cut file name is found by the whole of it.
+    if (row.kind === 'change' && typeof row.detail?.name === 'string') parts.push(row.detail.name);
     for (const e of row.entries || []) parts.push(entrySearchText(e));
     return parts.filter(Boolean).join(' ').toLowerCase();
   }

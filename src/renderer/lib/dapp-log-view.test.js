@@ -121,7 +121,7 @@ describe('a line reads who, then Label: action', () => {
       'Agent  Field Notes: 4 calls, 15:10 to 15:12'
     );
     expect(line(row('dapp-added', { capabilities: ['safe:store', 'files:own'] }, { dapp: LAB }))).toBe(
-      'User  Settings: Added Prompt lab (DEV) with safe:store, files:own'
+      'User  Prompt lab (DEV): Added with safe:store, files:own'
     );
     expect(line(row('always-allow', { id: 'swarm:publish', on: true }, { dapp: NOTES }))).toBe(
       'User  Settings: Auto-approve turned on for swarm:publish in Field Notes'
@@ -178,28 +178,39 @@ describe('a line reads who, then Label: action', () => {
     );
   });
 
-  test('Settings: a dApp added, removed, paused, resumed, re-added', () => {
+  test('a dApp added, re-added or removed is its own line; paused and resumed are Settings', () => {
+    // The three are labelled with the dApp's name, so their words do not repeat it; who is User.
     expect(read(row('dapp-added', { capabilities: [] }, { dapp: NOTES }))).toEqual([
       'User',
-      'settings',
-      'Settings: Added Field Notes with no capability',
+      'dapp',
+      'Field Notes: Added with no capability',
     ]);
     expect(
       view.rowText(row('dapp-added', { capabilities: ['files:own'], alwaysAllow: ['swarm:publish'] }, { dapp: NOTES }))
-    ).toBe('Settings: Added Field Notes with files:own; Auto-approve on for swarm:publish');
+    ).toBe('Field Notes: Added with files:own; Auto-approve on for swarm:publish');
     expect(view.rowText(row('dapp-removed', { shared: 'kept' }, { dapp: RADIO }))).toBe(
-      'Settings: Removed Swarm Radio; its shared files were kept'
+      'Swarm Radio: Removed; its shared files were kept'
     );
     expect(
       view.rowText(row('dapp-removed', { shared: 'removed', after: 'key-change' }, { dapp: RADIO }))
-    ).toBe('Settings: Removed Swarm Radio after the signing-key warning; its shared files were removed too');
+    ).toBe('Swarm Radio: Removed after the signing-key warning; its shared files were removed too');
     expect(view.rowText(row('dapp-readded', {}, { dapp: LEDGER }))).toBe(
-      'Settings: Re-added Ledger Lite after the signing-key warning; the previous build’s data was set aside'
+      'Ledger Lite: Re-added after the signing-key warning; the previous build’s data was set aside'
     );
     expect(view.rowText(row('dapp-paused', undefined, { dapp: RADIO }))).toBe('Settings: Paused Swarm Radio');
     expect(view.rowText(row('dapp-resumed', undefined, { dapp: RADIO }))).toBe('Settings: Resumed Swarm Radio');
-    for (const event of ['dapp-added', 'dapp-removed', 'dapp-readded', 'dapp-paused', 'dapp-resumed'])
+    for (const event of ['dapp-added', 'dapp-removed', 'dapp-readded']) {
+      expect(view.typeOf(row(event, {}, { dapp: NOTES }))).toBe('dapp');
+      expect(view.actorOf(row(event, {}, { dapp: NOTES }))).toBe('user');
+      expect(view.rowMatches(row(event, {}, { dapp: NOTES }), { type: 'dapp' })).toBe(true);
+      expect(view.rowMatches(row(event, {}, { dapp: NOTES }), { type: 'settings' })).toBe(false);
+    }
+    for (const event of ['dapp-paused', 'dapp-resumed'])
       expect(view.typeOf(row(event, {}, { dapp: NOTES }))).toBe('settings');
+    // A re-added dApp that was later removed is marked so on its own line.
+    expect(view.rowText(row('dapp-readded', {}, { dapp: { ...LEDGER, added: false } }))).toBe(
+      'Ledger Lite (removed): Re-added after the signing-key warning; the previous build’s data was set aside'
+    );
   });
 
   test('Settings: a capability granted, revoked, paused, resumed; Auto-approve; a request declined', () => {
@@ -393,6 +404,19 @@ describe('a line reads who, then Label: action', () => {
   });
 
   test('Files: files added, deleted, re-marked, published and copied from the browser’s pages', () => {
+    // A pick names the first file it added, and how many others.
+    expect(read(row('files-added', { files: 1, bytes: 10, name: 'notes.md' }))).toEqual([
+      'User',
+      'files',
+      'Files: Added notes.md',
+    ]);
+    expect(view.rowText(row('files-added', { files: 2, bytes: 10, name: 'notes.md' }))).toBe(
+      'Files: Added notes.md and 1 more'
+    );
+    expect(view.rowText(row('files-added', { files: 4, bytes: 10, name: 'notes.md' }))).toBe(
+      'Files: Added notes.md and 3 more'
+    );
+    // An entry an earlier log kept with no name reads as it did, folded or not.
     expect(read(row('files-added', { files: 2, bytes: 10 }))).toEqual(['User', 'files', 'Files: Added 2 files']);
     expect(view.rowText(row('files-added', { files: 1, bytes: 10 }))).toBe('Files: Added 1 file');
     expect(view.rowText(row('files-added', { files: 2, bytes: 30 }, { count: 3 }))).toBe(
@@ -700,8 +724,35 @@ describe('a line reads who, then Label: action', () => {
     ).toBe('Swarm Radio (removed): Gave up files:read');
     // The row that says it was removed does not say it twice.
     expect(view.rowText(row('dapp-removed', { shared: 'kept' }, { dapp: gone }))).toBe(
-      'Settings: Removed Swarm Radio; its shared files were kept'
+      'Swarm Radio: Removed; its shared files were kept'
     );
+    expect(view.rowText(row('dapp-removed', { shared: 'kept' }, { dapp: { ...LAB, added: false } }))).toBe(
+      'Prompt lab (DEV): Removed; its shared files were kept'
+    );
+  });
+
+  test('a file named in a line longer than 32 characters is cut to its first 31 and "…"', () => {
+    const long = 'a-very-long-file-name-for-the-log.txt'; // 37 characters
+    const at32 = 'exactly-thirty-two-characters.md'; // 32
+    expect(at32).toHaveLength(32);
+    const cut = `${long.slice(0, 31)}…`;
+    expect(view.rowText(row('files-added', { files: 1, name: long }))).toBe(`Files: Added ${cut}`);
+    expect(view.rowText(row('files-added', { files: 3, name: long }))).toBe(`Files: Added ${cut} and 2 more`);
+    expect(view.rowText(row('files-added', { files: 1, name: at32 }))).toBe(`Files: Added ${at32}`);
+    expect(view.rowText(row('file-copied', { name: long, mark: 'shared', size: 10 }, { dapp: NOTES }))).toBe(
+      `Files: Copied ${cut} from Field Notes (shared, 10 B)`
+    );
+    expect(view.rowText(row('file-copied-to-shared', { name: long, from: 'swarm' }))).toBe(
+      `Files: Copied ${cut} from Swarm to Shared`
+    );
+    expect(view.rowText(row('file-published', { name: long, provider: 'swarm' }, { dapp: NOTES }))).toBe(
+      `Files: Published ${cut} from Field Notes to Swarm`
+    );
+    expect(view.rowText(row('file-remarked', { name: long, mark: 'private' }, { dapp: NOTES }))).toBe(
+      `Files: Marked ${cut} from Field Notes private`
+    );
+    // The search finds a cut name by the whole of it.
+    expect(view.rowMatches(row('files-added', { files: 1, name: long }), { search: 'for-the-log.txt' })).toBe(true);
   });
 });
 
@@ -786,6 +837,27 @@ describe('the drawn row: two columns, and only the label, (DEV) and a bad outcom
     expect(next.all('dlog-time')[0].textContent).toBe('5 Nov, 00:12');
     expect(next.all('dlog-time')[0].title).toBe('5 Nov 2026 00:12');
     expect(next.dataset.day).toBe('other');
+  });
+
+  test('a cut file name has the whole name for its tooltip; a short one has none', () => {
+    const long = 'a-very-long-file-name-for-the-log.txt';
+    const cut = view.rowElement(row('files-added', { files: 2, name: long }));
+    const [name] = cut.all('dlog-file');
+    expect(name.textContent).toBe(`${long.slice(0, 31)}…`);
+    expect(name.title).toBe(long);
+    expect(cut.all('dlog-what')[0].textContent).toBe(`Files: Added ${long.slice(0, 31)}… and 1 more`);
+    const [whole] = view.rowElement(row('files-added', { files: 1, name: 'notes.md' })).all('dlog-file');
+    expect(whole.textContent).toBe('notes.md');
+    expect(whole.title).toBeUndefined();
+  });
+
+  test('a dApp added or removed: its name is the label, in the dApp colour, with its marks', () => {
+    const li = view.rowElement(row('dapp-added', { capabilities: ['files:own'] }, { dapp: LAB }));
+    expect(li.dataset.type).toBe('dapp');
+    expect(li.all('dlog-actor')[0].textContent).toBe('User');
+    expect(texts(li, 'dlog-label')).toEqual(['Prompt lab']);
+    expect(texts(li, 'dlog-dev')).toEqual(['(DEV)']);
+    expect(li.all('dlog-what')[0].textContent).toBe('Prompt lab (DEV): Added with files:own');
   });
 
   test('column 1 is the time and the actor; column 2 the label, a colon and the action', () => {

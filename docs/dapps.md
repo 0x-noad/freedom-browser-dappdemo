@@ -534,7 +534,7 @@ left for stage 3 (the next section).
 - **The update notice** (§5.3): titled **Update**; a table with Version,
   Signing ("Same key" with a check, "New key, endorsed by the previous",
   "Not signed") and Build (the new reference shortened, with a copy button;
-  its (i) opens "Was <previous>"); **Requested permissions**, on (the user
+  its (i) opens "Prev. build: <previous>"); **Requested permissions**, on (the user
   switches off what they refuse; OK grants the rest, without always-allow);
   **Relinquished permissions**, struck. **Decline** / **OK**. Where a changed
   scope resets an always-allow the table says "Auto-approve: turned off".
@@ -1581,6 +1581,38 @@ the dApp in Author; FEEDBACK round 28 asks for the change).
   as it was.
 - The folder of a dApp the user removed, or of a site never added, keeps a
   plain name whose tooltip says which ("… (removed)", "… (not added)").
+
+### The update notice's previous build (the user's call, 2026-12-10)
+
+The (i) behind an update notice's **Build** row reads "Prev. build:
+`{reference}`" (`notice.build.was`), where it read "Was `{reference}`"
+(`buildRow` in `dapps-ui.js`). FEEDBACK round 29 hands the wording back.
+
+## After the spec's S32 (2026-12-10): the log's own lines, an add names its file
+
+- **Added, re-added and removed are the dApp's own lines.** `typeOf` in
+  `dapp-log-view.js` returns `dapp` for `dapp-added`, `dapp-readded` and
+  `dapp-removed` (`OWN_EVENTS`), so the dApp's name, with "(DEV)" and
+  "(removed)" as on a visit, is the label in the connected colour, and the
+  Type filter's dApp keeps them where Settings did. `changeAction` drops the
+  name from their words: "Field Notes: Added with safe:store", "Weather Log:
+  Removed; its shared files were kept". Who stays User. The details page's
+  box is unchanged (visits only).
+- **An add names its file.** `dapps:files-add` in `core.js` logs
+  `detail.name`, the first file the pick added (never one the alert
+  refused), beside `files` and `bytes`, and no longer `fold`s: each pick is
+  its own line, "Added {file}" or "Added {file} and {count} more". An entry
+  an earlier log kept with no `detail.name` reads as before ("Added 2
+  files", "Added files (×3)"). The export carries `detail` as it is.
+- **A file's name in a line is cut.** `fileWords`/`cutFile`: in the add,
+  Copy, Copy to Shared, Publish and the kept Marked line, a name longer than
+  32 characters (counted as `String.length`, as the details page's
+  `shorten` counts an address) shows its first 31 and "…", in a
+  `.dlog-file` span whose tooltip is the whole name. The search reads the
+  whole name. A visit's entries keep names whole.
+- The gallery's log world now adds three files in one pick, the first
+  `allotment-rota-for-the-spring-season.txt` (40 characters), so its line
+  shows the cut and "and 2 more" at once.
 
 ## The surface gallery (the spec's S24, 2026-12-04)
 

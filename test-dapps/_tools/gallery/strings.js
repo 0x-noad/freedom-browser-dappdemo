@@ -690,7 +690,7 @@ const STRINGS = [
   ),
   s(
     'notice.build.was',
-    'Was `{reference}`',
+    'Prev. build: `{reference}`',
     UI,
     'under the Build row, once its (i) is clicked: the previous build',
     { composed: true }

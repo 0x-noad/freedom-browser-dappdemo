@@ -130,7 +130,7 @@ test.describe('window.dapp on ipfs:// and ipns:// origins', () => {
     await expect(build.locator('.dapps-mono')).toHaveText(`${CID_B.slice(0, 4)}…${CID_B.slice(-4)}`);
     await build.locator('.dapps-info').click();
     await expect(window.locator('#dapp-sheet-body .dapps-note-inline:visible')).toHaveText(
-      `Was ipfs:${CID_A.slice(0, 4)}…${CID_A.slice(-4)}`
+      `Prev. build: ipfs:${CID_A.slice(0, 4)}…${CID_A.slice(-4)}`
     );
     await window.locator('#dapp-sheet-approve').click();
     await expect.poll(() => listOwn(window, url), { timeout: 15000 }).toBe('resolved');

@@ -1790,7 +1790,7 @@ const files = [
 const TYPES = [
   ['all', 'All', 'every line'],
   ['session', 'Session', 'the identity unlocked or locked'],
-  ['settings', 'Settings', 'a setting, a permission or a dApp’s standing changed'],
+  ['settings', 'Settings', 'a setting or a permission changed, or a dApp’s standing other than its being added or removed'],
   [
     'files',
     'Files',
@@ -1800,7 +1800,7 @@ const TYPES = [
   [
     'dapp',
     'dApp',
-    'the lines labelled with a dApp’s name: its visits, a permission it gave up, a tab of its that Freedom Agent held',
+    'the lines labelled with a dApp’s name: its visits, its being added, re-added or removed, a permission it gave up, a tab of its that Freedom Agent held',
   ],
 ].map(([id, text, what]) =>
   p(
@@ -1888,55 +1888,49 @@ const line = (id, text, when, more = {}) =>
 const lines = [
   line(
     'dapp-added',
-    'Added {dapp} with {permissions}',
-    'a dApp was added (dapp-added); the permissions by their ids, with commas'
+    'Added with {permissions}',
+    'a dApp was added (dapp-added); the permissions by their ids, with commas. The line is labelled with the dApp’s name, so its words do not repeat it'
   ),
   line(
     'dapp-added.none',
-    'Added {dapp} with no capability',
-    'a dApp was added with no permission',
+    'Added with no capability',
+    'a dApp was added with no permission. The line is labelled with the dApp’s name, so its words do not repeat it',
     { composed: true }
   ),
   line(
     'dapp-added.auto',
-    'Added {dapp} with {permissions}; Auto-approve on for {list}',
-    'a dApp was added with Auto-approve ticked for some permissions',
+    'Added with {permissions}; Auto-approve on for {list}',
+    'a dApp was added with Auto-approve ticked for some permissions. The line is labelled with the dApp’s name, so its words do not repeat it',
     { composed: true }
   ),
   line(
     'dapp-removed.kept',
-    'Removed {dapp}; its shared files were kept',
-    'a dApp was removed (dapp-removed) and its shared files kept',
+    'Removed; its shared files were kept',
+    'a dApp was removed (dapp-removed) and its shared files kept. The line is labelled with the dApp’s name, so its words do not repeat it',
     { composed: true }
   ),
   line(
     'dapp-removed.removed',
-    'Removed {dapp}; its shared files were removed too',
-    'a dApp was removed with its shared files',
+    'Removed; its shared files were removed too',
+    'a dApp was removed with its shared files. The line is labelled with the dApp’s name, so its words do not repeat it',
     { composed: true }
   ),
   line(
     'dapp-removed.key-change',
-    'Removed {dapp} after the signing-key warning; its shared files were kept',
-    'a dApp was removed while its signing-key warning waited (the Remove dApp sheet that Remove… on Signing key changed raises), its shared files kept',
-    {
-      composed: true,
-      pattern: /^Removed .+ after the signing-key warning; its shared files were kept$/,
-    }
+    'Removed after the signing-key warning; its shared files were kept',
+    'a dApp was removed while its signing-key warning waited (the Remove dApp sheet that Remove… on Signing key changed raises), its shared files kept. The line is labelled with the dApp’s name, so its words do not repeat it',
+    { composed: true }
   ),
   line(
     'dapp-removed.key-change.removed',
-    'Removed {dapp} after the signing-key warning; its shared files were removed too',
-    'the same, its shared files removed with it',
-    {
-      composed: true,
-      pattern: /^Removed .+ after the signing-key warning; its shared files were removed too$/,
-    }
+    'Removed after the signing-key warning; its shared files were removed too',
+    'the same, its shared files removed with it. The line is labelled with the dApp’s name, so its words do not repeat it',
+    { composed: true }
   ),
   line(
     'dapp-readded',
-    'Re-added {dapp} after the signing-key warning; the previous build’s data was set aside',
-    'a dApp was re-added from Signing key changed (dapp-readded)'
+    'Re-added after the signing-key warning; the previous build’s data was set aside',
+    'a dApp was re-added from Signing key changed (dapp-readded). The line is labelled with the dApp’s name, so its words do not repeat it'
   ),
   line(
     'capability-granted',
@@ -2150,8 +2144,20 @@ const lines = [
   ),
   line(
     'files-added',
+    'Added {file}',
+    'the user added one file on freedom://files (files-added): its name, cut when it is long (log.file.cut). Each pick is a line of its own: these lines do not fold',
+    { composed: true, pattern: /^Added (?!with |files\b|\d+ files?$)(?!.* and \d+ more$).+$/s }
+  ),
+  line(
+    'files-added.more',
+    'Added {file} and {count} more',
+    'the user added several files in one pick on freedom://files (files-added): the name of the first, cut when it is long, then how many others (“and 1 more”)',
+    { composed: true, pattern: /^Added .+ and \d+ more$/s }
+  ),
+  line(
+    'files-added.count',
     'Added {count} files',
-    'the user added files on freedom://files (files-added): “Added 1 file”; several such lines in a row fold into “Added files (×{count})”',
+    'kept from an earlier log: files added, recorded with no name: how many (“Added 1 file”); such lines in a row read “Added files (×{count})”',
     { composed: true, pattern: /^Added (\d+ files?|files( \(×\d+\))?)$/ }
   ),
   line(
@@ -2447,7 +2453,7 @@ const logRows = [
   head(
     'log.label.settings',
     'Settings',
-    'the label of a line about a setting, a permission or a dApp’s standing',
+    'the label of a line about a setting, a permission or a dApp’s standing other than its being added or removed',
     ['.dlog-label'],
     HEAD
   ),
@@ -2486,6 +2492,13 @@ const logRows = [
     'the tooltip of the name of a dApp that is no longer added (the key alone otherwise)',
     [['.dlog-name', 'tip']],
     { composed: true, pattern: /^\S+ \(removed\)$/, where: [at('dlog-row-head', 'tooltip')] }
+  ),
+  head(
+    'log.file.cut',
+    '{start}…',
+    'a file’s name in a line of the log, when it is longer than 32 characters: its first 31 and “…”, the whole name in the tooltip',
+    ['.dlog-file'],
+    { ...HEAD, composed: true, pattern: /^.{31}…$/su }
   ),
   head(
     'log.visit.when',

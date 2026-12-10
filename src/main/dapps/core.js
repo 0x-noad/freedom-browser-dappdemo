@@ -4421,10 +4421,16 @@ function registerDappsIpc(deps = {}) {
         errors.push({ file: path.basename(fp), error: toWire(err) });
       }
     }
+    // One pick is one line of its own, naming the first file it added (§6.12;
+    // surfaces/log.md §3.4.4, §3.4.7): adds do not fold. A file the alert
+    // refused is neither counted nor named.
     if (added.length)
       logChange('files-added', null, {
-        detail: { files: added.length, bytes: added.reduce((n, f) => n + (f?.size || 0), 0) },
-        fold: true,
+        detail: {
+          files: added.length,
+          bytes: added.reduce((n, f) => n + (f?.size || 0), 0),
+          name: added[0].name,
+        },
       });
     broadcastChanged(null);
     return { ok: true, added, errors };

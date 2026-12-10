@@ -60,9 +60,16 @@ test('three sessions, the filters, the search, Export and Clear all', async ({ g
   // added, a dApp's private file copied to Shared and an entry deleted from
   // the Swarm node (the system's picker and clipboard, and both nodes, stood
   // in for: no node is asked for anything).
+  // One pick of three files, the first with a name longer than a line shows
+  // whole: "Added allotment-rota-for-the-spring-s… and 2 more" (surfaces/log.md
+  // §3.4.3, §3.4.7).
+  const long = testInfo.outputPath('allotment-rota-for-the-spring-season.txt');
   const mine = testInfo.outputPath('allotment-rota.txt');
+  const order = testInfo.outputPath('seed-order.csv');
+  fs.writeFileSync(long, 'x'.repeat(2200));
   fs.writeFileSync(mine, 'x'.repeat(1480));
-  await standIn(g, [mine]);
+  fs.writeFileSync(order, 'seed,count\nkale,2\n');
+  await standIn(g, [long, mine, order]);
   await g.closePane();
   await g.newTab();
   const details = await g.internal(`freedom://dapps/${encodeURIComponent(g.key('notes'))}`);
@@ -86,6 +93,7 @@ test('three sessions, the filters, the search, Export and Clear all', async ({ g
   await openFolders(files);
   await files.locator('[data-test="files-add"]').click();
   await expect(files.locator('tr[data-name="allotment-rota.txt"]')).toBeVisible();
+  await expect(files.locator('tr[data-name="seed-order.csv"]')).toBeVisible();
   await g.tick(20);
   await files
     .locator('tr[data-test="files-row"][data-name="may.md"] [data-test="files-more"]')
@@ -110,7 +118,10 @@ test('three sessions, the filters, the search, Export and Clear all', async ({ g
   await expect(sessions).toHaveCount(3);
   await expect(page.locator(BOX)).toContainText('Copied may.md from Field Notes to Shared');
   await expect(page.locator(BOX)).toContainText('Deleted allotment-poster.pdf from the Swarm node');
-  const open = `${THREE_DAYS} Then, on Field Notes’ details page, copy of a Safe value; on freedom://files, Add (one file), Copy to Shared on Field Notes’ private file may.md, and Delete on allotment-poster.pdf in the Swarm folder, a file the user had published (the system’s picker and clipboard, and both nodes, are stood in for). Open freedom://dapps/log.`;
+  const cutName = page.locator(`${BOX} .dlog-file`, { hasText: 'allotment-rota-for-the-spring-s…' });
+  await expect(cutName).toHaveAttribute('title', 'allotment-rota-for-the-spring-season.txt');
+  await expect(page.locator(BOX)).toContainText('Added allotment-rota-for-the-spring-s… and 2 more');
+  const open = `${THREE_DAYS} Then, on Field Notes’ details page, copy of a Safe value; on freedom://files, Add (three files in one pick, the first allotment-rota-for-the-spring-season.txt, a name longer than 32 characters), Copy to Shared on Field Notes’ private file may.md, and Delete on allotment-poster.pdf in the Swarm folder, a file the user had published (the system’s picker and clipboard, and both nodes, are stood in for). Open freedom://dapps/log.`;
 
   await whole(page, g, {
     state: 'sessions',
@@ -339,7 +350,7 @@ test('what the user changes, a line each', async ({ g }, testInfo) => {
   await page.locator('[data-test="log-export"]').click();
   await expect.poll(() => fs.existsSync(file)).toBe(true);
   await expect(page.locator(BOX)).toContainText('Exported the log');
-  await expect(page.locator(BOX)).toContainText('Removed Weather Log');
+  await expect(page.locator(BOX)).toContainText('Weather Log: Removed; its shared files were kept');
   await whole(page, g, {
     state: 'changes',
     title:
