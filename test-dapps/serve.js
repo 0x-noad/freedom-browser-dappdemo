@@ -12,6 +12,9 @@
 // hosts entry is needed. Bare http://localhost:<port>/ lists the fixtures,
 // each link opening in a new tab. Files under test-dapps/_common/ are served
 // to every fixture origin as /_common/<file> (the sample-file seeder).
+// The pages of the fixtures that are the specification's examples, byte for
+// byte (SEEDED), get the seeder's button from here: their index.html is sent
+// with /_common/seed.js and /_common/seed-button.js added before </body>.
 //
 // The manual guide (_tools/guide.js) passes two hooks: `manifestFor(label)`
 // answers a fixture's /freedom-manifest.json in place of the file
@@ -26,6 +29,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = __dirname;
+
+// Fixtures copied from the specification's examples/ whose Seed sample files
+// button is this repository's own (the spec's S35): _common/seed-button.js.
+const SEEDED = new Set(['files', 'swarm']);
+const SEED_SCRIPTS =
+  '  <script src="/_common/seed.js"></script>\n  <script src="/_common/seed-button.js"></script>\n';
+
+/** A copied page as served: the seeder's two scripts before its </body>. */
+function withSeedButton(html) {
+  const at = html.lastIndexOf('</body>');
+  return at < 0 ? html + SEED_SCRIPTS : html.slice(0, at) + SEED_SCRIPTS + html.slice(at);
+}
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -111,6 +126,8 @@ function createServer(port, { manifestFor = null, control = null, controlFor = [
         send(res, 404, 'not found');
         return;
       }
+      if (!common && SEEDED.has(label) && pathname === '/index.html')
+        data = withSeedButton(data.toString('utf8'));
       send(res, 200, data, TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream');
     });
   });
@@ -125,7 +142,7 @@ function start(port = 8768, hooks = {}) {
   });
 }
 
-module.exports = { start, createServer, fixtures, ROOT };
+module.exports = { start, createServer, fixtures, ROOT, SEEDED, withSeedButton };
 
 if (require.main === module) {
   const PORT = Number(process.argv[2]) || 8768;

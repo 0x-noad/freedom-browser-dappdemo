@@ -9,7 +9,7 @@
     detect.innerHTML = '<b>window.dapp is absent.</b> Either this page is not on a dapp scheme (or the dev realm is off), or this host does not implement the specification yet. Every check below would be skipped.';
   } else {
     detect.innerHTML = `<code>window.dapp</code> present. isFreedomBrowser=<code>${dapp.isFreedomBrowser === true}</code> specVersion=<code>${dapp.specVersion}</code>`;
-    for (const id of ['connect', 'run', 'slow', 'relinquish', 'seed']) $('#' + id).disabled = false;
+    for (const id of ['connect', 'run', 'slow', 'relinquish']) $('#' + id).disabled = false;
   }
 
   const WANT = [{ id: 'files:own' }, { id: 'files:read' }];
@@ -39,35 +39,6 @@
 
   $('#run').onclick = async () => { clear(); await run(); };
   $('#slow').onclick = async () => { clear(); await slow(); };
-
-  $('#seed').onclick = async () => {
-    clear();
-    const S = window.dappSeed;
-    const n = await S.run(dapp, {
-      private: [
-        ['README.md', S.text('# Files check\n\nSample notes kept by the Files fixture.\n\n- both marks\n- several types and sizes\n', 'text/markdown')],
-        ['settings.json', S.json({ theme: 'dark', fontSize: 14, autosave: true, lastOpened: new Date().toISOString() })],
-        ['contacts.csv', S.text('name,email,city\nAda Lovelace,ada@example.invalid,London\nGrace Hopper,grace@example.invalid,New York\n', 'text/csv')],
-        ['journal-2026-11-14.txt', S.text('Tested the Files provider today. Everything persisted across a restart.\n', 'text/plain')],
-        ['avatar.png', S.png(256, 256, 200, 'avatar')],
-        ['sunset.jpg', S.jpeg(1280, 720, 20, 'sunset')],
-        ['sticker.webp', S.webp(320, 320, 120, 'sticker')],
-        ['logo.svg', S.svg('logo', 260)],
-        ['invoice-0042.pdf', S.pdf('Invoice 0042')],
-        ['beep.wav', S.wav(1.5, 440)],
-        ['backup.bin', S.bin(2.5 * 1024 * 1024)],
-        ['Holiday photo – Côte d’Azur 🌊.png', S.png(640, 400, 190, 'Côte d’Azur')],
-      ],
-      shared: [
-        ['team-photo.png', S.png(800, 500, 30, 'team')],
-        ['shared-notes.md', S.text('# Shared notes\n\nAdded by the Files fixture, marked shared.\n', 'text/markdown')],
-        ['dataset.json', S.json({ rows: Array.from({ length: 12 }, (_, i) => ({ id: i + 1, value: Math.round(Math.sin(i) * 1000) / 10 })) })],
-        ['cover.jpg', S.jpeg(600, 900, 300, 'cover')],
-        ['brochure.pdf', S.pdf('Brochure')],
-      ],
-    }, test);
-    $('#summary').textContent = `${n} sample files written`;
-  };
 
   async function run() {
     const held = await dapp.getCapabilities().catch(() => ({ enabled: false, capabilities: [] }));

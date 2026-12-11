@@ -12,6 +12,7 @@ const { readPin, specAtPin, REF_FILE } = require('./dappspec');
 const copied = require('./examples-copied.json');
 
 const REPO = path.resolve(__dirname, '..', '..');
+const { validateManifest } = require('../../src/main/dapps/manifest-validator');
 const ours = (file) => fs.readFileSync(path.join(REPO, file));
 
 describe('dappspec.ref', () => {
@@ -87,6 +88,21 @@ withSpec('what this repository copies, at the pinned commit', () => {
     expect(differ).toEqual([]);
   });
 
+  test('the fixtures of this repository’s own share the examples’ harness, style and icon', () => {
+    // core/ and ipfs/ are not copies, but their harness.js, style.css and
+    // icon.png are the examples' own, byte for byte (the spec's S35).
+    const differ = [];
+    for (const folder of copied.shared.folders)
+      for (const name of copied.shared.files)
+        if (
+          !ours(`test-dapps/${folder}/${name}`).equals(
+            spec.show(`examples/${copied.shared.from}/${name}`)
+          )
+        )
+          differ.push(`${folder}/${name}`);
+    expect(differ).toEqual([]);
+  });
+
   test('the specification has not changed an extended file since it was merged here', () => {
     const changed = copied.extended.filter((file) => {
       const then = spec.showAt(copied.syncedAt, `examples/${file}`);
@@ -103,5 +119,33 @@ withSpec('what this repository copies, at the pinned commit', () => {
         file,
         false,
       ]);
+  });
+});
+
+withSpec('the manifest validator on the specification’s cases, at the pinned commit', () => {
+  // schemas/manifest-cases.json (the spec's S35): the manifests the schema
+  // must accept and must reject. The hand-written validator gives the same
+  // verdict on each; the schema knows no origin scheme, so none is given.
+  const cases = () => JSON.parse(spec.show('schemas/manifest-cases.json').toString('utf8'));
+
+  test('accepts every case under accept', () => {
+    const refused = Object.entries(cases().accept)
+      .map(([name, manifest]) => [name, validateManifest(manifest)])
+      .filter(([, r]) => !r.ok)
+      .map(([name, r]) => `${name}: ${r.errors.join('; ')}`);
+    expect(refused).toEqual([]);
+  });
+
+  test('refuses every case under reject', () => {
+    const accepted = Object.entries(cases().reject)
+      .filter(([, manifest]) => validateManifest(manifest).ok)
+      .map(([name]) => name);
+    expect(accepted).toEqual([]);
+  });
+
+  test('the file has both lists, by name', () => {
+    const { accept, reject } = cases();
+    expect(Object.keys(accept).length).toBeGreaterThan(0);
+    expect(Object.keys(reject).length).toBeGreaterThan(0);
   });
 });

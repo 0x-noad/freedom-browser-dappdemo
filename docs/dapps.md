@@ -1647,6 +1647,25 @@ The (i) behind an update notice's **Build** row reads "Prev. build:
   `strings.js` and `controls.js` are this side's and compared with the
   catalogue.
 
+## After the spec's S35 (2026-12-10): the fixtures are the examples
+
+- **The pin** moved to `6f0a4c1` (`draft-2026-12-10.2`), where the
+  specification took back this branch's four fixtures. `radicle/app.js`,
+  `radicle/index.html`, `safe/index.html` and the `files` and `swarm` pages
+  and scripts are taken from it as they are: `extended` in
+  `examples-copied.json` is empty.
+- **The seeder left the copied pages.** The **Seed sample files** button of
+  `files` and `swarm`, with their plans unchanged, is
+  `test-dapps/_common/seed-button.js`; `serve.js` adds it and
+  `/_common/seed.js` before `</body>` of those two pages as it serves them
+  (`SEEDED`, `withSeedButton`). `core`'s button stays in its own page.
+- **The validator is tied to the schema**: `dappspec.test.js` runs
+  `validateManifest` (no scheme, as the schema has none) on every case of
+  `schemas/manifest-cases.json` at the pin: the 9 under `accept` valid, the
+  29 under `reject` refused. It agrees on all of them.
+- `core/` and `ipfs/`'s `harness.js`, `style.css` and `icon.png` are checked
+  against `examples/files/` at the pin (`shared` in `examples-copied.json`).
+
 ## The surface gallery (the spec's S24, 2026-12-04)
 
 `npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the

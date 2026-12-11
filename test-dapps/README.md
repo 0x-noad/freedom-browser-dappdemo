@@ -14,7 +14,9 @@ tab. `core`, `files` and `swarm` have a **Seed sample files** button that
 writes files of several types and sizes (`files` in both marks, the others
 private) through `_common/seed.js`, served to every fixture as
 `/_common/seed.js`, so the explorer and the details pages have something to
-show.
+show. `core`'s is in its page; the `files` and `swarm` pages are the
+specification's byte for byte, so `serve.js` adds theirs as it serves them
+(`_common/seed-button.js`, after the page's own scripts).
 
 | Folder        | What it checks                                                                                                                                                                                                                                                    | Needs                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -30,16 +32,15 @@ show.
 
 **What comes from the specification.** `files/`, `radicle/`, `safe/` and
 `swarm/` began as copies of the specification's `examples/` at its commit
-`0a24a23` and took every later change of the specification up to the commit
-`dappspec.ref` pins (`95c9157`, `draft-2026-12-10`). A file listed as
-`extended` in `_tools/examples-copied.json` is this repository's own from
-there on (a seeder, more battery steps, manual checks that say what this
-build draws); every other file of those folders is the specification's, byte
-for byte, at the pin. `_tools/dappspec.test.js` checks both, reading the
-specification at the pin with `git show`, never from its working tree: the
-copies are equal, and the specification has not changed an extended file
-since `syncedAt`. When the pin moves and the test fails, merge the
-specification's change into the file and move `syncedAt`.
+`0a24a23`; every file of them is now the specification's, byte for byte, at
+the commit `dappspec.ref` pins (`6f0a4c1`, `draft-2026-12-10.2`), and so are
+`harness.js`, `style.css` and `icon.png` of `core/` and `ipfs/`.
+`_tools/examples-copied.json` lists all of it (a file under `extended` would
+be this repository's own; none is). `_tools/dappspec.test.js` checks it,
+reading the specification at the pin with `git show`, never from its working
+tree, and runs the manifest validator on the specification's
+`schemas/manifest-cases.json`. When the pin moves and a copy no longer
+matches, take the specification's file.
 
 `test-e2e/dapps.spec.js` drives `core`, `files`, `signed`, `swarm` (unified
 sheet and grant projection only), `nomanifest` and `legacy` through the
