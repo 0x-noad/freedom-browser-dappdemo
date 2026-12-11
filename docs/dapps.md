@@ -1614,6 +1614,39 @@ The (i) behind an update notice's **Build** row reads "Prev. build:
   `allotment-rota-for-the-spring-season.txt` (40 characters), so its line
   shows the cut and "and 2 more" at once.
 
+## After the spec's S34 (2026-12-10): one commit of the specification
+
+- **The pin.** `dappspec.ref` at the root holds the specification's full
+  commit hash and its `draft-<date>` tag (now `95c9157…`,
+  `draft-2026-12-10`). It changes in the same commit that follows a change of
+  the specification. `test-dapps/_tools/dappspec.js` reads it (`readPin`) and
+  reads the specification at it (`specAtPin`: `git -C <dir> show
+  <pin>:<path>`, `<dir>` being `DAPPSPEC_DIR` or `../FreedomBrowserDappSpec`),
+  so what is checked out there, edited or not, does not matter. No checkout
+  is a note (or a skipped test); a checkout without the pinned commit is an
+  error.
+- **The gallery** compares its catalogue with `surfaces/strings.json` at the
+  pin, and writes the pin into `index.json` (`specification`) and its README.
+- **What is copied, and how it is checked** (`dappspec.test.js`):
+  `src/main/dapps/registry.json` and the two provider icons under
+  `src/renderer/assets/dapps/providers/icons/` equal the specification's at
+  the pin (the icon check moved here from `capability-registry.test.js`, where
+  it read the working tree). `test-dapps/files`, `radicle`, `safe` and
+  `swarm` began as copies of `examples/` at `0a24a23` (2026-11-25) and were
+  extended here; the specification's five later changes to them were merged
+  in on this pass (the Auto-approve wording in `radicle/app.js`, an identical
+  `safe.set` raising its event in `safe/app.js`, the Files manifest's release
+  note, and four manual checks in the pages; the pages keep this build's
+  wording where both sides rewrote a check). `_tools/examples-copied.json`
+  names the copy commit, the commit merged up to (`syncedAt`) and the files
+  that are this repository's own (`extended`); the test checks that every
+  other file of those folders is the specification's at the pin, and that the
+  specification has not changed an extended file since `syncedAt`.
+- Not copied: the manifest validator mirrors
+  `schemas/freedom-manifest-2.schema.json` by hand; the gallery's
+  `strings.js` and `controls.js` are this side's and compared with the
+  catalogue.
+
 ## The surface gallery (the spec's S24, 2026-12-04)
 
 `npm run dapps:gallery` (scripts/dapps-gallery.js) captures every state of the

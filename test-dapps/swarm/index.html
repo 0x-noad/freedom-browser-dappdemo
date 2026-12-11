@@ -45,6 +45,8 @@
       <li>The details page’s <b>Swarm</b> tile shows what was published, the postage used and the feed identity (its mode, app-scoped, on hover); under them a terminal box lists the feed <code>spec-check</code> once it points at something (its name, the word “feed”, and <code>[copy | view]</code>) and a bullet per completed publish of this run: the shortened reference, its size, and <code>[copy | view]</code>, where <b>view</b> opens it on <code>bzz://</code>. A failed publish is not listed.</li>
       <li>Switching <code>swarm:feeds</code> off on the details page removes the grant and keeps the feed record (<code>swarm_listFeeds</code> still returns it).</li>
       <li>Switch the four Swarm rows off on the details page (keep <code>files:own</code>), then press <b>swarm_requestAccess</b>: the unified sheet opens with the four Swarm rows (unticked), never the shipped connect prompt. Reject gives <code>4001</code>; tick the rows and Add, and the button reports connected. Revoke everything and press it again: still the sheet.</li>
+      <li>After restarting Freedom and before unlocking: the <b>dApp</b> label was orange, the run’s first step showed the unlock overlay over the dApps pane, and after unlocking the label turned purple and the run completed, Auto-approve on or not.</li>
+      <li>The Wallet tab’s Swarm row is unchanged for this dapp, as it is for a site with only a <code>freedom-manifest/1</code>.</li>
     </ol>
   </section>
 

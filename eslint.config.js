@@ -16,7 +16,9 @@ module.exports = [
       'ipfs-data/**',
       'playwright-report/**',
       'test-results/**',
-      // Dapp conformance fixtures copied verbatim from FreedomBrowserDappSpec/examples.
+      // Dapp conformance fixtures; files/, radicle/, safe/ and swarm/ began as copies of
+      // FreedomBrowserDappSpec/examples at 0a24a23 and are checked against the commit
+      // dappspec.ref pins (test-dapps/_tools/examples-copied.json, dappspec.test.js).
       'test-dapps/**',
     ],
   },

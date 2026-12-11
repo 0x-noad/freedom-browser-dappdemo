@@ -1,0 +1,15 @@
+{
+  "about": "What test-dapps/ copies from the specification's examples/ (the spec's S34). Each folder was copied at copiedAt and has taken every change the specification made to it up to syncedAt. A file in extended is this repository's own from there on: the copy plus checks and steps of its own (a seeder, more battery steps, manual checks that say what this build draws); every other file of the folder is the specification's, byte for byte, at the pin. dappspec.test.js checks both: the copies equal the specification at the pin, and the specification has not changed an extended file between syncedAt and the pin (when it has, merge its change here and move syncedAt).",
+  "copiedAt": "0a24a23723c1521d096751ce7e00ab2193e85795",
+  "syncedAt": "95c9157c06df01fe4eee04ab9cc0de9051b2edad",
+  "folders": ["files", "radicle", "safe", "swarm"],
+  "extended": [
+    "files/app.js",
+    "files/index.html",
+    "radicle/app.js",
+    "radicle/index.html",
+    "safe/index.html",
+    "swarm/app.js",
+    "swarm/index.html"
+  ]
+}

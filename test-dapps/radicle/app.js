@@ -26,7 +26,7 @@
     clear();
     await test('dapp_requestCapabilities with radicle:node and radicle:signing', async () => {
       const g = await dapp.requestCapabilities({ capabilities: WANT });
-      return `granted: ${g.capabilities.map((c) => c.id + (c.alwaysAllow ? ' (always-allow)' : '')).join(', ')}`;
+      return `granted: ${g.capabilities.map((c) => c.id + (c.alwaysAllow ? ' (auto-approve)' : '')).join(', ')}`;
     });
   };
 
@@ -134,7 +134,7 @@
         return `state=${s.state} inStorage=${s.inStorage} attempts=${s.attemptCount}`;
       });
 
-      await test('radicle_unseed the entered RID (prompts if you seeded it yourself, whatever always-allow says)', async () => {
+      await test('radicle_unseed the entered RID (prompts if you seeded it yourself, whatever Auto-approve says)', async () => {
         if (!rid()) throw skip('enter a RID');
         const r = await radicle.unseed({ rid: rid() });
         assert(r.seeded === false, 'unseeded');

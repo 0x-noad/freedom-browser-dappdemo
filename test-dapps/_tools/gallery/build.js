@@ -19,6 +19,7 @@ const { execFileSync } = require('node:child_process');
 const { parse, rootOf, partsOf, walkWords, controls, classes, entryOf } = require('./html');
 const scope = require('./scope');
 const cast = require('./cast');
+const { readPin, specAtPin } = require('../dappspec');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const OUT = path.join(REPO, 'docs', 'dapps-gallery');
@@ -96,6 +97,9 @@ function buildIndex(states, unreached) {
   return {
     about:
       'Every state of the dApps surfaces the gallery captured (npm run dapps:gallery). Paths are relative to this file. A state is three files: a screenshot in each theme and the surface’s rendered DOM as a page that opens on its own (dark as it stands; data-theme="light" on <html> for light).',
+    // The specification's commit (dappspec.ref) these surfaces implement:
+    // the text the gallery was captured against (the spec's S34).
+    specification: readPin(),
     window: [1200, 800],
     selfCheck: {
       threshold: 0.15,
@@ -555,6 +559,9 @@ two runs differ only where the UI changed. Nothing here is loaded by the app.
 
 Open [index.html](index.html) to page through it.
 
+Captured against the specification at \`${index.specification.commit}\`${index.specification.tag ? ` (\`${index.specification.tag}\`)` : ''}, the commit
+\`dappspec.ref\` pins; \`index.json\` says the same as \`specification\`.
+
 ## What is here
 
 | | |
@@ -647,15 +654,17 @@ rest) are the gallery’s own and stand for nothing real.
 // difference is a note of the run. A note fails nothing: a string new here
 // is ahead of the specification until it is handed back, and one changed
 // there is ahead of these pages until they are captured again. The
-// specification is looked for beside this repository, or where
-// DAPPSPEC_DIR says.
+// catalogue is read at the commit dappspec.ref pins, never from the
+// specification's working tree (the spec's S34; ../dappspec.js says where
+// the checkout is looked for). No checkout is a note; a checkout without the
+// pinned commit is an error.
 function compareWithSpec(strings) {
-  const dir = process.env.DAPPSPEC_DIR || path.resolve(REPO, '..', 'FreedomBrowserDappSpec');
-  const file = path.join(dir, 'surfaces', 'strings.json');
-  if (!fs.existsSync(file)) return [`not compared with the specification’s catalogue: no ${file}`];
-  const theirs = new Map(
-    JSON.parse(fs.readFileSync(file, 'utf8')).strings.map((e) => [e.id, e.text])
-  );
+  const spec = specAtPin();
+  if (!spec) return ['not compared with the specification’s catalogue: no checkout of it to read'];
+  const bytes = spec.show('surfaces/strings.json');
+  if (!bytes)
+    throw new Error(`the specification at ${spec.pin.commit} has no surfaces/strings.json`);
+  const theirs = new Map(JSON.parse(bytes.toString('utf8')).strings.map((e) => [e.id, e.text]));
   const ours = new Map(strings.map((e) => [e.id, e.text]));
   const notes = [];
   for (const [id, text] of ours) {

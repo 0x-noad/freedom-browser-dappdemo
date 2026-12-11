@@ -4,6 +4,7 @@
   "description": "Conformance fixture for the Files provider: exercises every files_* method.",
   "icon": "./icon.png",
   "version": "1.0.0",
+  "releaseNote": { "text": "First build of the Files fixture." },
   "capabilities": {
     "files": {
       "own":  { "why": "Writes, marks and deletes test files of its own." },

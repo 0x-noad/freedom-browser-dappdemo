@@ -31,10 +31,8 @@ describe('the registry’s provider icons (SPEC.md §12.2)', () => {
       // The pages' kit (a classic script) and the pane's sheet (a module) name the same file.
       expect(kit.SPEC_ICONS[id]).toBe(file);
       expect(sheet).toContain(`${id}: '${file}',`);
-      // The file is the specification's, byte for byte, wherever its checkout is beside this one.
-      const spec = path.join(__dirname, '..', '..', '..', '..', 'FreedomBrowserDappSpec', file);
-      if (fs.existsSync(spec))
-        expect(fs.readFileSync(shipped).equals(fs.readFileSync(spec))).toBe(true);
+      // That the file is the specification's, byte for byte, at the pinned
+      // commit: test-dapps/_tools/dappspec.test.js.
     }
     expect(Object.keys(kit.SPEC_ICONS)).toEqual(icons.map(([id]) => id));
   });

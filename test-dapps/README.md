@@ -19,14 +19,27 @@ show.
 | Folder        | What it checks                                                                                                                                                                                                                                                    | Needs                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `core/`       | SPEC.md core: detection, `dapp_*` methods, error shape, consent, decline cache, events, update notice (bump the version in its manifest and reload)                                                                                                               | nothing                                                                 |
-| `safe/`       | every `safe_*` method: JSON and byte values, conditional writes, key rules, the three quota errors, listing and paging (copied from `FreedomBrowserDappSpec/examples/safe`) | nothing                                                                 |
-| `files/`      | every `files_*` method, the shared and private marks, type-named queries, conditional writes, type sniffing, quota and rate-limit errors, change events (copied from `FreedomBrowserDappSpec/examples/files`)                                                                                               | nothing                                                                 |
+| `safe/`       | every `safe_*` method: JSON and byte values, conditional writes, key rules, the three quota errors, listing and paging (from `FreedomBrowserDappSpec/examples/safe`; see below) | nothing                                                                 |
+| `files/`      | every `files_*` method, the shared and private marks, type-named queries, conditional writes, type sniffing, quota and rate-limit errors, change events (from `FreedomBrowserDappSpec/examples/files`; see below)                                                                                               | nothing                                                                 |
 | `signed/`     | a signed manifest; re-sign with `_tools/sign-manifest.js` under another seed to raise the signing-key warning                                                                                                                                                     | nothing                                                                 |
 | `swarm/`      | the four Swarm rows on the unified sheet, `swarm_requestAccess` without a second prompt, publishData with the publication record, publishChunk with readData and readChunk, publishFiles with getUploadStatus, feeds (create, write, update, read), the signing identity and a single-owner chunk written and read back, GSOC messaging (write checks skip on a node without postage)                                        | a running Bee/Ant node with a usable postage batch for the write checks |
 | `radicle/`    | the two Radicle rows, node status, seed records, the unseed rule, and three signed writes behind their prompts: an issue, a comment on it and its state change                                                                                                                                                                             | the Radicle integration enabled; a RID (`_tools/radicle-home.js` bakes one) |
 | `ipfs/`       | a dapp on a content-addressed origin: key form (`ipfs://<cid>`, `ipns://<key>`, bare name), the root reference from `X-Ipfs-Roots`, the reference-driven update notice on ipns and the manifest-hash fallback without a roots header; also the live fixture below | nothing in the harness; a pinned copy for the live run                  |
 | `nomanifest/` | a site with no manifest: `window.dapp` exists, public tier only, `4100 no_manifest` on a request                                                                                                                                                                  | nothing                                                                 |
 | `legacy/`     | a `freedom-manifest/1` site: not a dapp (SPEC.md §4.8)                                                                                                                                                                                                            | nothing                                                                 |
+
+**What comes from the specification.** `files/`, `radicle/`, `safe/` and
+`swarm/` began as copies of the specification's `examples/` at its commit
+`0a24a23` and took every later change of the specification up to the commit
+`dappspec.ref` pins (`95c9157`, `draft-2026-12-10`). A file listed as
+`extended` in `_tools/examples-copied.json` is this repository's own from
+there on (a seeder, more battery steps, manual checks that say what this
+build draws); every other file of those folders is the specification's, byte
+for byte, at the pin. `_tools/dappspec.test.js` checks both, reading the
+specification at the pin with `git show`, never from its working tree: the
+copies are equal, and the specification has not changed an extended file
+since `syncedAt`. When the pin moves and the test fails, merge the
+specification's change into the file and move `syncedAt`.
 
 `test-e2e/dapps.spec.js` drives `core`, `files`, `signed`, `swarm` (unified
 sheet and grant projection only), `nomanifest` and `legacy` through the
